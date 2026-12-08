@@ -56,4 +56,4 @@ jobs:
           name: TimeTrackerCompanion-unsigned-ipa
           path: ${{ runner.temp }}/TimeTrackerCompanion.ipa
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
