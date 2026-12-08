@@ -1,0 +1,5 @@
+.clasp.json
+node_modules/
+ios/DerivedData/
+ios/TimeTrackerCompanion.xcodeproj/
+*.xcuserstate

@@ -1,0 +1,33 @@
+name: TimeTrackerCompanion
+options:
+  deploymentTarget:
+    iOS: "16.1"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  TimeTrackerCompanion:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared/TimeTrackingAttributes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jisunhossain.TimeTrackerCompanion
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+    dependencies:
+      - target: TimeTrackerLiveActivity
+  TimeTrackerLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LiveActivity
+      - path: Shared/TimeTrackingAttributes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jisunhossain.TimeTrackerCompanion.LiveActivity
+        INFOPLIST_KEY_NSExtension_NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
