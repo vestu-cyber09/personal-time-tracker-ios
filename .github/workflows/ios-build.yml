@@ -29,3 +29,31 @@ jobs:
           -destination 'generic/platform=iOS Simulator'
           CODE_SIGNING_ALLOWED=NO
           build
+      - name: Build for iPhone
+        run: >-
+          xcodebuild
+          -project ios/TimeTrackerCompanion.xcodeproj
+          -scheme TimeTrackerCompanion
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -configuration Release
+          -derivedDataPath "$RUNNER_TEMP/TimeTrackerCompanion"
+          CODE_SIGNING_ALLOWED=NO
+          build
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          app_path="$RUNNER_TEMP/TimeTrackerCompanion/Build/Products/Release-iphoneos/TimeTrackerCompanion.app"
+          package_dir="$RUNNER_TEMP/TimeTrackerCompanion-package"
+          test -d "$app_path"
+          test -d "$app_path/PlugIns/TimeTrackerLiveActivity.appex"
+          mkdir -p "$package_dir/Payload"
+          ditto "$app_path" "$package_dir/Payload/TimeTrackerCompanion.app"
+          ditto -c -k --sequesterRsrc --keepParent "$package_dir/Payload" "$RUNNER_TEMP/TimeTrackerCompanion.ipa"
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TimeTrackerCompanion-unsigned-ipa
+          path: ${{ runner.temp }}/TimeTrackerCompanion.ipa
+          if-no-files-found: error
+          retention-days: 7

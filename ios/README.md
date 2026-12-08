@@ -12,4 +12,6 @@ This companion does not connect to Google Sheets and does not keep completed-ses
 
 ## Build
 
-The GitHub Actions workflow builds an unsigned iOS Simulator app to verify the source. It does not create an iPhone-installable app. Installing on a physical iPhone requires Apple code signing and provisioning.
+The GitHub Actions workflow builds the app for the iOS Simulator and creates an unsigned iPhone `.ipa` artifact for personal sideloading. The `.ipa` is not signed for direct installation; AltStore Classic must sign it with your Apple ID.
+
+With a free Apple ID, sideloaded apps expire after 7 days and must be refreshed. See the [AltStore Windows installation guide](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows.md). Enter your Apple ID only in AltServer, never in this repository or GitHub.
