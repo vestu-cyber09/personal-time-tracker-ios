@@ -32,6 +32,7 @@ struct TimeTrackerLiveActivity: Widget {
                     elapsedTime(since: context.attributes.startedAt)
                         .font(.headline)
                         .monospacedDigit()
+                        .foregroundStyle(.orange)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -45,11 +46,14 @@ struct TimeTrackerLiveActivity: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "timer")
+                    .foregroundStyle(.orange)
             } compactTrailing: {
                 elapsedTime(since: context.attributes.startedAt)
                     .monospacedDigit()
+                    .foregroundStyle(.orange)
             } minimal: {
                 Image(systemName: "timer")
+                    .foregroundStyle(.orange)
             }
             .keylineTint(.orange)
         }
