@@ -1,0 +1,49 @@
+name: iOS simulator build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build for iOS Simulator without signing
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcodebuild \
+            -project ios/PersonalTimeTracker.xcodeproj \
+            -scheme PersonalTimeTracker \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Save simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-timer-ios-simulator
+          path: ios/DerivedData/Build/Products/Debug-iphonesimulator/PersonalTimeTracker.app
+          if-no-files-found: error

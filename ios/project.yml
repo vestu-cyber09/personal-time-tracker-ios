@@ -1,0 +1,38 @@
+name: PersonalTimeTracker
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.2"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+targets:
+  PersonalTimeTracker:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/PersonalTimeTrackerApp.swift
+      - path: App/TimerView.swift
+      - path: App/TimerStore.swift
+      - path: Shared/TimerActivityAttributes.swift
+    dependencies:
+      - target: TimeTrackerLiveActivity
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.PersonalTimeTracker
+        INFOPLIST_FILE: App/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "16.2"
+        TARGETED_DEVICE_FAMILY: "1"
+  TimeTrackerLiveActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget/TimeTrackerLiveActivity.swift
+      - path: Shared/TimerActivityAttributes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.PersonalTimeTracker.LiveActivity
+        INFOPLIST_FILE: Widget/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "16.2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES

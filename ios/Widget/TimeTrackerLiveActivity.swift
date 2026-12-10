@@ -1,0 +1,68 @@
+import ActivityKit
+import SwiftUI
+import WidgetKit
+
+struct TimeTrackerLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: TimerActivityAttributes.self) { context in
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(context.attributes.activity)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(context.attributes.category)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                elapsedTime(since: context.attributes.startedAt)
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
+            }
+            .padding()
+            .activityBackgroundTint(.black)
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Image(systemName: "timer")
+                        .foregroundStyle(.orange)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    elapsedTime(since: context.attributes.startedAt)
+                        .font(.headline)
+                        .monospacedDigit()
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(context.attributes.activity)
+                            .font(.headline)
+                            .lineLimit(1)
+                        Text(context.attributes.category)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } compactLeading: {
+                Image(systemName: "timer")
+            } compactTrailing: {
+                elapsedTime(since: context.attributes.startedAt)
+                    .monospacedDigit()
+            } minimal: {
+                Image(systemName: "timer")
+            }
+            .keylineTint(.orange)
+        }
+    }
+
+    private func elapsedTime(since startDate: Date) -> some View {
+        Text(timerInterval: startDate...Date.distantFuture, countsDown: false)
+    }
+}
+
+@main
+struct TimeTrackerWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        TimeTrackerLiveActivity()
+    }
+}

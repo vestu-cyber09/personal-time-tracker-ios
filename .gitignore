@@ -1,3 +1,10 @@
 .clasp.json
 node_modules/
 *.xcuserstate
+ios/DerivedData/
+ios/.build/
+ios/*.xcodeproj/xcuserdata/
+ios/*.xcworkspace/xcuserdata/
+*.ipa
+*.mobileprovision
+*.p12
