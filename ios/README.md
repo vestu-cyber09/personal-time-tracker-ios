@@ -16,9 +16,10 @@ timestamp rather than an interval that must keep running.
 
 The GitHub Actions workflow builds for the iOS Simulator only and does not sign
 the app or access Apple credentials. Its artifact cannot be installed on an
-iPhone. At setup time, GitHub's macOS 26 runner image lists Xcode 26.6 and the
-iOS 26.5 SDK as its default; the workflow prints the versions actually used.
-This CI build does not by itself certify compatibility with iOS 27.
+iPhone. The workflow uses the `macos-15-intel` runner, which a previous
+workflow in this repository successfully used with Xcode 16.4 and the iOS 18.5
+SDK. It prints the versions actually used. This CI build does not by itself
+certify compatibility with iOS 27.
 
 The deployment minimum is iOS 16.2 because this starter uses Apple's
 `ActivityContent` API. The bundle IDs in `project.yml` use `com.example` as
