@@ -46,13 +46,19 @@ struct TimeTrackerLiveActivity: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "timer")
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.orange)
             } compactTrailing: {
                 elapsedTime(since: context.attributes.startedAt)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(width: 42, alignment: .trailing)
                     .foregroundStyle(.orange)
             } minimal: {
                 Image(systemName: "timer")
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.orange)
             }
             .keylineTint(.orange)
