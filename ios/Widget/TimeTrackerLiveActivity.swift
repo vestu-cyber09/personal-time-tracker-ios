@@ -6,24 +6,21 @@ import WidgetKit
 struct TimeTrackerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-            VStack(spacing: 12) {
-                HStack(spacing: 10) {
-                    Image(systemName: "timer")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.orange)
-                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.orange)
-                    Spacer(minLength: 0)
-                }
+            HStack(spacing: 12) {
                 timerControls(
                     activityID: context.activityID,
                     isPaused: context.state.isPaused,
-                    sessionID: context.attributes.sessionID
+                    sessionID: context.attributes.sessionID,
+                    expandsWidth: false
                 )
+                Spacer(minLength: 8)
+                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    .font(.system(size: 26, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.orange)
             }
-            .padding()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
             .activityBackgroundTint(.black)
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -42,7 +39,8 @@ struct TimeTrackerLiveActivity: Widget {
                     timerControls(
                         activityID: context.activityID,
                         isPaused: context.state.isPaused,
-                        sessionID: context.attributes.sessionID
+                        sessionID: context.attributes.sessionID,
+                        expandsWidth: true
                     )
                 }
             } compactLeading: {
@@ -77,7 +75,12 @@ struct TimeTrackerLiveActivity: Widget {
     }
 
     @ViewBuilder
-    private func timerControls(activityID: String, isPaused: Bool, sessionID: UUID?) -> some View {
+    private func timerControls(
+        activityID: String,
+        isPaused: Bool,
+        sessionID: UUID?,
+        expandsWidth: Bool
+    ) -> some View {
         if #available(iOS 17.0, *), sessionID != nil {
             HStack(spacing: 24) {
                 Button(intent: ToggleTimerPauseIntent(activityID: activityID)) {
@@ -100,7 +103,7 @@ struct TimeTrackerLiveActivity: Widget {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop timer")
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: expandsWidth ? .infinity : nil)
         }
     }
 }
