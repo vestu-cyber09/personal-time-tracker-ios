@@ -64,6 +64,11 @@ jobs:
       - name: Package unsigned device IPA
         run: |
           app_dir="ios/DeviceBuild/Build/Products/Release-iphoneos"
+          app_executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app_dir/PersonalTimeTracker.app/Info.plist")
+          extension_dir="$app_dir/PersonalTimeTracker.app/PlugIns/TimeTrackerLiveActivity.appex"
+          extension_executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$extension_dir/Info.plist")
+          test -x "$app_dir/PersonalTimeTracker.app/$app_executable"
+          test -x "$extension_dir/$extension_executable"
           mkdir -p ios/IPA/Payload
           cp -R "$app_dir/PersonalTimeTracker.app" ios/IPA/Payload/
           cd ios/IPA
