@@ -6,19 +6,22 @@ import WidgetKit
 struct TimeTrackerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(context.attributes.activity)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Text(context.attributes.category)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.orange)
+                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.orange)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 8)
-                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                    .font(.title3.weight(.semibold))
-                    .monospacedDigit()
+                timerControls(
+                    activityID: context.activityID,
+                    isPaused: context.state.isPaused,
+                    sessionID: context.attributes.sessionID
+                )
             }
             .padding()
             .activityBackgroundTint(.black)
@@ -36,32 +39,11 @@ struct TimeTrackerLiveActivity: Widget {
                         .foregroundStyle(.orange)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    if #available(iOS 17.0, *), context.attributes.sessionID != nil {
-                        HStack(spacing: 24) {
-                            Button(intent: ToggleTimerPauseIntent(activityID: context.activityID)) {
-                                Image(systemName: context.state.isPaused ? "play.fill" : "pause.fill")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
-                                    .background(Color.orange, in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(context.state.isPaused ? "Resume timer" : "Pause timer")
-
-                            Button(intent: StopTimerIntent(activityID: context.activityID)) {
-                                Image(systemName: "stop.fill")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
-                                    .background(Color.white.opacity(0.18), in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Stop timer")
-                        }
-                        .frame(maxWidth: .infinity)
-                    } else {
-                        EmptyView()
-                    }
+                    timerControls(
+                        activityID: context.activityID,
+                        isPaused: context.state.isPaused,
+                        sessionID: context.attributes.sessionID
+                    )
                 }
             } compactLeading: {
                 Image(systemName: "timer")
@@ -92,6 +74,34 @@ struct TimeTrackerLiveActivity: Widget {
         let displayStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
         let displayEnd = state.isPaused ? segmentStart : Date.distantFuture
         return Text(timerInterval: displayStart...displayEnd, countsDown: false)
+    }
+
+    @ViewBuilder
+    private func timerControls(activityID: String, isPaused: Bool, sessionID: UUID?) -> some View {
+        if #available(iOS 17.0, *), sessionID != nil {
+            HStack(spacing: 24) {
+                Button(intent: ToggleTimerPauseIntent(activityID: activityID)) {
+                    Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.orange, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isPaused ? "Resume timer" : "Pause timer")
+
+                Button(intent: StopTimerIntent(activityID: activityID)) {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.white.opacity(0.18), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop timer")
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 }
 
