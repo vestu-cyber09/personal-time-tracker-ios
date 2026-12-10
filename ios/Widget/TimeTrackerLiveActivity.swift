@@ -25,23 +25,21 @@ struct TimeTrackerLiveActivity: Widget {
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: "timer")
-                        .foregroundStyle(.orange)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.headline)
-                        .monospacedDigit()
-                        .foregroundStyle(.orange)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    timerControls(
-                        activityID: context.activityID,
-                        isPaused: context.state.isPaused,
-                        sessionID: context.attributes.sessionID,
-                        expandsWidth: true
-                    )
+                    HStack(spacing: 12) {
+                        timerControls(
+                            activityID: context.activityID,
+                            isPaused: context.state.isPaused,
+                            sessionID: context.attributes.sessionID,
+                            expandsWidth: false
+                        )
+                        Spacer(minLength: 8)
+                        elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                            .font(.system(size: 26, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.orange)
+                    }
+                    .padding(.horizontal, 12)
                 }
             } compactLeading: {
                 Image(systemName: "timer")
