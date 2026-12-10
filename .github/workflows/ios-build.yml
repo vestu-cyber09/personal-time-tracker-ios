@@ -1,4 +1,4 @@
-name: iOS simulator build
+name: iOS simulator and unsigned device build
 
 on:
   push:
@@ -46,4 +46,32 @@ jobs:
         with:
           name: personal-timer-ios-simulator
           path: ios/DerivedData/Build/Products/Debug-iphonesimulator/PersonalTimeTracker.app
+          if-no-files-found: error
+
+      - name: Build unsigned device app
+        run: |
+          rm -rf ios/DeviceBuild
+          xcodebuild \
+            -project ios/PersonalTimeTracker.xcodeproj \
+            -scheme PersonalTimeTracker \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath ios/DeviceBuild \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned device IPA
+        run: |
+          app_dir="ios/DeviceBuild/Build/Products/Release-iphoneos"
+          mkdir -p ios/IPA/Payload
+          cp -R "$app_dir/PersonalTimeTracker.app" ios/IPA/Payload/
+          cd ios/IPA
+          zip -qry ../../PersonalTimeTracker-unsigned.ipa Payload
+
+      - name: Save unsigned device IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-timer-ios-unsigned-ipa
+          path: PersonalTimeTracker-unsigned.ipa
           if-no-files-found: error

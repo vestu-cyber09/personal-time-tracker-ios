@@ -10,23 +10,23 @@ timestamp rather than an interval that must keep running.
 - Activity description and category
 - Local persistence for active and completed sessions
 - Lock Screen and Dynamic Island Live Activity layouts
-- An unsigned iOS Simulator build on GitHub Actions
+- An unsigned iOS Simulator build and unsigned device IPA on GitHub Actions
 
 ## Build and signing limits
 
-The GitHub Actions workflow builds for the iOS Simulator only and does not sign
-the app or access Apple credentials. Its artifact cannot be installed on an
-iPhone. The workflow uses the `macos-15-intel` runner, which a previous
-workflow in this repository successfully used with Xcode 16.4 and the iOS 18.5
-SDK. It prints the versions actually used. This CI build does not by itself
-certify compatibility with iOS 27.
+The GitHub Actions workflow builds both an iOS Simulator app and an unsigned
+device IPA. It does not sign the app or access Apple credentials. iPASide can
+sign and install the unsigned IPA using your Apple ID. The workflow uses the
+`macos-15-intel` runner, which a previous workflow in this repository
+successfully used with Xcode 16.4 and the iOS 18.5 SDK. It prints the versions
+actually used. This CI build does not by itself certify compatibility with
+iOS 27.
 
 The deployment minimum is iOS 16.2 because this starter uses Apple's
-`ActivityContent` API. The bundle IDs in `project.yml` use `com.example` as
-placeholders. They must be changed to unique IDs before device signing. A
-temporary Mac with Xcode 27 will be used for the iOS 27 device build and signing
-checks. Free Apple ID signing may impose limits on app extensions; that
-compatibility must be tested before relying on the Live Activity on the phone.
+`ActivityContent` API. The bundle IDs in `project.yml` use `com.skariyan2` as a unique project prefix.
+They can be changed before device signing if Apple reports an App ID conflict.
+Free Apple ID signing may impose limits on app extensions; that compatibility
+must be tested before relying on the Live Activity on the phone.
 
 ## Generate the Xcode project on macOS
 

@@ -1,6 +1,6 @@
 name: PersonalTimeTracker
 options:
-  bundleIdPrefix: com.example
+  bundleIdPrefix: com.skariyan2
   deploymentTarget:
     iOS: "16.2"
 settings:
@@ -19,7 +19,7 @@ targets:
       - target: TimeTrackerLiveActivity
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.PersonalTimeTracker
+        PRODUCT_BUNDLE_IDENTIFIER: com.skariyan2.PersonalTimeTracker
         INFOPLIST_FILE: App/Info.plist
         IPHONEOS_DEPLOYMENT_TARGET: "16.2"
         TARGETED_DEVICE_FAMILY: "1"
@@ -31,7 +31,7 @@ targets:
       - path: Shared/TimerActivityAttributes.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.PersonalTimeTracker.LiveActivity
+        PRODUCT_BUNDLE_IDENTIFIER: com.skariyan2.PersonalTimeTracker.LiveActivity
         INFOPLIST_FILE: Widget/Info.plist
         IPHONEOS_DEPLOYMENT_TARGET: "16.2"
         APPLICATION_EXTENSION_API_ONLY: YES
