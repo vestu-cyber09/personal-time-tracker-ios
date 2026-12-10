@@ -2,41 +2,16 @@ import ActivityKit
 import Combine
 import Foundation
 
-enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
-    case business = "Business"
-    case studies = "Studies"
-    case entertainment = "Entertainment"
-    case personal = "Personal"
-    case other = "Other"
-
-    var id: String { rawValue }
-}
-
-struct TrackedSession: Codable, Identifiable {
-    let id: UUID
-    let activity: String
-    let category: ActivityCategory
-    let startedAt: Date
-    var endedAt: Date?
-
-    var duration: TimeInterval {
-        max(0, (endedAt ?? Date()).timeIntervalSince(startedAt))
-    }
-}
-
 @MainActor
 final class TimerStore: ObservableObject {
     @Published private(set) var sessions: [TrackedSession] = []
     @Published private(set) var activeSession: TrackedSession?
     @Published var errorMessage: String?
 
-    private let sessionsKey = "trackedSessions"
-    private let activeSessionKey = "activeTrackedSession"
     private var liveActivity: Activity<TimerActivityAttributes>?
 
     init() {
-        restoreSessions()
-        restoreActiveSession()
+        refreshFromPersistence()
     }
 
     func start(activity: String, category: ActivityCategory) {
@@ -65,7 +40,8 @@ final class TimerStore: ObservableObject {
         let attributes = TimerActivityAttributes(
             activity: trimmedActivity,
             category: category.rawValue,
-            startedAt: startDate
+            startedAt: startDate,
+            sessionID: session.id
         )
 
         activeSession = session
@@ -79,7 +55,10 @@ final class TimerStore: ObservableObject {
         do {
             liveActivity = try Activity.request(
                 attributes: attributes,
-                content: ActivityContent(state: .init(), staleDate: nil),
+                content: ActivityContent(
+                    state: TimerActivityAttributes.ContentState(segmentStartedAt: startDate),
+                    staleDate: nil
+                ),
                 pushType: nil
             )
         } catch {
@@ -93,46 +72,67 @@ final class TimerStore: ObservableObject {
             return
         }
 
-        var completedSession = session
-        completedSession.endedAt = Date()
-        sessions.insert(completedSession, at: 0)
-        activeSession = nil
-        saveState()
-
-        await liveActivity?.end(nil, dismissalPolicy: .immediate)
-        liveActivity = nil
-    }
-
-    private func restoreSessions() {
-        guard let data = UserDefaults.standard.data(forKey: sessionsKey) else { return }
         do {
-            sessions = try JSONDecoder().decode([TrackedSession].self, from: data)
+            let completedSession = try await TimerActivityController.stop(
+                sessionID: session.id,
+                activity: liveActivity
+            )
+            sessions.insert(completedSession, at: 0)
+            activeSession = nil
+            liveActivity = nil
         } catch {
-            errorMessage = "Saved sessions could not be read: \(error.localizedDescription)"
+            errorMessage = error.localizedDescription
         }
     }
 
-    private func restoreActiveSession() {
-        let activity = activeLiveActivity
-        liveActivity = activity
-
-        if let activity {
-            activeSession = TrackedSession(
-                id: UUID(),
-                activity: activity.attributes.activity,
-                category: ActivityCategory(rawValue: activity.attributes.category) ?? .other,
-                startedAt: activity.attributes.startedAt,
-                endedAt: nil
-            )
-            saveActiveSession()
+    func togglePause() async {
+        guard let session = activeSession else {
+            errorMessage = "There is no running timer to pause or resume."
             return
         }
 
-        guard let data = UserDefaults.standard.data(forKey: activeSessionKey) else { return }
         do {
-            activeSession = try JSONDecoder().decode(TrackedSession.self, from: data)
+            activeSession = try await TimerActivityController.togglePause(
+                sessionID: session.id,
+                activity: liveActivity
+            )
         } catch {
-            errorMessage = "The running timer could not be restored: \(error.localizedDescription)"
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshFromPersistence() {
+        do {
+            sessions = try TimerPersistence.loadSessions()
+            let savedSession = try TimerPersistence.loadActiveSession()
+
+            guard let activity = activeLiveActivity else {
+                liveActivity = nil
+                activeSession = savedSession
+                return
+            }
+
+            liveActivity = activity
+            if let savedSession,
+               activity.attributes.sessionID == nil || activity.attributes.sessionID == savedSession.id {
+                activeSession = savedSession
+                return
+            }
+
+            let state = activity.content.state
+            let reconstructedSession = TrackedSession(
+                id: activity.attributes.sessionID ?? UUID(),
+                activity: activity.attributes.activity,
+                category: ActivityCategory(rawValue: activity.attributes.category) ?? .other,
+                startedAt: activity.attributes.startedAt,
+                elapsedBeforePause: state.elapsedBeforePause,
+                lastResumedAt: state.isPaused ? nil : (state.segmentStartedAt ?? activity.attributes.startedAt),
+                pausedAt: state.isPaused ? Date() : nil
+            )
+            activeSession = reconstructedSession
+            try TimerPersistence.saveActiveSession(reconstructedSession)
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -144,24 +144,9 @@ final class TimerStore: ObservableObject {
 
     private func saveState() {
         do {
-            let sessionsData = try JSONEncoder().encode(sessions)
-            UserDefaults.standard.set(sessionsData, forKey: sessionsKey)
-            saveActiveSession()
+            try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
         } catch {
             errorMessage = "Timer data could not be saved: \(error.localizedDescription)"
-        }
-    }
-
-    private func saveActiveSession() {
-        guard let activeSession else {
-            UserDefaults.standard.removeObject(forKey: activeSessionKey)
-            return
-        }
-        do {
-            let data = try JSONEncoder().encode(activeSession)
-            UserDefaults.standard.set(data, forKey: activeSessionKey)
-        } catch {
-            errorMessage = "The running timer could not be saved: \(error.localizedDescription)"
         }
     }
 }

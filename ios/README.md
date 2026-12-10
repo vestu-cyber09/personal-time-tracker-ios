@@ -9,6 +9,7 @@ timestamp rather than an interval that must keep running.
 - One active timer at a time
 - Activity description and category
 - Local persistence for active and completed sessions
+- Pause, resume, and stop from the app or Live Activity
 - Lock Screen and Dynamic Island Live Activity layouts
 - An unsigned iOS Simulator build and unsigned device IPA on GitHub Actions
 
@@ -25,8 +26,10 @@ iOS 27.
 The deployment minimum is iOS 16.2 because this starter uses Apple's
 `ActivityContent` API. The bundle IDs in `project.yml` use `com.skariyan2` as a unique project prefix.
 They can be changed before device signing if Apple reports an App ID conflict.
-Free Apple ID signing may impose limits on app extensions; that compatibility
-must be tested before relying on the Live Activity on the phone.
+Interactive Live Activity controls require iOS 17 or later; earlier supported
+iOS versions still show the timer without those controls. Free Apple ID signing
+may impose limits on app extensions; that compatibility must be tested before
+relying on the Live Activity on the phone.
 
 ## Generate the Xcode project on macOS
 

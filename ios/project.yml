@@ -14,7 +14,9 @@ targets:
       - path: App/PersonalTimeTrackerApp.swift
       - path: App/TimerView.swift
       - path: App/TimerStore.swift
+      - path: Shared/TimerSession.swift
       - path: Shared/TimerActivityAttributes.swift
+      - path: Shared/TimerControlIntents.swift
     dependencies:
       - target: TimeTrackerLiveActivity
     settings:
@@ -28,7 +30,9 @@ targets:
     platform: iOS
     sources:
       - path: Widget/TimeTrackerLiveActivity.swift
+      - path: Shared/TimerSession.swift
       - path: Shared/TimerActivityAttributes.swift
+      - path: Shared/TimerControlIntents.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.skariyan2.PersonalTimeTracker.LiveActivity

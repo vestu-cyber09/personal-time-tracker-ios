@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -15,7 +16,7 @@ struct TimeTrackerLiveActivity: Widget {
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                elapsedTime(since: context.attributes.startedAt)
+                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.title3.weight(.semibold))
                     .monospacedDigit()
             }
@@ -29,19 +30,37 @@ struct TimeTrackerLiveActivity: Widget {
                         .foregroundStyle(.orange)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    elapsedTime(since: context.attributes.startedAt)
+                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                         .font(.headline)
                         .monospacedDigit()
                         .foregroundStyle(.orange)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(context.attributes.activity)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Text(context.attributes.category)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    if #available(iOS 17.0, *), context.attributes.sessionID != nil {
+                        HStack(spacing: 24) {
+                            Button(intent: ToggleTimerPauseIntent(activityID: context.activityID)) {
+                                Image(systemName: context.state.isPaused ? "play.fill" : "pause.fill")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(Color.orange, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(context.state.isPaused ? "Resume timer" : "Pause timer")
+
+                            Button(intent: StopTimerIntent(activityID: context.activityID)) {
+                                Image(systemName: "stop.fill")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(Color.white.opacity(0.18), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Stop timer")
+                        }
+                        .frame(maxWidth: .infinity)
+                    } else {
+                        EmptyView()
                     }
                 }
             } compactLeading: {
@@ -49,7 +68,7 @@ struct TimeTrackerLiveActivity: Widget {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.orange)
             } compactTrailing: {
-                elapsedTime(since: context.attributes.startedAt)
+                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -65,8 +84,14 @@ struct TimeTrackerLiveActivity: Widget {
         }
     }
 
-    private func elapsedTime(since startDate: Date) -> some View {
-        Text(timerInterval: startDate...Date.distantFuture, countsDown: false)
+    private func elapsedTime(
+        state: TimerActivityAttributes.ContentState,
+        startedAt: Date
+    ) -> some View {
+        let segmentStart = state.segmentStartedAt ?? startedAt
+        let displayStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
+        let displayEnd = state.isPaused ? segmentStart : Date.distantFuture
+        return Text(timerInterval: displayStart...displayEnd, countsDown: false)
     }
 }
 

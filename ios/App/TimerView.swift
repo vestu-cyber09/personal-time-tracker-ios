@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TimerView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TimerStore()
     @State private var activity = ""
     @State private var category = ActivityCategory.business
@@ -17,19 +18,30 @@ struct TimerView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             TimelineView(.periodic(from: .now, by: 1)) { context in
-                                Text(timerText(elapsed: context.date.timeIntervalSince(activeSession.startedAt)))
+                                Text(timerText(elapsed: activeSession.elapsed(at: context.date)))
                                     .font(.system(size: 36, weight: .semibold, design: .rounded))
                                     .monospacedDigit()
                                     .accessibilityLabel("Elapsed time")
                             }
-                            Button(role: .destructive) {
-                                Task { await store.stop() }
-                            } label: {
-                                Text("Stop")
-                                    .frame(maxWidth: .infinity)
-                                    .font(.headline)
+                            HStack(spacing: 12) {
+                                Button {
+                                    Task { await store.togglePause() }
+                                } label: {
+                                    Text(activeSession.isPaused ? "Resume" : "Pause")
+                                        .frame(maxWidth: .infinity)
+                                        .font(.headline)
+                                }
+                                .buttonStyle(.bordered)
+
+                                Button(role: .destructive) {
+                                    Task { await store.stop() }
+                                } label: {
+                                    Text("Stop")
+                                        .frame(maxWidth: .infinity)
+                                        .font(.headline)
+                                }
+                                .buttonStyle(.borderedProminent)
                             }
-                            .buttonStyle(.borderedProminent)
                         }
                         .padding(.vertical, 8)
                     } else {
@@ -78,6 +90,11 @@ struct TimerView: View {
                 }
             } message: {
                 Text(store.errorMessage ?? "An unknown error occurred.")
+            }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active {
+                    store.refreshFromPersistence()
+                }
             }
         }
     }

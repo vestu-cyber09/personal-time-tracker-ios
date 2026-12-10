@@ -1,0 +1,144 @@
+import ActivityKit
+import AppIntents
+import Foundation
+
+enum TimerActivityControlError: LocalizedError {
+    case liveActivityNotFound
+    case sessionIdentifierMissing
+
+    var errorDescription: String? {
+        switch self {
+        case .liveActivityNotFound:
+            return "The timer Live Activity is no longer available."
+        case .sessionIdentifierMissing:
+            return "This timer needs to be restarted before its Live Activity controls can be used."
+        }
+    }
+}
+
+@MainActor
+enum TimerActivityController {
+    static func togglePause(
+        sessionID: UUID,
+        activity: Activity<TimerActivityAttributes>?
+    ) async throws -> TrackedSession {
+        guard var session = try TimerPersistence.loadActiveSession(), session.id == sessionID else {
+            throw TimerPersistenceError.activeSessionNotFound
+        }
+
+        let now = Date()
+        let state: TimerActivityAttributes.ContentState
+        if session.isPaused {
+            session.pausedAt = nil
+            session.lastResumedAt = now
+            state = TimerActivityAttributes.ContentState(
+                isPaused: false,
+                elapsedBeforePause: session.elapsedBeforePause,
+                segmentStartedAt: now
+            )
+        } else {
+            let segmentStart = session.lastResumedAt ?? session.startedAt
+            session.elapsedBeforePause += max(0, now.timeIntervalSince(segmentStart))
+            session.pausedAt = now
+            session.lastResumedAt = nil
+            state = TimerActivityAttributes.ContentState(
+                isPaused: true,
+                elapsedBeforePause: session.elapsedBeforePause,
+                segmentStartedAt: now
+            )
+        }
+
+        let activeSessionData = try TimerPersistence.encodeActiveSession(session)
+        UserDefaults.standard.set(activeSessionData, forKey: TimerPersistence.activeSessionKey)
+        if let activity {
+            await activity.update(ActivityContent(state: state, staleDate: nil))
+        }
+        return session
+    }
+
+    static func stop(
+        sessionID: UUID,
+        activity: Activity<TimerActivityAttributes>?
+    ) async throws -> TrackedSession {
+        let now = Date()
+        let completedSession = try TimerPersistence.completeActiveSession(id: sessionID, at: now)
+        if let activity {
+            let finalState = TimerActivityAttributes.ContentState(
+                isPaused: true,
+                elapsedBeforePause: completedSession.duration,
+                segmentStartedAt: now
+            )
+            await activity.end(
+                ActivityContent(state: finalState, staleDate: nil),
+                dismissalPolicy: .immediate
+            )
+        }
+        return completedSession
+    }
+
+    static func togglePause(activityID: String) async throws {
+        let activity = try findActivity(id: activityID)
+        guard let sessionID = activity.attributes.sessionID else {
+            throw TimerActivityControlError.sessionIdentifierMissing
+        }
+        _ = try await togglePause(sessionID: sessionID, activity: activity)
+    }
+
+    static func stop(activityID: String) async throws {
+        let activity = try findActivity(id: activityID)
+        guard let sessionID = activity.attributes.sessionID else {
+            throw TimerActivityControlError.sessionIdentifierMissing
+        }
+        _ = try await stop(sessionID: sessionID, activity: activity)
+    }
+
+    private static func findActivity(id: String) throws -> Activity<TimerActivityAttributes> {
+        guard let activity = Activity<TimerActivityAttributes>.activities.first(where: { $0.id == id }),
+              activity.activityState == .active || activity.activityState == .stale else {
+            throw TimerActivityControlError.liveActivityNotFound
+        }
+        return activity
+    }
+}
+
+@available(iOS 17.0, *)
+struct ToggleTimerPauseIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Pause or resume timer"
+
+    @Parameter(title: "Activity ID")
+    var activityID: String
+
+    init() {
+        activityID = ""
+    }
+
+    init(activityID: String) {
+        self.activityID = activityID
+    }
+
+    func perform() async throws -> some IntentResult {
+        try await TimerActivityController.togglePause(activityID: activityID)
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct StopTimerIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Stop timer"
+
+    @Parameter(title: "Activity ID")
+    var activityID: String
+
+    init() {
+        activityID = ""
+    }
+
+    init(activityID: String) {
+        self.activityID = activityID
+    }
+
+    func perform() async throws -> some IntentResult {
+        try await TimerActivityController.stop(activityID: activityID)
+        return .result()
+    }
+}
