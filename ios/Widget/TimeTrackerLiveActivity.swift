@@ -25,8 +25,8 @@ struct TimeTrackerLiveActivity: Widget {
             }
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .center)
             .padding(.horizontal, 16)
-            .activityBackgroundTint(.black)
-            .activitySystemActionForegroundColor(.white)
+            .activityBackgroundTint(Color(uiColor: .systemBackground))
+            .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -112,9 +112,9 @@ struct TimeTrackerLiveActivity: Widget {
                 Button(intent: StopTimerIntent(activityID: activityID)) {
                     Image(systemName: "stop.fill")
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(width: 40, height: 40)
-                        .background(Color.white.opacity(0.18), in: Circle())
+                        .background(Color.primary.opacity(0.12), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop timer")

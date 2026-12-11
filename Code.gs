@@ -1097,6 +1097,14 @@ function getConfiguredCategories_() {
   if (categories.length === 0) {
     throw new Error('Add at least one category to the Dashboard before tracking time.');
   }
+  const sleepCategoryIndex = categories.findIndex(function (category) {
+    return category.toLowerCase() === 'sleep';
+  });
+  if (sleepCategoryIndex === -1) {
+    categories.push('Sleep');
+  } else {
+    categories[sleepCategoryIndex] = 'Sleep';
+  }
   return categories;
 }
 

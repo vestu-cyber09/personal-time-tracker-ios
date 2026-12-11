@@ -88,7 +88,9 @@ final class TimerStore: ObservableObject {
     }
 
     func start(activity: String, category: String) {
-        let trimmedActivity = activity.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedActivity = category == ActivityCategory.sleep.rawValue
+            ? ActivityCategory.sleep.rawValue
+            : activity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedActivity.isEmpty else {
             errorMessage = "Enter an activity before starting the timer."
             return

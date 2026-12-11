@@ -25,6 +25,8 @@ targets:
       - path: Shared/TimerActivityAttributes.swift
       - path: Shared/TrackerTheme.swift
       - path: Shared/TimerControlIntents.swift
+    resources:
+      - path: App/Assets.xcassets
     dependencies:
       - package: GoogleSignIn
         product: GoogleSignIn

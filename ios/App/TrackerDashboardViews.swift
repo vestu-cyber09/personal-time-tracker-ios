@@ -100,7 +100,6 @@ private enum TrackerCalendar {
         let minutes = totalMinutes % 60
         return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
     }
-
 }
 
 private struct TrackerEmptyState: View {
@@ -156,7 +155,6 @@ struct TrackerDashboardView: View {
     @State private var customStart = Date()
     @State private var customEnd = Date()
     @State private var now = Date()
-    @State private var visibleRecentSessionCount = 10
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -302,32 +300,9 @@ struct TrackerDashboardView: View {
                     }
                 }
 
-                Section("Recent sessions") {
-                    if filteredSessions.isEmpty {
-                        Text("No sessions in this date range.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(filteredSessions.prefix(visibleRecentSessionCount)) { session in
-                            sessionRow(session)
-                        }
-                        if filteredSessions.count > visibleRecentSessionCount {
-                            Button("Show \(min(10, filteredSessions.count - visibleRecentSessionCount)) more") {
-                                visibleRecentSessionCount = min(
-                                    visibleRecentSessionCount + 10,
-                                    filteredSessions.count
-                                )
-                            }
-                            .frame(maxWidth: .infinity)
-                            .foregroundStyle(TrackerTheme.accent)
-                        }
-                    }
-                }
             }
             .navigationTitle("Your time")
             .refreshable { await store.synchronize() }
-            .onChange(of: period) { _ in visibleRecentSessionCount = 10 }
-            .onChange(of: customStart) { _ in visibleRecentSessionCount = 10 }
-            .onChange(of: customEnd) { _ in visibleRecentSessionCount = 10 }
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
             }
@@ -369,22 +344,6 @@ struct TrackerDashboardView: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func sessionRow(_ session: TrackedSession) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(session.activity)
-                    .font(.headline)
-                Spacer()
-                Text(TrackerCalendar.formatDuration(session.duration))
-                    .font(.subheadline.monospacedDigit())
-            }
-            Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 3)
     }
 
     private func timelineItems(for day: DateInterval) -> [TimelineItem] {
@@ -756,7 +715,7 @@ struct TrackerSettingsView: View {
                     }
                 }
                 Section {
-                    Text("Your timer, charts, and sleep records are stored in Google Sheets. Changes sync when you use the app and when it refreshes.")
+                    Text("Your timer sessions are stored in Google Sheets, and the dashboard is built from that data. Changes sync when you use the app and when it refreshes.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

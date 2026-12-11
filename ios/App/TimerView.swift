@@ -16,14 +16,10 @@ struct TimerView: View {
             TrackerDashboardView(store: store)
                 .tabItem { Label("Your time", systemImage: "chart.bar.xaxis") }
 
-            SleepTrackerView(store: store)
-                .tabItem { Label("Sleep", systemImage: "bed.double") }
-
             TrackerSettingsView(store: store)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(TrackerTheme.accent)
-        .preferredColorScheme(.dark)
         .onOpenURL { url in
             GIDSignIn.sharedInstance.handle(url)
         }
@@ -64,6 +60,7 @@ struct TimerView: View {
                                     .monospacedDigit()
                                     .accessibilityLabel("Elapsed time")
                             }
+
                             HStack(spacing: 12) {
                                 Button {
                                     Task { await store.togglePause() }
@@ -73,8 +70,8 @@ struct TimerView: View {
                                             .contentTransition(.identity)
                                         Text(activeSession.isPaused ? "Resume" : "Pause")
                                     }
-                                        .frame(maxWidth: .infinity)
-                                        .font(.headline)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
+                                    .font(.headline)
                                 }
                                 .accessibilityLabel(activeSession.isPaused ? "Resume timer" : "Pause timer")
                                 .transaction { transaction in
@@ -86,33 +83,61 @@ struct TimerView: View {
                                 Button(role: .destructive) {
                                     Task { await store.stop() }
                                 } label: {
-                                    Label("Stop", systemImage: "stop.fill")
-                                        .frame(maxWidth: .infinity)
-                                        .font(.headline)
+                                    HStack(spacing: 8) {
+                                        Spacer(minLength: 0)
+                                        Image(systemName: "stop.fill")
+                                        Text("Stop")
+                                        Spacer(minLength: 0)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .font(.headline)
                                 }
                                 .buttonStyle(.borderedProminent)
                             }
                         }
                         .padding(.vertical, 8)
                     } else {
-                        TextField("What are you doing?", text: $activity)
-                            .textInputAutocapitalization(.sentences)
-
                         Picker("Category", selection: $category) {
                             ForEach(store.categories, id: \.self) { item in
                                 Text(item).tag(item)
                             }
                         }
+                        .onChange(of: category) { selectedCategory in
+                            if selectedCategory == ActivityCategory.sleep.rawValue {
+                                activity = ""
+                            }
+                        }
+
+                        if category == ActivityCategory.sleep.rawValue {
+                            Text("Sleep will be recorded automatically as the activity.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            TextField("What are you doing?", text: $activity)
+                                .textInputAutocapitalization(.sentences)
+                        }
 
                         Button {
                             store.start(activity: activity, category: category)
                         } label: {
-                            Label("Start timer", systemImage: "play.fill")
-                                .frame(maxWidth: .infinity)
-                                .font(.headline)
+                            HStack(spacing: 8) {
+                                Spacer(minLength: 0)
+                                Image("ClockIcon")
+                                    .renderingMode(.template)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 20, height: 20)
+                                Text("Start timer")
+                                Spacer(minLength: 0)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .font(.headline)
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(
+                            category != ActivityCategory.sleep.rawValue &&
+                            activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
                     }
                 }
 
