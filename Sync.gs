@@ -42,6 +42,11 @@ function authorizeTrackerOwnerEmailAccess() {
   if (!Session.getEffectiveUser().getEmail()) {
     throw new Error('The tracker owner account could not be verified.');
   }
+  // Use a deliberately invalid token to authorize and check the external request.
+  UrlFetchApp.fetch(
+    'https://oauth2.googleapis.com/tokeninfo?id_token=setup-probe-invalid',
+    { method: 'get', muteHttpExceptions: true }
+  );
 }
 
 function doPost(event) {
