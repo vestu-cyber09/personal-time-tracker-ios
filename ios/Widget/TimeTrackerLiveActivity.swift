@@ -7,20 +7,23 @@ struct TimeTrackerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
             HStack(spacing: 12) {
+                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    .font(.system(size: 32, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 8)
                 timerControls(
                     activityID: context.activityID,
                     isPaused: context.state.isPaused,
                     sessionID: context.attributes.sessionID,
                     expandsWidth: false
                 )
-                Spacer(minLength: 8)
-                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                    .font(.system(size: 26, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.orange)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .activityBackgroundTint(.black)
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -80,9 +83,10 @@ struct TimeTrackerLiveActivity: Widget {
         expandsWidth: Bool
     ) -> some View {
         if #available(iOS 17.0, *), sessionID != nil {
-            HStack(spacing: 24) {
+            HStack(spacing: 12) {
                 Button(intent: ToggleTimerPauseIntent(activityID: activityID)) {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                        .contentTransition(.identity)
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
@@ -90,6 +94,10 @@ struct TimeTrackerLiveActivity: Widget {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isPaused ? "Resume timer" : "Pause timer")
+                .transaction { transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
 
                 Button(intent: StopTimerIntent(activityID: activityID)) {
                     Image(systemName: "stop.fill")
