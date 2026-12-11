@@ -5,6 +5,7 @@ const SESSION_SEGMENTS_HEADERS = [
   'Segment Start',
   'Segment End'
 ];
+const IMPORTED_DURATION_TOLERANCE_MINUTES = 0.001;
 const GOOGLE_WEB_CLIENT_ID = '379492729086-ce3g64qqdiaa2e0t95vnn1bbtf3hbuvj.apps.googleusercontent.com';
 const GOOGLE_IOS_CLIENT_ID = '379492729086-8ul2oba437nd78vu8uvbrrud3skk552c.apps.googleusercontent.com';
 
@@ -328,16 +329,15 @@ function importCompletedSession_(payload) {
   const requestedDurationMinutes = payload.durationMinutes === undefined
     ? wallDurationMilliseconds / 60000
     : Number(payload.durationMinutes);
-  if (!Number.isFinite(requestedDurationMinutes) ||
-      requestedDurationMinutes < 0 ||
-      requestedDurationMinutes > wallDurationMilliseconds / 60000) {
-    throw new Error('The session duration is invalid.');
-  }
+  const durationMinutes = normalizeImportedSessionDuration_(
+    requestedDurationMinutes,
+    wallDurationMilliseconds
+  );
   const importedSegments = validateImportedSegments_(
     payload.segments,
     startTime,
     endTime,
-    requestedDurationMinutes
+    durationMinutes
   );
 
   const lock = LockService.getScriptLock();
@@ -370,7 +370,7 @@ function importCompletedSession_(payload) {
       sessionInput.category,
       startTime,
       endTime,
-      requestedDurationMinutes,
+      durationMinutes,
       sessionDate,
       'Completed',
       sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
@@ -399,7 +399,7 @@ function importCompletedSession_(payload) {
       category: sessionInput.category,
       startTime: startTime,
       endTime: endTime,
-      durationMinutes: requestedDurationMinutes,
+      durationMinutes: durationMinutes,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
       timerMode: sessionInput.timerMode,
@@ -411,6 +411,16 @@ function importCompletedSession_(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function normalizeImportedSessionDuration_(durationMinutes, wallDurationMilliseconds) {
+  const wallDurationMinutes = wallDurationMilliseconds / 60000;
+  if (!Number.isFinite(durationMinutes) ||
+      durationMinutes < 0 ||
+      durationMinutes > wallDurationMinutes + IMPORTED_DURATION_TOLERANCE_MINUTES) {
+    throw new Error('The session duration is invalid.');
+  }
+  return Math.min(durationMinutes, wallDurationMinutes);
 }
 
 function validateImportedSegments_(segments, startTime, endTime, durationMinutes) {
@@ -452,7 +462,8 @@ function validateImportedSegments_(segments, startTime, endTime, durationMinutes
     };
   });
 
-  if (Math.abs(totalMilliseconds / 60000 - durationMinutes) > 0.001) {
+  if (Math.abs(totalMilliseconds / 60000 - durationMinutes) >
+      IMPORTED_DURATION_TOLERANCE_MINUTES) {
     throw new Error('The imported session duration does not match its saved segments.');
   }
   return validatedSegments;
