@@ -38,11 +38,14 @@ struct TimeTrackerLiveActivity: Widget {
                         )
                         Spacer(minLength: 8)
                         elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                            .font(.system(size: 26, weight: .medium, design: .rounded))
+                            .font(.system(size: 28, weight: .medium, design: .rounded))
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(minWidth: 112, alignment: .trailing)
                             .foregroundStyle(.orange)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 8)
                 }
             } compactLeading: {
                 Image(systemName: "timer")
@@ -101,7 +104,7 @@ struct TimeTrackerLiveActivity: Widget {
 
                 Button(intent: StopTimerIntent(activityID: activityID)) {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
                         .background(Color.white.opacity(0.18), in: Circle())
