@@ -92,7 +92,7 @@ enum TrackerCalendar {
         return formatter.date(from: "\(dateKey) \(time)")
     }
 
-    static func sleepEntry(from record: CloudSleepRecord) -> SleepEntry? {
+    fileprivate static func sleepEntry(from record: CloudSleepRecord) -> SleepEntry? {
         guard let wakeUp = localDateTime(
             dateKey: record.wakeUpDate,
             time: record.wakeUpTime
@@ -115,7 +115,7 @@ enum TrackerCalendar {
         )
     }
 
-    static func sleepEntry(from session: TrackedSession) -> SleepEntry? {
+    fileprivate static func sleepEntry(from session: TrackedSession) -> SleepEntry? {
         guard session.category.caseInsensitiveCompare("Sleep") == .orderedSame,
               let wakeUp = session.endedAt else {
             return nil
