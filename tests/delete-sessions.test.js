@@ -80,3 +80,122 @@ function createHarness(records, segments) {
   );
   assert.deepEqual(deletedRows, []);
 }
+
+{
+  const headerRow = [
+    'Session ID',
+    'Activity',
+    'Category',
+    'Start Time',
+    'End Time',
+    'Duration in Minutes',
+    'Date',
+    'Status',
+    '',
+    ''
+  ];
+  const writtenHeaders = [];
+  const sessionSheet = {
+    getRange(row, column, rowCount, columnCount) {
+      return {
+        getValues() {
+          assert.deepEqual([row, column, rowCount, columnCount], [1, 1, 1, 10]);
+          return [headerRow];
+        },
+        setValues(values) {
+          writtenHeaders.push(values);
+        },
+        setFontWeight() {},
+        setBackground() {},
+        setNumberFormat() {}
+      };
+    },
+    getLastRow() { return 1; },
+    setColumnWidth() {}
+  };
+  const context = {
+    SpreadsheetApp: {
+      openById() {
+        return { getSheetByName() { return sessionSheet; } };
+      }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(script, context);
+
+  assert.equal(context.getSessionsSheet_(), sessionSheet);
+  assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
+    ['Estimated Duration in Minutes', 'Timer Mode']
+  ]]);
+  assert.equal(headerRow[0], 'Session ID');
+  assert.equal(headerRow[7], 'Status');
+}
+
+{
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(script, context);
+  context.getConfiguredCategories_ = () => ['Business', 'Sleep'];
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(context.validateSessionInput_({
+      activity: 'Design work',
+      category: 'Business',
+      timerMode: 'timer',
+      estimatedDurationMinutes: 45
+    }))),
+    {
+      activity: 'Design work',
+      category: 'Business',
+      timerMode: 'timer',
+      estimatedDurationMinutes: 45
+    }
+  );
+  assert.throws(
+    () => context.validateSessionInput_({
+      activity: 'Design work',
+      category: 'Business',
+      timerMode: 'timer'
+    }),
+    /Set a timer duration/
+  );
+  assert.throws(
+    () => context.validateSessionInput_({
+      activity: 'Design work',
+      category: 'Business',
+      timerMode: 'stopwatch',
+      estimatedDurationMinutes: 1441
+    }),
+    /Estimated duration must be/
+  );
+}
+
+{
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(script, context);
+
+  const date = value => vm.runInContext(`new Date('${value}')`, context);
+  const startTime = date('2026-12-11T04:30:00.000Z');
+  const endTime = date('2026-12-11T05:15:00.000Z');
+  const session = context.toSessionObject_({
+    id: 'session-summary',
+    activity: 'Design work',
+    category: 'Business',
+    startTime,
+    endTime,
+    durationMinutes: 40,
+    estimatedDurationMinutes: 30,
+    timerMode: 'timer',
+    date: '2026-12-11',
+    status: 'Completed'
+  }, [
+    { startTime, endTime: date('2026-12-11T04:50:00.000Z') },
+    { startTime: date('2026-12-11T04:55:00.000Z'), endTime }
+  ]);
+
+  assert.equal(session.durationMinutes, 40);
+  assert.equal(session.interruptionMinutes, 5);
+  assert.equal(session.estimatedDurationMinutes, 30);
+  assert.equal(session.timerMode, 'timer');
+}

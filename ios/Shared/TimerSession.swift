@@ -10,6 +10,13 @@ enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 }
 
+enum SessionTimerMode: String, CaseIterable, Codable, Identifiable {
+    case stopwatch
+    case timer
+
+    var id: String { rawValue }
+}
+
 enum TimerClockFormatter {
     static func string(from elapsed: TimeInterval) -> String {
         let totalSeconds = max(0, Int(elapsed))
@@ -31,6 +38,8 @@ struct TrackedSession: Codable, Identifiable {
     let activity: String
     let category: String
     let startedAt: Date
+    let timerMode: SessionTimerMode
+    let estimatedDurationMinutes: Int?
     var endedAt: Date?
     var elapsedBeforePause: TimeInterval
     var lastResumedAt: Date?
@@ -39,12 +48,17 @@ struct TrackedSession: Codable, Identifiable {
 
     var isPaused: Bool { pausedAt != nil }
     var duration: TimeInterval { elapsed(at: endedAt ?? Date()) }
+    var interruptionDuration: TimeInterval {
+        interruption(at: endedAt ?? Date())
+    }
 
     init(
         id: String,
         activity: String,
         category: String,
         startedAt: Date,
+        timerMode: SessionTimerMode = .stopwatch,
+        estimatedDurationMinutes: Int? = nil,
         endedAt: Date? = nil,
         elapsedBeforePause: TimeInterval = 0,
         lastResumedAt: Date? = nil,
@@ -55,6 +69,8 @@ struct TrackedSession: Codable, Identifiable {
         self.activity = activity
         self.category = category
         self.startedAt = startedAt
+        self.timerMode = timerMode
+        self.estimatedDurationMinutes = estimatedDurationMinutes
         self.endedAt = endedAt
         self.elapsedBeforePause = elapsedBeforePause
         self.lastResumedAt = lastResumedAt
@@ -74,11 +90,21 @@ struct TrackedSession: Codable, Identifiable {
         return max(0, elapsedBeforePause + (date.timeIntervalSince(segmentStart)))
     }
 
+    func totalElapsed(at date: Date) -> TimeInterval {
+        max(0, (endedAt ?? date).timeIntervalSince(startedAt))
+    }
+
+    func interruption(at date: Date) -> TimeInterval {
+        max(0, totalElapsed(at: date) - elapsed(at: date))
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id
         case activity
         case category
         case startedAt
+        case timerMode
+        case estimatedDurationMinutes
         case endedAt
         case elapsedBeforePause
         case lastResumedAt
@@ -92,6 +118,8 @@ struct TrackedSession: Codable, Identifiable {
         activity = try values.decode(String.self, forKey: .activity)
         category = try values.decode(String.self, forKey: .category)
         startedAt = try values.decode(Date.self, forKey: .startedAt)
+        timerMode = try values.decodeIfPresent(SessionTimerMode.self, forKey: .timerMode) ?? .stopwatch
+        estimatedDurationMinutes = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationMinutes)
         endedAt = try values.decodeIfPresent(Date.self, forKey: .endedAt)
         elapsedBeforePause = try values.decodeIfPresent(TimeInterval.self, forKey: .elapsedBeforePause) ?? 0
         lastResumedAt = try values.decodeIfPresent(Date.self, forKey: .lastResumedAt)

@@ -7,6 +7,9 @@ struct CloudSession: Decodable {
     let startTime: String
     let endTime: String?
     let durationMinutes: Double?
+    let estimatedDurationMinutes: Int?
+    let timerMode: String?
+    let interruptionMinutes: Double?
     let status: String
     let segments: [CloudSessionSegment]
 }

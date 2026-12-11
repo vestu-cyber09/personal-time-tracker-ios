@@ -38,7 +38,9 @@ enum TimerActivityController {
             state = TimerActivityAttributes.ContentState(
                 isPaused: false,
                 elapsedBeforePause: session.elapsedBeforePause,
-                segmentStartedAt: now
+                segmentStartedAt: now,
+                timerDurationSeconds: timerDurationSeconds(for: session),
+                countdownEndDate: countdownEndDate(for: session, resumingAt: now)
             )
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
@@ -59,7 +61,8 @@ enum TimerActivityController {
             state = TimerActivityAttributes.ContentState(
                 isPaused: true,
                 elapsedBeforePause: session.elapsedBeforePause,
-                segmentStartedAt: now
+                segmentStartedAt: now,
+                timerDurationSeconds: timerDurationSeconds(for: session)
             )
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
@@ -87,7 +90,8 @@ enum TimerActivityController {
             let finalState = TimerActivityAttributes.ContentState(
                 isPaused: true,
                 elapsedBeforePause: completedSession.duration,
-                segmentStartedAt: now
+                segmentStartedAt: now,
+                timerDurationSeconds: timerDurationSeconds(for: completedSession)
             )
             await activity.end(
                 ActivityContent(state: finalState, staleDate: nil),
@@ -119,6 +123,22 @@ enum TimerActivityController {
             throw TimerActivityControlError.liveActivityNotFound
         }
         return activity
+    }
+
+    private static func timerDurationSeconds(for session: TrackedSession) -> TimeInterval? {
+        guard session.timerMode == .timer,
+              let minutes = session.estimatedDurationMinutes else {
+            return nil
+        }
+        return TimeInterval(minutes * 60)
+    }
+
+    private static func countdownEndDate(
+        for session: TrackedSession,
+        resumingAt date: Date
+    ) -> Date? {
+        guard let timerDurationSeconds = timerDurationSeconds(for: session) else { return nil }
+        return date.addingTimeInterval(max(0, timerDurationSeconds - session.elapsedBeforePause))
     }
 }
 

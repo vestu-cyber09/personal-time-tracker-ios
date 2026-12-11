@@ -6,6 +6,11 @@ struct TimerView: View {
     @StateObject private var store = TimerStore()
     @State private var activity = ""
     @State private var category = ActivityCategory.business.rawValue
+    @State private var timerMode = SessionTimerMode.stopwatch
+    @State private var estimateHours = 0
+    @State private var estimateMinutes = 25
+    @State private var includesEstimate = false
+    @State private var selectedSessionSummary: TrackedSession?
     @State private var visibleRecentSessionCount = 10
     @State private var isSelectingRecentSessions = false
     @State private var selectedRecentSessionIDs = Set<String>()
@@ -16,7 +21,7 @@ struct TimerView: View {
     var body: some View {
         TabView {
             timerTab
-                .tabItem { Label("Timer", systemImage: "timer") }
+                .tabItem { Label("Session", systemImage: "timer") }
 
             TrackerDashboardView(store: store)
                 .tabItem { Label("Time", systemImage: "chart.bar.xaxis") }
@@ -62,12 +67,36 @@ struct TimerView: View {
                             Text(activeSession.category)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            Text(activeSession.timerMode == .timer ? "TIMER" : "STOPWATCH")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
                             TimelineView(.periodic(from: .now, by: 1)) { context in
-                                Text(TimerClockFormatter.string(from: activeSession.elapsed(at: context.date)))
-                                    .font(.system(size: 36, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .accessibilityLabel("Elapsed time")
+                                let elapsed = activeSession.elapsed(at: context.date)
+                                if activeSession.timerMode == .timer,
+                                   let estimate = activeSession.estimatedDurationMinutes {
+                                    let remaining = Double(estimate * 60) - elapsed
+                                    VStack(spacing: 2) {
+                                        Text(remaining >= 0
+                                            ? TimerClockFormatter.string(from: remaining)
+                                            : "+\(TimerClockFormatter.string(from: -remaining))")
+                                            .font(.system(size: 36, weight: .semibold, design: .rounded))
+                                            .monospacedDigit()
+                                        Text(remaining > 0 ? "remaining" : remaining < 0 ? "over estimate" : "time reached")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel(remaining >= 0 ? "Time remaining" : "Over estimate")
+                                } else {
+                                    Text(TimerClockFormatter.string(from: elapsed))
+                                        .font(.system(size: 36, weight: .semibold, design: .rounded))
+                                        .monospacedDigit()
+                                        .accessibilityLabel("Elapsed time")
+                                }
                             }
+                            Text("Paused time is recorded as interruption.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
 
                             HStack(spacing: 12) {
                                 Button {
@@ -90,9 +119,9 @@ struct TimerView: View {
 
                                 Button(role: .destructive) {
                                     Task {
-                                        await store.stop()
-                                        if store.activeSession == nil {
+                                        if let completedSession = await store.stop() {
                                             activity = ""
+                                            selectedSessionSummary = completedSession
                                         }
                                     }
                                 } label: {
@@ -130,8 +159,40 @@ struct TimerView: View {
                             }
                         }
 
+                        Picker("Timer type", selection: $timerMode) {
+                            Text("Stopwatch").tag(SessionTimerMode.stopwatch)
+                            Text("Timer").tag(SessionTimerMode.timer)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: timerMode) { newMode in
+                            if newMode == .timer {
+                                includesEstimate = true
+                            }
+                        }
+
+                        if timerMode == .timer {
+                            Text("Timer duration")
+                                .font(.subheadline.weight(.medium))
+                            DurationWheel(hours: $estimateHours, minutes: $estimateMinutes)
+                            Text("The countdown continues into overtime so actual work is still measured.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Toggle("Set an estimate", isOn: $includesEstimate)
+                            if includesEstimate {
+                                Text("Estimated work time")
+                                    .font(.subheadline.weight(.medium))
+                                DurationWheel(hours: $estimateHours, minutes: $estimateMinutes)
+                            }
+                        }
+
                         Button {
-                            store.start(activity: activity, category: category)
+                            store.start(
+                                activity: activity,
+                                category: category,
+                                timerMode: timerMode,
+                                estimatedDurationMinutes: configuredEstimateMinutes
+                            )
                             if store.activeSession != nil {
                                 activity = ""
                             }
@@ -142,8 +203,10 @@ struct TimerView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(
-                            category != ActivityCategory.sleep.rawValue &&
-                            activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            (category != ActivityCategory.sleep.rawValue &&
+                                activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
+                                ((timerMode == .timer || includesEstimate) &&
+                                    configuredEstimateMinutes == nil)
                         )
                     }
                 }
@@ -206,7 +269,7 @@ struct TimerView: View {
                     }
                 }
             }
-            .navigationTitle("Personal Timer")
+            .navigationTitle("Timer")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isSelectingRecentSessions {
@@ -237,6 +300,10 @@ struct TimerView: View {
                 }
             }
             .refreshable { await store.synchronize() }
+            .sheet(item: $selectedSessionSummary) { session in
+                SessionSummarySheet(session: session)
+                    .presentationDetents([.medium, .large])
+            }
         }
         .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
             Button("Delete", role: .destructive) {
@@ -250,6 +317,12 @@ struct TimerView: View {
         }
     }
 
+    private var configuredEstimateMinutes: Int? {
+        guard timerMode == .timer || includesEstimate else { return nil }
+        let duration = estimateHours * 60 + estimateMinutes
+        return duration > 0 ? duration : nil
+    }
+
     private func toggleRecentSessionSelection(_ sessionID: String) {
         if selectedRecentSessionIDs.contains(sessionID) {
             selectedRecentSessionIDs.remove(sessionID)
@@ -261,6 +334,36 @@ struct TimerView: View {
         }
     }
 
+    private struct DurationWheel: View {
+        @Binding var hours: Int
+        @Binding var minutes: Int
+
+        var body: some View {
+            HStack(spacing: 0) {
+                Picker("Hours", selection: $hours) {
+                    ForEach(0..<24, id: \.self) { hour in
+                        Text("\(hour) hr").tag(hour)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.wheel)
+                .accessibilityLabel("Hours")
+                .frame(maxWidth: .infinity)
+
+                Picker("Minutes", selection: $minutes) {
+                    ForEach(0..<60, id: \.self) { minute in
+                        Text("\(minute) min").tag(minute)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.wheel)
+                .accessibilityLabel("Minutes")
+                .frame(maxWidth: .infinity)
+            }
+            .frame(height: 100)
+            .clipped()
+        }
+    }
     private func cancelRecentSessionSelection() {
         selectedRecentSessionIDs.removeAll()
         sessionsPendingDeletion.removeAll()

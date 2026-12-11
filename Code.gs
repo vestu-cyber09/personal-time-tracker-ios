@@ -20,7 +20,9 @@ const SESSION_HEADERS = [
   'End Time',
   'Duration in Minutes',
   'Date',
-  'Status'
+  'Status',
+  'Estimated Duration in Minutes',
+  'Timer Mode'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 const PRODUCTIVE_CATEGORIES = ['Business', 'Studies', 'Personal'];
@@ -210,7 +212,13 @@ function startSession_(payload) {
     const existingSession = records.find(function (record) { return record.id === sessionId; });
     if (existingSession) {
       if (existingSession.activity !== sessionInput.activity ||
-          existingSession.category !== sessionInput.category) {
+          existingSession.category !== sessionInput.category ||
+          (existingSession.timerMode || 'stopwatch') !== sessionInput.timerMode ||
+          (existingSession.estimatedDurationMinutes === '' ||
+           existingSession.estimatedDurationMinutes === null
+            ? null
+            : Number(existingSession.estimatedDurationMinutes)) !==
+            sessionInput.estimatedDurationMinutes) {
         throw new Error('This request ID is already associated with a different session.');
       }
       return toSessionObject_(
@@ -229,6 +237,8 @@ function startSession_(payload) {
       id: sessionId,
       activity: sessionInput.activity,
       category: sessionInput.category,
+      timerMode: sessionInput.timerMode,
+      estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       startTime: startTime.toISOString(),
       endTime: null,
       durationMinutes: null,
@@ -244,7 +254,9 @@ function startSession_(payload) {
       '',
       '',
       session.date,
-      session.status
+      session.status,
+      session.estimatedDurationMinutes === null ? '' : session.estimatedDurationMinutes,
+      session.timerMode
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd hh:mm:ss');
@@ -257,7 +269,9 @@ function startSession_(payload) {
       rowNumber: row,
       startTime: startTime,
       endTime: '',
-      durationMinutes: ''
+      durationMinutes: '',
+      estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
+      timerMode: sessionInput.timerMode
     }), [{
       startTime: startTime,
       endTime: null
@@ -408,7 +422,9 @@ function readSessionRecords_(sheet) {
         endTime: values[4],
         durationMinutes: values[5],
         date: values[6],
-        status: values[7]
+        status: values[7],
+        estimatedDurationMinutes: values[8],
+        timerMode: values[9]
       };
     })
     .filter(function (record) {
@@ -431,6 +447,14 @@ function toSessionObject_(record, sessionSegments) {
     : record.durationMinutes === '' || record.durationMinutes === null
       ? null
       : Number(record.durationMinutes);
+  const estimatedDurationMinutes =
+    record.estimatedDurationMinutes === '' || record.estimatedDurationMinutes === null
+      ? null
+      : Number(record.estimatedDurationMinutes);
+  const totalElapsedMilliseconds = Math.max(
+    0,
+    (endTime || new Date()).getTime() - record.startTime.getTime()
+  );
   const date = record.date instanceof Date
     ? Utilities.formatDate(record.date, TIME_ZONE, 'yyyy-MM-dd')
     : String(record.date);
@@ -442,6 +466,9 @@ function toSessionObject_(record, sessionSegments) {
     startTime: record.startTime.toISOString(),
     endTime: endTime ? endTime.toISOString() : null,
     durationMinutes: durationMinutes,
+    estimatedDurationMinutes: estimatedDurationMinutes,
+    timerMode: record.timerMode === 'timer' ? 'timer' : 'stopwatch',
+    interruptionMinutes: Math.max(0, totalElapsedMilliseconds / 60000 - (durationMinutes || 0)),
     date: date,
     status: String(record.status),
     isPaused: record.status === 'Paused',
@@ -469,12 +496,55 @@ function getSessionsSheet_() {
     throw new Error('The required Sessions sheet was not found.');
   }
 
+  const legacyHeaderCount = 8;
   const headers = sheet.getRange(1, 1, 1, SESSION_HEADERS.length).getValues()[0];
-  const matches = SESSION_HEADERS.every(function (header, index) {
-    return headers[index] === header;
-  });
-  if (!matches) {
+  const legacyHeadersMatch = SESSION_HEADERS.slice(0, legacyHeaderCount)
+    .every(function (header, index) { return headers[index] === header; });
+  if (!legacyHeadersMatch) {
     throw new Error('The Sessions sheet headers do not match the required schema.');
+  }
+
+  const extraHeaders = SESSION_HEADERS.slice(legacyHeaderCount);
+  const existingExtraHeaders = headers.slice(legacyHeaderCount);
+  const extraHeadersAreBlank = existingExtraHeaders.every(function (header) {
+    return header === '' || header === null;
+  });
+  const extraHeadersMatch = extraHeaders.every(function (header, index) {
+    return existingExtraHeaders[index] === header;
+  });
+  if (extraHeadersAreBlank) {
+    if (sheet.getLastRow() > 1) {
+      const metadataRows = sheet.getRange(
+        2,
+        legacyHeaderCount + 1,
+        sheet.getLastRow() - 1,
+        extraHeaders.length
+      ).getValues();
+      const hasExistingMetadata = metadataRows.some(function (row) {
+        return row.some(function (value) { return value !== '' && value !== null; });
+      });
+      if (hasExistingMetadata) {
+        throw new Error('The Sessions metadata columns contain existing data and were left unchanged.');
+      }
+    }
+
+    const extraHeaderRange = sheet.getRange(
+      1,
+      legacyHeaderCount + 1,
+      1,
+      extraHeaders.length
+    );
+    extraHeaderRange.setValues([extraHeaders]);
+    extraHeaderRange.setFontWeight('bold');
+    extraHeaderRange.setBackground('#edf1f4');
+    sheet.setColumnWidth(legacyHeaderCount + 1, 175);
+    sheet.setColumnWidth(legacyHeaderCount + 2, 105);
+    if (sheet.getLastRow() > 1) {
+      sheet.getRange(2, legacyHeaderCount + 1, sheet.getLastRow() - 1, 1)
+        .setNumberFormat('0');
+    }
+  } else if (!extraHeadersMatch) {
+    throw new Error('The Sessions sheet metadata columns do not match the required schema.');
   }
 
   return sheet;
@@ -1131,7 +1201,32 @@ function validateSessionInput_(payload) {
     throw new Error('Choose a valid activity category.');
   }
 
-  return { activity: activity, category: payload.category };
+  const timerMode = payload.timerMode === undefined ? 'stopwatch' : payload.timerMode;
+  if (timerMode !== 'stopwatch' && timerMode !== 'timer') {
+    throw new Error('Choose Stopwatch or Timer mode.');
+  }
+
+  let estimatedDurationMinutes = null;
+  if (payload.estimatedDurationMinutes !== undefined &&
+      payload.estimatedDurationMinutes !== null &&
+      payload.estimatedDurationMinutes !== '') {
+    estimatedDurationMinutes = Number(payload.estimatedDurationMinutes);
+    if (!Number.isInteger(estimatedDurationMinutes) ||
+        estimatedDurationMinutes < 1 ||
+        estimatedDurationMinutes > 24 * 60) {
+      throw new Error('Estimated duration must be from 1 minute to 24 hours.');
+    }
+  }
+  if (timerMode === 'timer' && estimatedDurationMinutes === null) {
+    throw new Error('Set a timer duration before starting.');
+  }
+
+  return {
+    activity: activity,
+    category: payload.category,
+    timerMode: timerMode,
+    estimatedDurationMinutes: estimatedDurationMinutes
+  };
 }
 
 function getConfiguredCategories_() {

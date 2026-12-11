@@ -140,6 +140,115 @@ private struct TimelineItem: Identifiable {
     var id: String { "\(session.id)-\(interval.start.timeIntervalSince1970)" }
 }
 
+struct SessionSummarySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let session: TrackedSession
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
+
+    private var summaryDate: Date { session.endedAt ?? Date() }
+    private var estimateSeconds: TimeInterval? {
+        session.estimatedDurationMinutes.map { TimeInterval($0 * 60) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.activity)
+                            .font(.title2.weight(.bold))
+                        Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    LazyVGrid(columns: columns, spacing: 12) {
+                        if let estimateSeconds {
+                            SessionMetricCard(
+                                title: "Estimated work",
+                                value: summaryDuration(estimateSeconds)
+                            )
+                        }
+                        SessionMetricCard(
+                            title: "Actual work",
+                            value: summaryDuration(session.duration)
+                        )
+                        SessionMetricCard(
+                            title: "Interruption",
+                            value: summaryDuration(session.interruption(at: summaryDate))
+                        )
+                        SessionMetricCard(
+                            title: "Total elapsed",
+                            value: summaryDuration(session.totalElapsed(at: summaryDate))
+                        )
+                    }
+
+                    if let estimateSeconds {
+                        let difference = session.duration - estimateSeconds
+                        HStack {
+                            Text(difference > 0
+                                ? "Time over estimate"
+                                : difference < 0 ? "Time under estimate" : "On estimate")
+                                .font(.headline)
+                            Spacer()
+                            Text("\(difference >= 0 ? "+" : "−")\(TrackerCalendar.formatDuration(abs(difference)))")
+                                .font(.headline)
+                                .foregroundStyle(difference > 0 ? .red : TrackerTheme.accent)
+                                .monospacedDigit()
+                        }
+                        .padding(.top, 4)
+                    }
+
+                    Text("Actual work excludes paused time. Paused time is counted as interruption.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+            }
+            .navigationTitle("Session")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+    }
+
+    private func summaryDuration(_ seconds: TimeInterval) -> String {
+        if seconds > 0 && seconds < 60 {
+            return "\(Int(seconds.rounded()))s"
+        }
+        return TrackerCalendar.formatDuration(seconds)
+    }
+}
+
+private struct SessionMetricCard: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title2.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+        .padding(14)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
 private enum DashboardPeriod: String, CaseIterable, Identifiable {
     case today = "Today"
     case yesterday = "Yesterday"
@@ -155,6 +264,9 @@ struct TrackerDashboardView: View {
     @State private var customStart = Date()
     @State private var customEnd = Date()
     @State private var now = Date()
+    @State private var selectedCategoryID: String?
+    @State private var selectedAngle: Angle?
+    @State private var selectedSession: TrackedSession?
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -212,6 +324,10 @@ struct TrackerDashboardView: View {
         dailyTotals.reduce(0) { $0 + $1.seconds }
     }
 
+    private var selectedCategoryTotal: CategoryTotal? {
+        categoryTotals.first { $0.category == selectedCategoryID }
+    }
+
     private var todaySeconds: TimeInterval {
         guard let day = TrackerCalendar.dayInterval(for: now) else { return 0 }
         return store.sessions.reduce(0) {
@@ -259,9 +375,26 @@ struct TrackerDashboardView: View {
                         TrackerEmptyState(title: "No tracked time", symbol: "chart.pie", description: "Start a timer to see your category breakdown.")
                     } else {
                         categoryChart
-                            .frame(height: 220)
                         ForEach(categoryTotals) { item in
-                            metricRow(item.category, value: TrackerCalendar.formatDuration(item.seconds))
+                            Button {
+                                toggleCategorySelection(item)
+                            } label: {
+                                HStack {
+                                    Text(item.category)
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(item.seconds))
+                                        .fontWeight(.semibold)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                    if selectedCategoryID == item.category {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(TrackerTheme.accent)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -308,31 +441,154 @@ struct TrackerDashboardView: View {
             }
             .environment(\.calendar, TrackerCalendar.calendar)
             .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
+            .sheet(item: $selectedSession) { session in
+                SessionSummarySheet(session: session)
+                    .presentationDetents([.medium, .large])
+            }
+            .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
+                if let selectedCategoryID, !categoryIDs.contains(selectedCategoryID) {
+                    self.selectedCategoryID = nil
+                    selectedAngle = nil
+                }
+            }
         }
     }
 
     @ViewBuilder
     private var categoryChart: some View {
         if #available(iOS 17.0, *) {
-            Chart(categoryTotals) { item in
-                SectorMark(
-                    angle: .value("Tracked time", item.seconds),
-                    innerRadius: .ratio(0.62),
-                    angularInset: 2
-                )
-                .foregroundStyle(by: .value("Category", item.category))
+            if let selectedCategoryTotal {
+                HStack(spacing: 16) {
+                    donutChart
+                        .frame(width: 142, height: 142)
+                    selectedCategoryDetails(selectedCategoryTotal)
+                }
+                .frame(maxWidth: .infinity, minHeight: 150)
+            } else {
+                donutChart
+                    .frame(height: 220)
             }
-            .chartLegend(position: .bottom)
         } else {
-            Chart(categoryTotals) { item in
-                BarMark(
-                    x: .value("Category", item.category),
-                    y: .value("Tracked minutes", item.seconds / 60)
-                )
-                .foregroundStyle(TrackerTheme.accent.gradient)
+            if let selectedCategoryTotal {
+                HStack(spacing: 16) {
+                    categoryBarChart
+                        .frame(width: 142, height: 142)
+                    selectedCategoryDetails(selectedCategoryTotal)
+                }
+                .frame(maxWidth: .infinity, minHeight: 150)
+            } else {
+                categoryBarChart
+                    .frame(height: 210)
             }
-            .chartLegend(.hidden)
         }
+    }
+
+    @available(iOS 17.0, *)
+    private var donutChart: some View {
+        Chart(categoryTotals) { item in
+            SectorMark(
+                angle: .value("Tracked time", item.seconds),
+                innerRadius: .ratio(selectedCategoryID == nil ? 0.62 : 0.7),
+                angularInset: 2
+            )
+            .foregroundStyle(by: .value("Category", item.category))
+            .opacity(selectedCategoryID == nil || selectedCategoryID == item.category ? 1 : 0.28)
+        }
+        .chartLegend(.hidden)
+        .chartAngleSelection(value: $selectedAngle)
+        .onChange(of: selectedAngle) { angle in
+            guard let angle else {
+                selectedCategoryID = nil
+                return
+            }
+            selectedCategoryID = categoryForAngle(angle)
+        }
+        .overlay {
+            if let selectedCategoryTotal {
+                VStack(spacing: 2) {
+                    Text("\(categoryPercentage(selectedCategoryTotal))%")
+                        .font(.headline.weight(.bold))
+                        .monospacedDigit()
+                    Text(selectedCategoryTotal.category)
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var categoryBarChart: some View {
+        Chart(categoryTotals) { item in
+            BarMark(
+                x: .value("Category", item.category),
+                y: .value("Tracked minutes", item.seconds / 60)
+            )
+            .foregroundStyle(TrackerTheme.accent.gradient)
+        }
+        .chartLegend(.hidden)
+    }
+
+    private func selectedCategoryDetails(_ item: CategoryTotal) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(TrackerCalendar.formatDuration(item.seconds))
+                .font(.title2.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text("\(categoryPercentage(item))% of total time")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(TrackerTheme.accent)
+            Text("Selected category duration")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Button("Clear selection") {
+                selectedCategoryID = nil
+                selectedAngle = nil
+            }
+            .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func categoryPercentage(_ item: CategoryTotal) -> Int {
+        guard totalSeconds > 0 else { return 0 }
+        return Int((item.seconds / totalSeconds * 100).rounded())
+    }
+
+    private func categoryForAngle(_ angle: Angle) -> String? {
+        let total = categoryTotals.reduce(0.0) { $0 + $1.seconds }
+        guard total > 0 else { return nil }
+        let revolution = 2 * Double.pi
+        let rawAngle = angle.radians.truncatingRemainder(dividingBy: revolution)
+        let normalizedAngle = rawAngle >= 0 ? rawAngle : rawAngle + revolution
+        let selectedSeconds = normalizedAngle / revolution * total
+        var accumulatedSeconds = 0.0
+        for item in categoryTotals {
+            accumulatedSeconds += item.seconds
+            if selectedSeconds < accumulatedSeconds {
+                return item.category
+            }
+        }
+        return categoryTotals.last?.category
+    }
+
+    private func toggleCategorySelection(_ item: CategoryTotal) {
+        if selectedCategoryID == item.category {
+            selectedCategoryID = nil
+            selectedAngle = nil
+            return
+        }
+        selectedCategoryID = item.category
+        let secondsBeforeSelection = categoryTotals
+            .prefix { $0.category != item.category }
+            .reduce(0.0) { $0 + $1.seconds }
+        let total = categoryTotals.reduce(0.0) { $0 + $1.seconds }
+        guard total > 0 else { return }
+        selectedAngle = Angle(
+            radians: (secondsBeforeSelection + item.seconds / 2) / total * 2 * Double.pi
+        )
     }
 
     private func metricRow(_ title: String, value: String) -> some View {
@@ -356,25 +612,31 @@ struct TrackerDashboardView: View {
     }
 
     private func timelineRow(_ item: TimelineItem) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 3) {
-                Text(TrackerCalendar.formatClock(item.interval.start))
-                Text(TrackerCalendar.formatClock(item.interval.end))
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.session.activity)
-                    .font(.headline)
-                Text(item.session.category)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-            Text(TrackerCalendar.formatDuration(item.interval.duration))
+        Button {
+            selectedSession = item.session
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 3) {
+                    Text(TrackerCalendar.formatClock(item.interval.start))
+                    Text(TrackerCalendar.formatClock(item.interval.end))
+                }
                 .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.session.activity)
+                        .font(.headline)
+                    Text(item.session.category)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Text(TrackerCalendar.formatDuration(item.interval.duration))
+                    .font(.caption.monospacedDigit())
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .buttonStyle(.plain)
     }
 
     private func updateClockWhileTimerRuns() async {

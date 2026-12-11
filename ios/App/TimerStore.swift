@@ -59,7 +59,12 @@ final class TimerStore: ObservableObject {
         syncMessage = "Sign in with Google to sync your sessions."
     }
 
-    func start(activity: String, category: String) {
+    func start(
+        activity: String,
+        category: String,
+        timerMode: SessionTimerMode,
+        estimatedDurationMinutes: Int?
+    ) {
         let trimmedActivity = category == ActivityCategory.sleep.rawValue
             ? ActivityCategory.sleep.rawValue
             : activity.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -69,6 +74,15 @@ final class TimerStore: ObservableObject {
         }
         guard activeSession == nil else {
             errorMessage = "A timer is already running."
+            return
+        }
+        if let estimatedDurationMinutes,
+           !(1...24 * 60).contains(estimatedDurationMinutes) {
+            errorMessage = "Estimated time must be between one minute and 24 hours."
+            return
+        }
+        if timerMode == .timer && (estimatedDurationMinutes ?? 0) < 1 {
+            errorMessage = "Set a timer duration of at least one minute."
             return
         }
         guard activeLiveActivity == nil else {
@@ -83,6 +97,8 @@ final class TimerStore: ObservableObject {
             activity: trimmedActivity,
             category: category,
             startedAt: startDate,
+            timerMode: timerMode,
+            estimatedDurationMinutes: estimatedDurationMinutes,
             segments: [TrackedSegment(startedAt: startDate)]
         )
         activeSession = session
@@ -92,11 +108,11 @@ final class TimerStore: ObservableObject {
         Task { await synchronize() }
     }
 
-    func stop() async {
+    func stop() async -> TrackedSession? {
         guard let session = activeSession,
               let sessionID = UUID(uuidString: session.id) else {
             errorMessage = "There is no running timer to stop."
-            return
+            return nil
         }
 
         do {
@@ -107,9 +123,11 @@ final class TimerStore: ObservableObject {
             sessions.insert(completedSession, at: 0)
             activeSession = nil
             liveActivity = nil
-            await synchronize()
+            Task { await synchronize() }
+            return completedSession
         } catch {
             errorMessage = error.localizedDescription
+            return nil
         }
     }
 
@@ -198,6 +216,8 @@ final class TimerStore: ObservableObject {
                 activity: activity.attributes.activity,
                 category: activity.attributes.category,
                 startedAt: activity.attributes.startedAt,
+                timerMode: state.timerDurationSeconds == nil ? .stopwatch : .timer,
+                estimatedDurationMinutes: state.timerDurationSeconds.map { Int($0 / 60) },
                 elapsedBeforePause: state.elapsedBeforePause,
                 lastResumedAt: state.isPaused
                     ? nil
@@ -407,6 +427,8 @@ final class TimerStore: ObservableObject {
             "sessionId": session.id,
             "activity": session.activity,
             "category": session.category,
+            "timerMode": session.timerMode.rawValue,
+            "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
             "startTime": iso8601(session.startedAt)
         ]
         let result: CloudSession = try await syncClient.request(
@@ -442,6 +464,8 @@ final class TimerStore: ObservableObject {
                 "sessionId": session.id,
                 "activity": session.activity,
                 "category": session.category,
+                "timerMode": session.timerMode.rawValue,
+                "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
                 "startTime": iso8601(session.startedAt),
                 "endTime": iso8601(session.endedAt!),
                 "durationMinutes": session.duration / 60
@@ -524,6 +548,8 @@ final class TimerStore: ObservableObject {
             activity: cloud.activity,
             category: cloud.category,
             startedAt: startDate,
+            timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
+            estimatedDurationMinutes: cloud.estimatedDurationMinutes,
             endedAt: endDate,
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: openSegment?.startedAt ?? endDate,
@@ -569,12 +595,20 @@ final class TimerStore: ObservableObject {
             startedAt: session.startedAt,
             sessionID: sessionUUID
         )
+        let now = Date()
+        let timerDurationSeconds = session.timerMode == .timer
+            ? session.estimatedDurationMinutes.map { TimeInterval($0 * 60) }
+            : nil
         let contentState = TimerActivityAttributes.ContentState(
             isPaused: session.isPaused,
             elapsedBeforePause: session.elapsedBeforePause,
             segmentStartedAt: session.isPaused
                 ? nil
-                : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt)
+                : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt),
+            timerDurationSeconds: timerDurationSeconds,
+            countdownEndDate: timerDurationSeconds.map {
+                now.addingTimeInterval(max(0, $0 - session.elapsed(at: now)))
+            }
         )
         do {
             liveActivity = try Activity.request(

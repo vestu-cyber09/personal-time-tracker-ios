@@ -336,7 +336,13 @@ function importCompletedSession_(payload) {
     const existing = records.find(function (record) { return record.id === sessionId; });
     if (existing) {
       if (existing.activity !== sessionInput.activity ||
-          existing.category !== sessionInput.category) {
+          existing.category !== sessionInput.category ||
+          (existing.timerMode || 'stopwatch') !== sessionInput.timerMode ||
+          (existing.estimatedDurationMinutes === '' ||
+           existing.estimatedDurationMinutes === null
+            ? null
+            : Number(existing.estimatedDurationMinutes)) !==
+            sessionInput.estimatedDurationMinutes) {
         throw new Error('This request ID is already associated with a different session.');
       }
       if (existing.status !== 'Completed') {
@@ -354,7 +360,9 @@ function importCompletedSession_(payload) {
       endTime,
       requestedDurationMinutes,
       sessionDate,
-      'Completed'
+      'Completed',
+      sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
+      sessionInput.timerMode
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd hh:mm:ss');
@@ -379,6 +387,8 @@ function importCompletedSession_(payload) {
       startTime: startTime,
       endTime: endTime,
       durationMinutes: requestedDurationMinutes,
+      estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
+      timerMode: sessionInput.timerMode,
       date: sessionDate,
       status: 'Completed'
     };
