@@ -1,12 +1,51 @@
+import GoogleSignIn
 import SwiftUI
 
 struct TimerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TimerStore()
     @State private var activity = ""
-    @State private var category = ActivityCategory.business
+    @State private var category = ActivityCategory.business.rawValue
 
     var body: some View {
+        TabView {
+            timerTab
+                .tabItem { Label("Timer", systemImage: "timer") }
+
+            TrackerDashboardView(store: store)
+                .tabItem { Label("Your time", systemImage: "chart.bar.xaxis") }
+
+            SleepTrackerView(store: store)
+                .tabItem { Label("Sleep", systemImage: "bed.double") }
+
+            TrackerSettingsView(store: store)
+                .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+        .tint(.green)
+        .onOpenURL { url in
+            GIDSignIn.sharedInstance.handle(url)
+        }
+        .alert("Timer error", isPresented: errorPresented) {
+            Button("OK", role: .cancel) {
+                store.errorMessage = nil
+            }
+        } message: {
+            Text(store.errorMessage ?? "An unknown error occurred.")
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                store.refreshFromPersistence()
+                Task { await store.synchronize() }
+            }
+        }
+        .onChange(of: store.categories) { categories in
+            if !categories.contains(category), let firstCategory = categories.first {
+                category = firstCategory
+            }
+        }
+    }
+
+    private var timerTab: some View {
         NavigationStack {
             List {
                 Section("Current activity") {
@@ -14,7 +53,7 @@ struct TimerView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(activeSession.activity)
                                 .font(.headline)
-                            Text(activeSession.category.rawValue)
+                            Text(activeSession.category)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -27,7 +66,7 @@ struct TimerView: View {
                                 Button {
                                     Task { await store.togglePause() }
                                 } label: {
-                                    Text(activeSession.isPaused ? "Resume" : "Pause")
+                                    Label(activeSession.isPaused ? "Resume" : "Pause", systemImage: activeSession.isPaused ? "play.fill" : "pause.fill")
                                         .frame(maxWidth: .infinity)
                                         .font(.headline)
                                 }
@@ -36,7 +75,7 @@ struct TimerView: View {
                                 Button(role: .destructive) {
                                     Task { await store.stop() }
                                 } label: {
-                                    Text("Stop")
+                                    Label("Stop", systemImage: "stop.fill")
                                         .frame(maxWidth: .infinity)
                                         .font(.headline)
                                 }
@@ -49,15 +88,15 @@ struct TimerView: View {
                             .textInputAutocapitalization(.sentences)
 
                         Picker("Category", selection: $category) {
-                            ForEach(ActivityCategory.allCases) { item in
-                                Text(item.rawValue).tag(item)
+                            ForEach(store.categories, id: \.self) { item in
+                                Text(item).tag(item)
                             }
                         }
 
                         Button {
                             store.start(activity: activity, category: category)
                         } label: {
-                            Text("Start")
+                            Label("Start timer", systemImage: "play.fill")
                                 .frame(maxWidth: .infinity)
                                 .font(.headline)
                         }
@@ -71,11 +110,11 @@ struct TimerView: View {
                         Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(store.sessions) { session in
+                        ForEach(store.sessions.prefix(10)) { session in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(session.activity)
                                     .font(.headline)
-                                Text("\(session.category.rawValue) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(timerText(elapsed: session.duration))")
+                                Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(timerText(elapsed: session.duration))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -84,18 +123,7 @@ struct TimerView: View {
                 }
             }
             .navigationTitle("Personal Timer")
-            .alert("Timer error", isPresented: errorPresented) {
-                Button("OK", role: .cancel) {
-                    store.errorMessage = nil
-                }
-            } message: {
-                Text(store.errorMessage ?? "An unknown error occurred.")
-            }
-            .onChange(of: scenePhase) { phase in
-                if phase == .active {
-                    store.refreshFromPersistence()
-                }
-            }
+            .refreshable { await store.synchronize() }
         }
     }
 

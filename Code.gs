@@ -26,60 +26,38 @@ const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 
 const PRODUCTIVE_CATEGORIES = ['Business', 'Studies', 'Personal'];
 
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Personal Time Tracker')
+  const template = HtmlService.createTemplateFromFile('PersonalTimeTrackerLegacyWeb');
+  template.webClientId = GOOGLE_WEB_CLIENT_ID;
+  return template.evaluate()
+    .setTitle('Personal Time Tracker (Legacy Web)')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-function getSessionData() {
-  const records = readSessionRecords_();
-  const sessions = records.map(toSessionObject_).sort(function (a, b) {
-    return b.startTime.localeCompare(a.startTime);
-  });
-  const activeSessions = sessions.filter(function (session) {
-    return session.status === 'Active';
-  });
-
-  if (activeSessions.length > 1) {
-    throw new Error('The Sessions sheet contains more than one active session.');
-  }
-
-  return {
-    sessions: sessions,
-    activeSession: activeSessions.length === 1 ? activeSessions[0] : null,
-    categories: getConfiguredCategories_(),
-    sleepRecords: readSleepRecords_(),
-    productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
-    serverTime: new Date().toISOString()
-  };
-}
-
-function installCategoryEditTrigger() {
+function installCategoryEditTrigger_() {
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   const matchingTriggers = ScriptApp.getProjectTriggers().filter(function (trigger) {
-    return trigger.getHandlerFunction() === 'handleDashboardCategoryEdit';
+    const handler = trigger.getHandlerFunction();
+    return handler === 'handleDashboardCategoryEdit' ||
+      handler === 'handleDashboardCategoryEdit_';
   });
 
-  if (matchingTriggers.length === 0) {
-    ScriptApp.newTrigger('handleDashboardCategoryEdit')
-      .forSpreadsheet(spreadsheet)
-      .onEdit()
-      .create();
-  } else {
-    matchingTriggers.slice(1).forEach(function (trigger) {
-      ScriptApp.deleteTrigger(trigger);
-    });
-  }
+  matchingTriggers.forEach(function (trigger) {
+    ScriptApp.deleteTrigger(trigger);
+  });
+  ScriptApp.newTrigger('handleDashboardCategoryEdit_')
+    .forSpreadsheet(spreadsheet)
+    .onEdit()
+    .create();
 
   return 'Category changes in the Dashboard will now update the tracker.';
 }
 
-function setupSleepTracking() {
+function setupSleepTracking_() {
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   spreadsheet.setSpreadsheetTimeZone(TIME_ZONE);
   const dashboard = spreadsheet.getSheetByName(DASHBOARD_SHEET_NAME);
   if (!dashboard) {
-    throw new Error('The Dashboard sheet is missing. Run createDashboardSheet first.');
+    throw new Error('The Dashboard sheet is missing. Run createDashboardSheet_ from the Apps Script editor.');
   }
 
   const existingCategories = readDashboardCategories_(dashboard);
@@ -99,12 +77,19 @@ function setupSleepTracking() {
   }
   dashboard.getRange(CATEGORY_START_ROW, 1, CATEGORY_CAPACITY, 1).setValues(categoryValues);
   getOrCreateSleepSheet_(spreadsheet);
-  createDashboardSheet();
-  installCategoryEditTrigger();
+  createDashboardSheet_();
+  installCategoryEditTrigger_();
   return 'Sleep Log is ready. Family is available for new sessions; existing Other sessions were preserved.';
 }
 
 function handleDashboardCategoryEdit(event) {
+  if (!event || !event.range || typeof event.range.getSheet !== 'function') {
+    return;
+  }
+  handleDashboardCategoryEdit_(event);
+}
+
+function handleDashboardCategoryEdit_(event) {
   if (!event || !event.range) {
     return;
   }
@@ -204,31 +189,42 @@ function handleDashboardCategoryEdit(event) {
   }
 }
 
-function startSession(payload) {
+function startSession_(payload) {
   const sessionInput = validateSessionInput_(payload);
   const sessionId = payload.sessionId === undefined
     ? Utilities.getUuid()
     : validateSessionId_(payload.sessionId);
+  const startTime = payload.startTime === undefined
+    ? new Date()
+    : parseClientTimestamp_(payload.startTime, 'start time');
+  validateClientTimestampNotInFuture_(startTime, 'start time');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
 
   try {
     const sheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    backfillSessionSegments_(sheet, segmentsSheet);
     const records = readSessionRecords_(sheet);
+    const segments = readSessionSegments_(segmentsSheet);
     const existingSession = records.find(function (record) { return record.id === sessionId; });
     if (existingSession) {
       if (existingSession.activity !== sessionInput.activity ||
           existingSession.category !== sessionInput.category) {
         throw new Error('This request ID is already associated with a different session.');
       }
-      return toSessionObject_(existingSession);
+      return toSessionObject_(
+        existingSession,
+        sessionSegmentsFor_(segments, sessionId)
+      );
     }
 
-    if (records.some(function (record) { return record.status === 'Active'; })) {
+    if (records.some(function (record) {
+      return record.status === 'Active' || record.status === 'Paused';
+    })) {
       throw new Error('A session is already active. Stop it before starting another.');
     }
 
-    const startTime = new Date();
     const session = {
       id: sessionId,
       activity: sessionInput.activity,
@@ -253,23 +249,37 @@ function startSession(payload) {
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd hh:mm:ss');
     sheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
+    segmentsSheet.appendRow([session.id, session.category, startTime, '']);
+    const segmentRow = segmentsSheet.getLastRow();
+    segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
     SpreadsheetApp.flush();
-    return session;
+    return toSessionObject_(Object.assign({}, session, {
+      rowNumber: row,
+      startTime: startTime,
+      endTime: '',
+      durationMinutes: ''
+    }), [{
+      startTime: startTime,
+      endTime: null
+    }]);
   } finally {
     lock.releaseLock();
   }
 }
 
-function stopSession(sessionId, requestedEndTime) {
+function stopSession_(sessionId, requestedEndTime) {
   if (typeof sessionId !== 'string' || sessionId.trim() === '') {
     throw new Error('A session ID is required to stop a session.');
   }
+  validateSessionId_(sessionId);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
 
   try {
     const sheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    backfillSessionSegments_(sheet, segmentsSheet);
     const records = readSessionRecords_(sheet);
     const record = records.find(function (item) { return item.id === sessionId; });
 
@@ -277,13 +287,18 @@ function stopSession(sessionId, requestedEndTime) {
       throw new Error('The requested session was not found.');
     }
     if (record.status === 'Completed') {
-      return toSessionObject_(record);
+      return toSessionObject_(
+        record,
+        sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId)
+      );
     }
-    if (record.status !== 'Active') {
+    if (record.status !== 'Active' && record.status !== 'Paused') {
       throw new Error('The requested session is not active.');
     }
 
-    const activeRecords = records.filter(function (item) { return item.status === 'Active'; });
+    const activeRecords = records.filter(function (item) {
+      return item.status === 'Active' || item.status === 'Paused';
+    });
     if (activeRecords.length !== 1) {
       throw new Error('The Sessions sheet does not contain exactly one active session.');
     }
@@ -294,7 +309,13 @@ function stopSession(sessionId, requestedEndTime) {
     if (endTime.getTime() > Date.now() + 5 * 60 * 1000) {
       throw new Error('The stop time cannot be more than five minutes in the future.');
     }
-    const elapsedMilliseconds = endTime.getTime() - record.startTime.getTime();
+    if (record.status === 'Active') {
+      closeOpenSessionSegment_(segmentsSheet, sessionId, endTime);
+    }
+    const segments = sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId);
+    const elapsedMilliseconds = segments.length > 0
+      ? sessionElapsedMilliseconds_(segments, endTime)
+      : endTime.getTime() - record.startTime.getTime();
     if (elapsedMilliseconds < 0) {
       throw new Error('The session start time is later than the current time.');
     }
@@ -311,16 +332,11 @@ function stopSession(sessionId, requestedEndTime) {
     sheet.getRange(record.rowNumber, 7).setNumberFormat('yyyy-mm-dd');
     SpreadsheetApp.flush();
 
-    return {
-      id: record.id,
-      activity: record.activity,
-      category: record.category,
-      startTime: record.startTime.toISOString(),
-      endTime: endTime.toISOString(),
+    return toSessionObject_(Object.assign({}, record, {
+      endTime: endTime,
       durationMinutes: durationMinutes,
-      date: record.date,
       status: 'Completed'
-    };
+    }), segments);
   } finally {
     lock.releaseLock();
   }
@@ -353,17 +369,21 @@ function readSessionRecords_(sheet) {
     });
 }
 
-function toSessionObject_(record) {
+function toSessionObject_(record, sessionSegments) {
   if (!(record.startTime instanceof Date) || isNaN(record.startTime.getTime())) {
     throw new Error('Session ' + record.id + ' has an invalid start time.');
   }
 
-  const endTime = record.endTime === '' || record.endTime === null
+  const isActive = record.status === 'Active' || record.status === 'Paused';
+  const endTime = isActive || record.endTime === '' || record.endTime === null
     ? null
     : toValidDate_(record.endTime, 'end time for session ' + record.id);
-  const durationMinutes = record.durationMinutes === '' || record.durationMinutes === null
-    ? null
-    : Number(record.durationMinutes);
+  const segments = sessionSegments || [];
+  const durationMinutes = isActive
+    ? sessionElapsedMilliseconds_(segments, new Date()) / 60000
+    : record.durationMinutes === '' || record.durationMinutes === null
+      ? null
+      : Number(record.durationMinutes);
   const date = record.date instanceof Date
     ? Utilities.formatDate(record.date, TIME_ZONE, 'yyyy-MM-dd')
     : String(record.date);
@@ -376,7 +396,14 @@ function toSessionObject_(record) {
     endTime: endTime ? endTime.toISOString() : null,
     durationMinutes: durationMinutes,
     date: date,
-    status: String(record.status)
+    status: String(record.status),
+    isPaused: record.status === 'Paused',
+    segments: segments.map(function (segment) {
+      return {
+        startTime: segment.startTime.toISOString(),
+        endTime: segment.endTime ? segment.endTime.toISOString() : null
+      };
+    })
   };
 }
 
@@ -433,7 +460,7 @@ function getSleepSheet_() {
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   const sheet = spreadsheet.getSheetByName(SLEEP_SHEET_NAME);
   if (!sheet) {
-    throw new Error('The Sleep Log sheet was not found. Run setupSleepTracking first.');
+    throw new Error('The Sleep Log sheet was not found. Run setupSleepTracking_ from the Apps Script editor.');
   }
   const headers = sheet.getRange(1, 1, 1, SLEEP_HEADERS.length).getValues()[0];
   if (!SLEEP_HEADERS.every(function (header, index) { return headers[index] === header; })) {
@@ -470,7 +497,7 @@ function readSleepRecords_() {
     .sort(function (a, b) { return b.wakeUpDate.localeCompare(a.wakeUpDate); });
 }
 
-function saveSleepRecord(payload) {
+function saveSleepRecord_(payload) {
   const record = validateSleepRecord_(payload);
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -579,8 +606,9 @@ function validateSleepRecord_(payload) {
   };
 }
 
-function createDashboardSheet() {
+function createDashboardSheet_() {
   getSessionsSheet_();
+  getSessionSegmentsSheet_();
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   spreadsheet.setRecalculationInterval(SpreadsheetApp.RecalculationInterval.MINUTE);
   let dashboard = spreadsheet.getSheetByName(DASHBOARD_SHEET_NAME);
@@ -705,8 +733,8 @@ function createDashboardSheet() {
     .setFontSize(9);
   dashboard.getRange('I8:N9').merge()
     .setFormula(
-      '=IF(COUNTIF(Sessions!$H$2:$H$5000,"Active")=0,"No active session",' +
-      'NOW()-INDEX(FILTER(Sessions!$D$2:$D$5000,Sessions!$H$2:$H$5000="Active"),1))'
+      '=IF(COUNTIF(Sessions!$H$2:$H$5000,"Active")+COUNTIF(Sessions!$H$2:$H$5000,"Paused")=0,' +
+      '"No active session",' + buildActiveSessionDurationFormula_() + ')'
     )
     .setNumberFormat('[h]:mm:ss')
     .setBackground('#f7f9fa')
@@ -1006,24 +1034,36 @@ function buildTrackedDurationFormula_(startExpression, endExpression) {
 }
 
 function buildTrackedHoursExpression_(startExpression, endExpression, categoryCell) {
-  const endTimes = 'IF(Sessions!$E$2:$E$5000="",NOW(),Sessions!$E$2:$E$5000)';
+  const segmentStarts = "'Session Segments'!$C$2:$C$5000";
+  const segmentEnds = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
   const categoryFilter = categoryCell
-    ? '*(Sessions!$C$2:$C$5000=' + categoryCell + ')'
+    ? '*(' + "'Session Segments'!$B$2:$B$5000=" + categoryCell + ')'
     : '';
-  return 'SUMPRODUCT((Sessions!$A$2:$A$5000<>"")' + categoryFilter +
-    '*(Sessions!$D$2:$D$5000<' + endExpression + ')' +
-    '*(' + endTimes + '>' + startExpression + ')' +
-    '*(IF(' + endTimes + '<' + endExpression + ',' + endTimes + ',' + endExpression + ')' +
-    '-IF(Sessions!$D$2:$D$5000>' + startExpression +
-    ',Sessions!$D$2:$D$5000,' + startExpression + '))*24)';
+  return 'SUMPRODUCT((' + "'Session Segments'!$A$2:$A$5000" + '<>"")' + categoryFilter +
+    '*(' + segmentStarts + '<' + endExpression + ')' +
+    '*(' + segmentEnds + '>' + startExpression + ')' +
+    '*(IF(' + segmentEnds + '<' + endExpression + ',' + segmentEnds + ',' + endExpression + ')' +
+    '-IF(' + segmentStarts + '>' + startExpression +
+    ',' + segmentStarts + ',' + startExpression + '))*24)';
 }
 
 function buildSessionCountFormula_(startExpression, endExpression) {
-  const endTimes = 'IF(Sessions!$E$2:$E$5000="",NOW(),Sessions!$E$2:$E$5000)';
-  return '=IF(NOT(ISNUMBER(' + startExpression + ')),"",IFERROR(SUMPRODUCT(' +
-    '(Sessions!$A$2:$A$5000<>"")' +
-    '*(Sessions!$D$2:$D$5000<' + endExpression + ')' +
-    '*(' + endTimes + '>' + startExpression + ')),0))';
+  const segmentIds = "'Session Segments'!$A$2:$A$5000";
+  const segmentStarts = "'Session Segments'!$C$2:$C$5000";
+  const segmentEnds = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
+  return '=IF(NOT(ISNUMBER(' + startExpression + ')),"",IFERROR(COUNTUNIQUE(FILTER(' +
+    segmentIds + ',' + segmentIds + '<>"",' + segmentStarts + '<' + endExpression +
+    ',' + segmentEnds + '>' + startExpression + ')),0))';
+}
+
+function buildActiveSessionDurationFormula_() {
+  const activeSessionId = 'INDEX(FILTER(Sessions!$A$2:$A$5000,' +
+    '((Sessions!$H$2:$H$5000="Active")+(Sessions!$H$2:$H$5000="Paused"))>0),1)';
+  const segmentIds = "'Session Segments'!$A$2:$A$5000";
+  const segmentStarts = "'Session Segments'!$C$2:$C$5000";
+  const segmentEnds = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
+  return 'IFERROR(SUMPRODUCT((' + segmentIds + '=' + activeSessionId + ')*' +
+    '(' + segmentStarts + '<NOW())*(' + segmentEnds + '-' + segmentStarts + ')),0)';
 }
 
 function validateSessionInput_(payload) {
@@ -1051,7 +1091,7 @@ function getConfiguredCategories_() {
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   const dashboard = spreadsheet.getSheetByName(DASHBOARD_SHEET_NAME);
   if (!dashboard) {
-    throw new Error('The Dashboard sheet is missing. Run createDashboardSheet first.');
+    throw new Error('The Dashboard sheet is missing. Run createDashboardSheet_ from the Apps Script editor.');
   }
   const categories = readDashboardCategories_(dashboard);
   if (categories.length === 0) {

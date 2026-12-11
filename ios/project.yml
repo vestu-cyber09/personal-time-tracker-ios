@@ -6,6 +6,10 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+packages:
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 8.0.0
 targets:
   PersonalTimeTracker:
     type: application
@@ -14,15 +18,21 @@ targets:
       - path: App/PersonalTimeTrackerApp.swift
       - path: App/TimerView.swift
       - path: App/TimerStore.swift
+      - path: App/TrackerDashboardViews.swift
+      - path: App/GoogleAppsScriptClient.swift
+      - path: App/GoogleOAuthConfiguration.swift
       - path: Shared/TimerSession.swift
       - path: Shared/TimerActivityAttributes.swift
       - path: Shared/TimerControlIntents.swift
     dependencies:
+      - package: GoogleSignIn
+        product: GoogleSignIn
       - target: TimeTrackerLiveActivity
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.skariyan2.PersonalTimeTracker
         INFOPLIST_FILE: App/Info.plist
+        GOOGLE_REVERSED_CLIENT_ID: SET_REVERSED_IOS_OAUTH_CLIENT_ID
         IPHONEOS_DEPLOYMENT_TARGET: "16.2"
         TARGETED_DEVICE_FAMILY: "1"
   TimeTrackerLiveActivity:

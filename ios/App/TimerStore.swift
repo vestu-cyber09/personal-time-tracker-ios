@@ -1,20 +1,93 @@
 import ActivityKit
 import Combine
 import Foundation
+import GoogleSignIn
+import UIKit
 
 @MainActor
 final class TimerStore: ObservableObject {
     @Published private(set) var sessions: [TrackedSession] = []
     @Published private(set) var activeSession: TrackedSession?
+    @Published private(set) var categories = ActivityCategory.allCases.map(\.rawValue)
+    @Published private(set) var sleepRecords: [CloudSleepRecord] = []
+    @Published private(set) var productiveCategories = ["Business", "Studies", "Personal"]
+    @Published private(set) var accountEmail: String?
+    @Published private(set) var syncMessage = "Sign in with Google to sync your sessions."
     @Published var errorMessage: String?
 
+    private let syncClient = GoogleAppsScriptClient(
+        endpointURLString: GoogleOAuthConfiguration.appsScriptURL
+    )
+    private var googleUser: GIDGoogleUser?
     private var liveActivity: Activity<TimerActivityAttributes>?
+    private var isSyncing = false
 
     init() {
         refreshFromPersistence()
+        restoreGoogleSignIn()
     }
 
-    func start(activity: String, category: ActivityCategory) {
+    var isSignedIn: Bool { googleUser != nil }
+
+    func signIn() {
+        guard let presenter = presentingViewController() else {
+            errorMessage = "Google sign-in could not open. Close and reopen the app, then try again."
+            return
+        }
+
+        GIDSignIn.sharedInstance.signIn(withPresenting: presenter) { [weak self] result, error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let error {
+                    self.errorMessage = "Google sign-in failed: \(error.localizedDescription)"
+                    return
+                }
+                guard let user = result?.user else {
+                    self.errorMessage = "Google sign-in did not return an account."
+                    return
+                }
+                self.setGoogleUser(user)
+                await self.synchronize()
+            }
+        }
+    }
+
+    func signOut() {
+        GIDSignIn.sharedInstance.signOut()
+        googleUser = nil
+        accountEmail = nil
+        syncMessage = "Sign in with Google to sync your sessions."
+    }
+
+    func saveSleepRecord(
+        wakeUpDate: String,
+        sleepStartTime: String,
+        wakeUpTime: String,
+        quality: String
+    ) async {
+        do {
+            let idToken = try await freshIDToken()
+            let payload: [String: Any] = [
+                "wakeUpDate": wakeUpDate,
+                "sleepStartTime": sleepStartTime,
+                "wakeUpTime": wakeUpTime,
+                "quality": quality
+            ]
+            let savedRecord: CloudSleepRecord = try await syncClient.request(
+                action: "saveSleepRecord",
+                parameters: [payload],
+                idToken: idToken
+            )
+            sleepRecords.removeAll { $0.wakeUpDate == savedRecord.wakeUpDate }
+            sleepRecords.append(savedRecord)
+            sleepRecords.sort { $0.wakeUpDate > $1.wakeUpDate }
+            syncMessage = "Sleep record saved to your Google Sheet."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func start(activity: String, category: String) {
         let trimmedActivity = activity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedActivity.isEmpty else {
             errorMessage = "Enter an activity before starting the timer."
@@ -30,72 +103,55 @@ final class TimerStore: ObservableObject {
         }
 
         let startDate = Date()
+        let sessionID = UUID()
         let session = TrackedSession(
-            id: UUID(),
+            id: sessionID.uuidString,
             activity: trimmedActivity,
             category: category,
             startedAt: startDate,
-            endedAt: nil
+            segments: [TrackedSegment(startedAt: startDate)]
         )
-        let attributes = TimerActivityAttributes(
-            activity: trimmedActivity,
-            category: category.rawValue,
-            startedAt: startDate,
-            sessionID: session.id
-        )
-
         activeSession = session
         saveState()
-
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            errorMessage = "The timer started, but Live Activities are turned off in Settings."
-            return
-        }
-
-        do {
-            liveActivity = try Activity.request(
-                attributes: attributes,
-                content: ActivityContent(
-                    state: TimerActivityAttributes.ContentState(segmentStartedAt: startDate),
-                    staleDate: nil
-                ),
-                pushType: nil
-            )
-        } catch {
-            errorMessage = "The timer started, but its Live Activity could not start: \(error.localizedDescription)"
-        }
+        enqueue(.start, sessionID: session.id, at: startDate)
+        startLiveActivity(for: session)
+        Task { await synchronize() }
     }
 
     func stop() async {
-        guard let session = activeSession else {
+        guard let session = activeSession,
+              let sessionID = UUID(uuidString: session.id) else {
             errorMessage = "There is no running timer to stop."
             return
         }
 
         do {
             let completedSession = try await TimerActivityController.stop(
-                sessionID: session.id,
+                sessionID: sessionID,
                 activity: liveActivity
             )
             sessions.insert(completedSession, at: 0)
             activeSession = nil
             liveActivity = nil
+            await synchronize()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     func togglePause() async {
-        guard let session = activeSession else {
+        guard let session = activeSession,
+              let sessionID = UUID(uuidString: session.id) else {
             errorMessage = "There is no running timer to pause or resume."
             return
         }
 
         do {
             activeSession = try await TimerActivityController.togglePause(
-                sessionID: session.id,
+                sessionID: sessionID,
                 activity: liveActivity
             )
+            await synchronize()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -114,19 +170,22 @@ final class TimerStore: ObservableObject {
 
             liveActivity = activity
             if let savedSession,
-               activity.attributes.sessionID == nil || activity.attributes.sessionID == savedSession.id {
+               activity.attributes.sessionID == nil ||
+                sessionIDsMatch(activity.attributes.sessionID, savedSession.id) {
                 activeSession = savedSession
                 return
             }
 
             let state = activity.content.state
             let reconstructedSession = TrackedSession(
-                id: activity.attributes.sessionID ?? UUID(),
+                id: activity.attributes.sessionID?.uuidString ?? UUID().uuidString,
                 activity: activity.attributes.activity,
-                category: ActivityCategory(rawValue: activity.attributes.category) ?? .other,
+                category: activity.attributes.category,
                 startedAt: activity.attributes.startedAt,
                 elapsedBeforePause: state.elapsedBeforePause,
-                lastResumedAt: state.isPaused ? nil : (state.segmentStartedAt ?? activity.attributes.startedAt),
+                lastResumedAt: state.isPaused
+                    ? nil
+                    : (state.segmentStartedAt ?? activity.attributes.startedAt),
                 pausedAt: state.isPaused ? Date() : nil
             )
             activeSession = reconstructedSession
@@ -136,9 +195,328 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    private var activeLiveActivity: Activity<TimerActivityAttributes>? {
-        Activity<TimerActivityAttributes>.activities.first {
-            $0.activityState == .active || $0.activityState == .stale
+    func synchronize() async {
+        guard !isSyncing else { return }
+        guard googleUser != nil else {
+            syncMessage = "Sign in with Google to sync your sessions."
+            return
+        }
+
+        isSyncing = true
+        syncMessage = "Syncing with your Google Sheet…"
+        defer { isSyncing = false }
+
+        do {
+            let idToken = try await freshIDToken()
+            var cloudData: CloudTimerData = try await syncClient.request(
+                action: "getTimerAppData",
+                idToken: idToken
+            )
+
+            if let localActive = activeSession {
+                if let remoteActive = cloudData.activeSession,
+                   remoteActive.id != localActive.id {
+                    throw GoogleAppsScriptClientError.rejected(
+                        "Another session is active in your Google Sheet. Stop or sync that timer before continuing."
+                    )
+                }
+                if cloudData.activeSession == nil,
+                   let matchingCompleted = cloudData.sessions.first(where: {
+                       $0.id == localActive.id && $0.status == "Completed"
+                   }) {
+                    let completed = try makeTrackedSession(from: matchingCompleted)
+                    await endLiveActivity(for: completed)
+                    sessions.removeAll { $0.id == completed.id }
+                    sessions.insert(completed, at: 0)
+                    activeSession = nil
+                } else if cloudData.activeSession == nil {
+                    try await sendStart(for: localActive, idToken: idToken)
+                }
+            }
+
+            try await importLocalCompletedSessions(from: cloudData, idToken: idToken)
+            cloudData = try await syncClient.request(
+                action: "getTimerAppData",
+                idToken: idToken
+            )
+            try discardPendingActionsForCompletedSessions(in: cloudData)
+            try await processPendingActions(idToken: idToken)
+            cloudData = try await syncClient.request(
+                action: "getTimerAppData",
+                idToken: idToken
+            )
+
+            if let localActive = activeSession,
+               let remoteActive = cloudData.activeSession,
+               localActive.id == remoteActive.id {
+                try await reconcilePauseState(
+                    local: localActive,
+                    remote: remoteActive,
+                    idToken: idToken
+                )
+                cloudData = try await syncClient.request(
+                    action: "getTimerAppData",
+                    idToken: idToken
+                )
+            }
+
+            if let localActive = activeSession,
+               let remoteActive = cloudData.activeSession,
+               remoteActive.id != localActive.id {
+                throw GoogleAppsScriptClientError.rejected(
+                    "Another session is active in your Google Sheet. Stop or sync that timer before continuing."
+                )
+            }
+
+            let cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
+            sessions = cloudSessions
+            activeSession = try cloudData.activeSession.map { try makeTrackedSession(from: $0) }
+            categories = cloudData.categories.isEmpty
+                ? ActivityCategory.allCases.map(\.rawValue)
+                : cloudData.categories
+            sleepRecords = cloudData.sleepRecords
+            productiveCategories = cloudData.productiveCategories.isEmpty
+                ? ["Business", "Studies", "Personal"]
+                : cloudData.productiveCategories
+
+            if let activeSession {
+                if !sessionIDsMatch(activeLiveActivity?.attributes.sessionID, activeSession.id) {
+                    startLiveActivity(for: activeSession)
+                }
+            } else {
+                await endAnyLiveActivity()
+            }
+
+            try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
+            syncMessage = "Synced with your Google Sheet."
+        } catch {
+            syncMessage = "Sync is waiting: \(error.localizedDescription)"
+        }
+    }
+
+    private func restoreGoogleSignIn() {
+        GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let error {
+                    self.errorMessage = "Google sign-in could not be restored: \(error.localizedDescription)"
+                    return
+                }
+                guard let user else { return }
+                self.setGoogleUser(user)
+                await self.synchronize()
+            }
+        }
+    }
+
+    private func setGoogleUser(_ user: GIDGoogleUser) {
+        googleUser = user
+        accountEmail = user.profile?.email
+        syncMessage = "Signed in. Syncing your sessions…"
+    }
+
+    private func freshIDToken() async throws -> String {
+        guard let googleUser else {
+            throw GoogleAppsScriptClientError.rejected("Sign in with Google to sync your sessions.")
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            googleUser.refreshTokensIfNeeded { user, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let token = user?.idToken?.tokenString {
+                    continuation.resume(returning: token)
+                } else {
+                    continuation.resume(throwing: GoogleAppsScriptClientError.rejected(
+                        "Google did not provide a valid sign-in token. Sign in again."
+                    ))
+                }
+            }
+        }
+    }
+
+    private func processPendingActions(idToken: String) async throws {
+        for action in try TimerPersistence.loadPendingActions() {
+            switch action.type {
+            case .start:
+                guard let session = findLocalSession(id: action.sessionID) else {
+                    throw GoogleAppsScriptClientError.rejected(
+                        "A saved timer start could not be matched to its session."
+                    )
+                }
+                try await sendStart(for: session, idToken: idToken)
+            case .pause:
+                let _: CloudSession = try await syncClient.request(
+                    action: "pauseSession",
+                    parameters: [action.sessionID, iso8601(action.timestamp)],
+                    idToken: idToken
+                )
+            case .resume:
+                let _: CloudSession = try await syncClient.request(
+                    action: "resumeSession",
+                    parameters: [action.sessionID, iso8601(action.timestamp)],
+                    idToken: idToken
+                )
+            case .stop:
+                let _: CloudSession = try await syncClient.request(
+                    action: "stopSession",
+                    parameters: [action.sessionID, iso8601(action.timestamp)],
+                    idToken: idToken
+                )
+            }
+            try TimerPersistence.removePendingAction(id: action.id)
+        }
+    }
+
+    private func discardPendingActionsForCompletedSessions(in cloudData: CloudTimerData) throws {
+        let completedIDs = Set(cloudData.sessions
+            .filter { $0.status == "Completed" }
+            .map(\.id))
+        for action in try TimerPersistence.loadPendingActions()
+        where completedIDs.contains(action.sessionID) {
+            try TimerPersistence.removePendingAction(id: action.id)
+        }
+    }
+
+    private func sendStart(for session: TrackedSession, idToken: String) async throws {
+        let payload: [String: Any] = [
+            "sessionId": session.id,
+            "activity": session.activity,
+            "category": session.category,
+            "startTime": iso8601(session.startedAt)
+        ]
+        let result: CloudSession = try await syncClient.request(
+            action: "startSession",
+            parameters: [payload],
+            idToken: idToken
+        )
+        guard result.status == "Active" || result.status == "Paused" else {
+            throw GoogleAppsScriptClientError.rejected(
+                "The matching cloud session is already completed."
+            )
+        }
+    }
+
+    private func importLocalCompletedSessions(
+        from cloudData: CloudTimerData,
+        idToken: String
+    ) async throws {
+        for session in sessions where session.endedAt != nil {
+            let remote = cloudData.sessions.first(where: { $0.id == session.id })
+            if let remote {
+                if remote.status == "Active" || remote.status == "Paused" {
+                    let _: CloudSession = try await syncClient.request(
+                        action: "stopSession",
+                        parameters: [session.id, iso8601(session.endedAt!)],
+                        idToken: idToken
+                    )
+                }
+                continue
+            }
+
+            var payload: [String: Any] = [
+                "sessionId": session.id,
+                "activity": session.activity,
+                "category": session.category,
+                "startTime": iso8601(session.startedAt),
+                "endTime": iso8601(session.endedAt!),
+                "durationMinutes": session.duration / 60
+            ]
+            if !session.segments.isEmpty {
+                payload["segments"] = session.segments.map { segment -> [String: Any] in
+                    var value: [String: Any] = ["startTime": iso8601(segment.startedAt)]
+                    if let endedAt = segment.endedAt {
+                        value["endTime"] = iso8601(endedAt)
+                    } else {
+                        value["endTime"] = NSNull()
+                    }
+                    return value
+                }
+            }
+            let _: CloudSession = try await syncClient.request(
+                action: "importCompletedSession",
+                parameters: [payload],
+                idToken: idToken
+            )
+        }
+    }
+
+    private func reconcilePauseState(
+        local: TrackedSession,
+        remote: CloudSession,
+        idToken: String
+    ) async throws {
+        if local.isPaused && remote.status == "Active" {
+            let _: CloudSession = try await syncClient.request(
+                action: "pauseSession",
+                parameters: [local.id, iso8601(local.pausedAt ?? Date())],
+                idToken: idToken
+            )
+        } else if !local.isPaused && remote.status == "Paused" {
+            let _: CloudSession = try await syncClient.request(
+                action: "resumeSession",
+                parameters: [local.id, iso8601(local.lastResumedAt ?? Date())],
+                idToken: idToken
+            )
+        }
+    }
+
+    private func findLocalSession(id: String) -> TrackedSession? {
+        if let activeSession, activeSession.id == id {
+            return activeSession
+        }
+        return sessions.first(where: { $0.id == id })
+    }
+
+    private func makeTrackedSession(from cloud: CloudSession) throws -> TrackedSession {
+        guard let startDate = parseISO8601(cloud.startTime) else {
+            throw GoogleAppsScriptClientError.invalidResponse
+        }
+        let endDate = cloud.endTime.flatMap(parseISO8601)
+        let segments = try cloud.segments.map { segment -> TrackedSegment in
+            guard let start = parseISO8601(segment.startTime) else {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            if let endString = segment.endTime {
+                guard let end = parseISO8601(endString) else {
+                    throw GoogleAppsScriptClientError.invalidResponse
+                }
+                return TrackedSegment(startedAt: start, endedAt: end)
+            }
+            return TrackedSegment(startedAt: start)
+        }
+        let isPaused = cloud.status == "Paused"
+        let closedDuration = segments.reduce(0.0) { total, segment in
+            guard let end = segment.endedAt else { return total }
+            return total + max(0, end.timeIntervalSince(segment.startedAt))
+        }
+        let openSegment = segments.last(where: { $0.endedAt == nil })
+        let pausedAt = isPaused ? (segments.last?.endedAt ?? Date()) : nil
+        let elapsedBeforePause = openSegment == nil
+            ? (cloud.durationMinutes.map { $0 * 60 } ?? closedDuration)
+            : closedDuration
+        return TrackedSession(
+            id: cloud.id,
+            activity: cloud.activity,
+            category: cloud.category,
+            startedAt: startDate,
+            endedAt: endDate,
+            elapsedBeforePause: elapsedBeforePause,
+            lastResumedAt: openSegment?.startedAt ?? endDate,
+            pausedAt: pausedAt,
+            segments: segments
+        )
+    }
+
+    private func enqueue(_ type: TimerSyncActionType, sessionID: String, at date: Date) {
+        do {
+            try TimerPersistence.enqueue(TimerSyncAction(
+                id: UUID().uuidString,
+                type: type,
+                sessionID: sessionID,
+                timestamp: date
+            ))
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -148,5 +526,103 @@ final class TimerStore: ObservableObject {
         } catch {
             errorMessage = "Timer data could not be saved: \(error.localizedDescription)"
         }
+    }
+
+    private func startLiveActivity(for session: TrackedSession) {
+        guard let sessionUUID = UUID(uuidString: session.id),
+              ActivityAuthorizationInfo().areActivitiesEnabled else {
+            return
+        }
+        guard activeLiveActivity == nil else {
+            liveActivity = activeLiveActivity
+            return
+        }
+
+        let activityAttributes = TimerActivityAttributes(
+            activity: session.activity,
+            category: session.category,
+            startedAt: session.startedAt,
+            sessionID: sessionUUID
+        )
+        let contentState = TimerActivityAttributes.ContentState(
+            isPaused: session.isPaused,
+            elapsedBeforePause: session.elapsedBeforePause,
+            segmentStartedAt: session.isPaused
+                ? nil
+                : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt)
+        )
+        do {
+            liveActivity = try Activity.request(
+                attributes: activityAttributes,
+                content: ActivityContent(state: contentState, staleDate: nil),
+                pushType: nil
+            )
+        } catch {
+            errorMessage = "The session synced, but its Live Activity could not start: \(error.localizedDescription)"
+        }
+    }
+
+    private func endLiveActivity(for session: TrackedSession) async {
+        guard let activity = activeLiveActivity,
+              sessionIDsMatch(activity.attributes.sessionID, session.id) else {
+            return
+        }
+        let finalState = TimerActivityAttributes.ContentState(
+            isPaused: true,
+            elapsedBeforePause: session.duration,
+            segmentStartedAt: session.endedAt
+        )
+        await activity.end(
+            ActivityContent(state: finalState, staleDate: nil),
+            dismissalPolicy: .immediate
+        )
+        liveActivity = nil
+    }
+
+    private func endAnyLiveActivity() async {
+        guard let activity = activeLiveActivity else {
+            liveActivity = nil
+            return
+        }
+        let state = activity.content.state
+        await activity.end(
+            ActivityContent(state: state, staleDate: nil),
+            dismissalPolicy: .immediate
+        )
+        liveActivity = nil
+    }
+
+    private var activeLiveActivity: Activity<TimerActivityAttributes>? {
+        Activity<TimerActivityAttributes>.activities.first {
+            $0.activityState == .active || $0.activityState == .stale
+        }
+    }
+
+    private func presentingViewController() -> UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?
+            .rootViewController
+    }
+
+    private func sessionIDsMatch(_ activityID: UUID?, _ sessionID: String) -> Bool {
+        guard let activityID, let sessionUUID = UUID(uuidString: sessionID) else {
+            return false
+        }
+        return activityID == sessionUUID
+    }
+
+    private func iso8601(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
+    private func parseISO8601(_ value: String) -> Date? {
+        let fractionalFormatter = ISO8601DateFormatter()
+        fractionalFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractionalFormatter.date(from: value) ??
+            ISO8601DateFormatter().date(from: value)
     }
 }

@@ -1,17 +1,21 @@
-# Personal Timer for iPhone
+# Personal Time Tracker for iPhone
 
-This is the native SwiftUI timer and ActivityKit Live Activity starter. The timer
-stores its start time locally, so its elapsed time is calculated from the saved
-timestamp rather than an interval that must keep running.
+The iPhone app is the tracker interface. Google Apps Script remains its
+authenticated API, and Google Sheets remains the data store. The separate
+VESTU website is not part of this project.
 
-## What this phase includes
+## App features
 
-- One active timer at a time
-- Activity description and category
-- Local persistence for active and completed sessions
-- Pause, resume, and stop from the app or Live Activity
-- Lock Screen and Dynamic Island Live Activity layouts
-- An unsigned iOS Simulator build and unsigned device IPA on GitHub Actions
+- Start, pause, resume, and stop one timer, including from the Live Activity
+- Preserve active timers locally and retry queued changes when syncing
+- View time summaries, category distribution, daily totals, activity timeline,
+  recent sessions, and date-range filters
+- Record sleep duration and quality, and compare sleep with productive time
+- Refresh data from the Google Sheet while the app is open
+
+Timer and sleep changes are sent to Apps Script when the action is saved.
+The app also syncs when it returns to the foreground or when you pull to refresh.
+iOS does not keep the app running for continuous background polling.
 
 ## Build and signing limits
 
@@ -30,6 +34,10 @@ Interactive Live Activity controls require iOS 17 or later; earlier supported
 iOS versions still show the timer without those controls. Free Apple ID signing
 may impose limits on app extensions; that compatibility must be tested before
 relying on the Live Activity on the phone.
+
+Before using Google sync, configure the iOS and web OAuth client IDs and the
+Apps Script web app URL in the app configuration, and configure the matching
+OAuth client IDs in `Sync.gs`. Do not publish a build with placeholder values.
 
 ## Generate the Xcode project on macOS
 

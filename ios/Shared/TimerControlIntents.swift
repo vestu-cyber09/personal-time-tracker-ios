@@ -22,13 +22,17 @@ enum TimerActivityController {
         sessionID: UUID,
         activity: Activity<TimerActivityAttributes>?
     ) async throws -> TrackedSession {
-        guard var session = try TimerPersistence.loadActiveSession(), session.id == sessionID else {
+        guard var session = try TimerPersistence.loadActiveSession(),
+              UUID(uuidString: session.id) == sessionID else {
             throw TimerPersistenceError.activeSessionNotFound
         }
 
         let now = Date()
         let state: TimerActivityAttributes.ContentState
         if session.isPaused {
+            if !session.segments.isEmpty {
+                session.segments.append(TrackedSegment(startedAt: now))
+            }
             session.pausedAt = nil
             session.lastResumedAt = now
             state = TimerActivityAttributes.ContentState(
@@ -36,9 +40,20 @@ enum TimerActivityController {
                 elapsedBeforePause: session.elapsedBeforePause,
                 segmentStartedAt: now
             )
+            try TimerPersistence.enqueue(TimerSyncAction(
+                id: UUID().uuidString,
+                type: .resume,
+                sessionID: session.id,
+                timestamp: now
+            ))
         } else {
-            let segmentStart = session.lastResumedAt ?? session.startedAt
-            session.elapsedBeforePause += max(0, now.timeIntervalSince(segmentStart))
+            if let openSegmentIndex = session.segments.lastIndex(where: { $0.endedAt == nil }) {
+                session.segments[openSegmentIndex].endedAt = now
+                session.elapsedBeforePause = session.elapsed(at: now)
+            } else {
+                let segmentStart = session.lastResumedAt ?? session.startedAt
+                session.elapsedBeforePause += max(0, now.timeIntervalSince(segmentStart))
+            }
             session.pausedAt = now
             session.lastResumedAt = nil
             state = TimerActivityAttributes.ContentState(
@@ -46,6 +61,12 @@ enum TimerActivityController {
                 elapsedBeforePause: session.elapsedBeforePause,
                 segmentStartedAt: now
             )
+            try TimerPersistence.enqueue(TimerSyncAction(
+                id: UUID().uuidString,
+                type: .pause,
+                sessionID: session.id,
+                timestamp: now
+            ))
         }
 
         let activeSessionData = try TimerPersistence.encodeActiveSession(session)

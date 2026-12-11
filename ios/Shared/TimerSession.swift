@@ -11,27 +11,29 @@ enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
 }
 
 struct TrackedSession: Codable, Identifiable {
-    let id: UUID
+    let id: String
     let activity: String
-    let category: ActivityCategory
+    let category: String
     let startedAt: Date
     var endedAt: Date?
     var elapsedBeforePause: TimeInterval
     var lastResumedAt: Date?
     var pausedAt: Date?
+    var segments: [TrackedSegment]
 
     var isPaused: Bool { pausedAt != nil }
     var duration: TimeInterval { elapsed(at: endedAt ?? Date()) }
 
     init(
-        id: UUID,
+        id: String,
         activity: String,
-        category: ActivityCategory,
+        category: String,
         startedAt: Date,
         endedAt: Date? = nil,
         elapsedBeforePause: TimeInterval = 0,
         lastResumedAt: Date? = nil,
-        pausedAt: Date? = nil
+        pausedAt: Date? = nil,
+        segments: [TrackedSegment] = []
     ) {
         self.id = id
         self.activity = activity
@@ -41,9 +43,16 @@ struct TrackedSession: Codable, Identifiable {
         self.elapsedBeforePause = elapsedBeforePause
         self.lastResumedAt = lastResumedAt
         self.pausedAt = pausedAt
+        self.segments = segments
     }
 
     func elapsed(at date: Date) -> TimeInterval {
+        if !segments.isEmpty {
+            return segments.reduce(0) { total, segment in
+                let end = segment.endedAt ?? date
+                return total + max(0, end.timeIntervalSince(segment.startedAt))
+            }
+        }
         guard pausedAt == nil else { return max(0, elapsedBeforePause) }
         let segmentStart = lastResumedAt ?? startedAt
         return max(0, elapsedBeforePause + (date.timeIntervalSince(segmentStart)))
@@ -58,24 +67,46 @@ struct TrackedSession: Codable, Identifiable {
         case elapsedBeforePause
         case lastResumedAt
         case pausedAt
+        case segments
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try values.decode(UUID.self, forKey: .id)
+        id = try values.decode(String.self, forKey: .id)
         activity = try values.decode(String.self, forKey: .activity)
-        category = try values.decode(ActivityCategory.self, forKey: .category)
+        category = try values.decode(String.self, forKey: .category)
         startedAt = try values.decode(Date.self, forKey: .startedAt)
         endedAt = try values.decodeIfPresent(Date.self, forKey: .endedAt)
         elapsedBeforePause = try values.decodeIfPresent(TimeInterval.self, forKey: .elapsedBeforePause) ?? 0
         lastResumedAt = try values.decodeIfPresent(Date.self, forKey: .lastResumedAt)
         pausedAt = try values.decodeIfPresent(Date.self, forKey: .pausedAt)
+        segments = try values.decodeIfPresent([TrackedSegment].self, forKey: .segments) ?? []
     }
+}
+
+struct TrackedSegment: Codable {
+    let startedAt: Date
+    var endedAt: Date?
+}
+
+enum TimerSyncActionType: String, Codable {
+    case start
+    case pause
+    case resume
+    case stop
+}
+
+struct TimerSyncAction: Codable, Identifiable {
+    let id: String
+    let type: TimerSyncActionType
+    let sessionID: String
+    let timestamp: Date
 }
 
 enum TimerPersistenceError: LocalizedError {
     case invalidSessions(String)
     case invalidActiveSession(String)
+    case invalidPendingActions(String)
     case activeSessionNotFound
 
     var errorDescription: String? {
@@ -84,6 +115,8 @@ enum TimerPersistenceError: LocalizedError {
             return "Saved sessions could not be read: \(reason)"
         case .invalidActiveSession(let reason):
             return "The running timer could not be read: \(reason)"
+        case .invalidPendingActions(let reason):
+            return "Pending timer changes could not be read: \(reason)"
         case .activeSessionNotFound:
             return "The running timer could not be found. Open the app and check its timer."
         }
@@ -93,6 +126,7 @@ enum TimerPersistenceError: LocalizedError {
 enum TimerPersistence {
     static let sessionsKey = "trackedSessions"
     static let activeSessionKey = "activeTrackedSession"
+    static let pendingActionsKey = "pendingTimerActions"
 
     static func loadSessions() throws -> [TrackedSession] {
         guard let data = UserDefaults.standard.data(forKey: sessionsKey) else { return [] }
@@ -120,6 +154,26 @@ enum TimerPersistence {
         UserDefaults.standard.set(try encodeActiveSession(session), forKey: activeSessionKey)
     }
 
+    static func loadPendingActions() throws -> [TimerSyncAction] {
+        guard let data = UserDefaults.standard.data(forKey: pendingActionsKey) else { return [] }
+        do {
+            return try JSONDecoder().decode([TimerSyncAction].self, from: data)
+        } catch {
+            throw TimerPersistenceError.invalidPendingActions(error.localizedDescription)
+        }
+    }
+
+    static func enqueue(_ action: TimerSyncAction) throws {
+        var actions = try loadPendingActions()
+        actions.append(action)
+        UserDefaults.standard.set(try JSONEncoder().encode(actions), forKey: pendingActionsKey)
+    }
+
+    static func removePendingAction(id: String) throws {
+        let actions = try loadPendingActions().filter { $0.id != id }
+        UserDefaults.standard.set(try JSONEncoder().encode(actions), forKey: pendingActionsKey)
+    }
+
     static func save(sessions: [TrackedSession], activeSession: TrackedSession?) throws {
         let sessionsData = try JSONEncoder().encode(sessions)
         let activeData = try activeSession.map { try encodeActiveSession($0) }
@@ -132,16 +186,27 @@ enum TimerPersistence {
     }
 
     static func completeActiveSession(id: UUID, at date: Date) throws -> TrackedSession {
-        guard var session = try loadActiveSession(), session.id == id else {
+        guard var session = try loadActiveSession(),
+              UUID(uuidString: session.id) == id else {
             throw TimerPersistenceError.activeSessionNotFound
         }
 
+        if let openSegmentIndex = session.segments.lastIndex(where: { $0.endedAt == nil }) {
+            session.segments[openSegmentIndex].endedAt = date
+        }
+        session.elapsedBeforePause = session.elapsed(at: date)
         session.endedAt = date
         var sessions = try loadSessions()
         sessions.insert(session, at: 0)
         let sessionsData = try JSONEncoder().encode(sessions)
         UserDefaults.standard.set(sessionsData, forKey: sessionsKey)
         UserDefaults.standard.removeObject(forKey: activeSessionKey)
+        try enqueue(TimerSyncAction(
+            id: UUID().uuidString,
+            type: .stop,
+            sessionID: session.id,
+            timestamp: date
+        ))
         return session
     }
 }

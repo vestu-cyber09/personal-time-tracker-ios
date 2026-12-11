@@ -7,8 +7,9 @@
     <meta name="theme-color" content="#f5f4f0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="Time Tracker">
-    <title>Personal Time Tracker</title>
+    <title>Personal Time Tracker (Legacy Web)</title>
     <script src="https://www.gstatic.com/charts/loader.js"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
       :root {
         color-scheme: light;
@@ -304,8 +305,14 @@
       }
 
       .start-button {
+        grid-column: 1 / -1;
         background: var(--accent);
         color: white;
+      }
+
+      .pause-button {
+        background: var(--accent-soft);
+        color: var(--accent);
       }
 
       .stop-button {
@@ -316,6 +323,25 @@
       .action-button:disabled {
         cursor: default;
         opacity: 0.42;
+      }
+
+      .auth-panel {
+        margin-top: 18px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: #fbfcfa;
+      }
+
+      .auth-message {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      #googleSignInButton {
+        min-height: 40px;
       }
 
       .sync-status {
@@ -668,6 +694,35 @@
         }
       }
 
+      async function togglePauseTracking() {
+        const active = makeViewData().activeSession;
+        if (!active) {
+          return;
+        }
+        if (!state.online) {
+          setStatus('Connect to the internet before pausing or resuming.', 'error');
+          return;
+        }
+
+        state.actionInProgress = true;
+        render();
+        try {
+          const requestedTime = new Date().toISOString();
+          await callServer(
+            active.status === 'Paused' ? 'resumeSession' : 'pauseSession',
+            active.id,
+            requestedTime
+          );
+          await refreshFromCloud();
+          setStatus(active.status === 'Paused' ? 'Timer resumed.' : 'Timer paused.', 'normal');
+        } catch (error) {
+          setStatus('Could not update the timer: ' + error.message, 'error');
+        } finally {
+          state.actionInProgress = false;
+          render();
+        }
+      }
+
       @media (min-width: 700px) {
         .metrics-grid {
           grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -733,7 +788,12 @@
 
         <div class="actions">
           <button id="startButton" class="action-button start-button" type="button" disabled>Start</button>
-          <button id="stopButton" class="action-button stop-button" type="button" disabled>Stop</button>
+          <button id="pauseButton" class="action-button pause-button" type="button" hidden>Pause</button>
+          <button id="stopButton" class="action-button stop-button" type="button" hidden>Stop</button>
+        </div>
+        <div class="auth-panel">
+          <p id="authMessage" class="auth-message">Sign in with the Google account that owns this tracker.</p>
+          <div id="googleSignInButton"></div>
         </div>
         <p id="syncStatus" class="sync-status" role="status" aria-live="polite">Connecting to your Google Sheet…</p>
       </section>
@@ -914,10 +974,14 @@
       (function () {
         'use strict';
 
+        const GOOGLE_WEB_CLIENT_ID = '<?= webClientId ?>';
         const DATABASE_NAME = 'personal-time-tracker-outbox';
         const DATABASE_VERSION = 1;
         const POLL_INTERVAL_MS = 15000;
         const state = {
+          idToken: '',
+          googleEmail: '',
+          authenticated: false,
           database: null,
           serverData: {
             sessions: [],
@@ -953,7 +1017,10 @@
         const timerElement = document.getElementById('timer');
         const activeLabel = document.getElementById('activeLabel');
         const startButton = document.getElementById('startButton');
+        const pauseButton = document.getElementById('pauseButton');
         const stopButton = document.getElementById('stopButton');
+        const authMessage = document.getElementById('authMessage');
+        const googleSignInButton = document.getElementById('googleSignInButton');
         const syncStatus = document.getElementById('syncStatus');
         const recentSessions = document.getElementById('recentSessions');
         const rangeSummary = document.getElementById('rangeSummary');
@@ -1108,10 +1175,66 @@
           });
         }
 
+        function handleGoogleCredential(response) {
+          if (!response || !response.credential) {
+            authMessage.textContent = 'Google sign-in did not return a credential. Try again.';
+            return;
+          }
+
+          state.idToken = response.credential;
+          state.authenticated = false;
+          try {
+            const payload = JSON.parse(window.atob(
+              state.idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+            ));
+            state.googleEmail = String(payload.email || '');
+          } catch (error) {
+            state.googleEmail = '';
+          }
+          authMessage.textContent = 'Checking Google account access…';
+          setStatus('Checking your Google sign-in…', 'pending');
+          synchronize();
+        }
+
+        function initializeGoogleSignIn(attempt) {
+          if (!GOOGLE_WEB_CLIENT_ID ||
+              GOOGLE_WEB_CLIENT_ID === 'SET_WEB_OAUTH_CLIENT_ID') {
+            authMessage.textContent = 'Google sign-in needs to be configured before this tracker can connect.';
+            return;
+          }
+
+          if (!window.google || !google.accounts || !google.accounts.id) {
+            if (attempt < 50) {
+              window.setTimeout(function () {
+                initializeGoogleSignIn(attempt + 1);
+              }, 200);
+            } else {
+              authMessage.textContent = 'Google sign-in could not load. Check your connection and refresh this page.';
+            }
+            return;
+          }
+
+          google.accounts.id.initialize({
+            client_id: GOOGLE_WEB_CLIENT_ID,
+            callback: handleGoogleCredential
+          });
+          google.accounts.id.renderButton(googleSignInButton, {
+            theme: 'outline',
+            size: 'large',
+            shape: 'pill',
+            text: 'signin_with',
+            width: 240
+          });
+        }
+
         function callServer(method, firstArgument, secondArgument) {
           return new Promise(function (resolve, reject) {
             if (!window.google || !google.script || !google.script.run) {
               reject(new Error('The Apps Script connection is not available.'));
+              return;
+            }
+            if (!state.idToken) {
+              reject(new Error('Sign in with Google before syncing.'));
               return;
             }
 
@@ -1122,13 +1245,17 @@
               });
 
             if (method === 'getSessionData') {
-              runner.getSessionData();
+              runner.getSessionData(state.idToken);
             } else if (method === 'startSession') {
-              runner.startSession(firstArgument);
+              runner.startSession(firstArgument, state.idToken);
             } else if (method === 'stopSession') {
-              runner.stopSession(firstArgument, secondArgument);
+              runner.stopSession(firstArgument, secondArgument, state.idToken);
+            } else if (method === 'pauseSession') {
+              runner.pauseSession(firstArgument, secondArgument, state.idToken);
+            } else if (method === 'resumeSession') {
+              runner.resumeSession(firstArgument, secondArgument, state.idToken);
             } else if (method === 'saveSleepRecord') {
-              runner.saveSleepRecord(firstArgument);
+              runner.saveSleepRecord(firstArgument, state.idToken);
             } else {
               reject(new Error('Unsupported server request.'));
             }
@@ -1266,21 +1393,62 @@
           }).format(new Date(dateString + 'T00:00:00+05:30'));
         }
 
-        function getSessionIntervalForDate(session, dateString, nowMilliseconds) {
-          const startMilliseconds = new Date(session.startTime).getTime();
-          const endMilliseconds = session.status === 'Active'
-            ? nowMilliseconds
-            : session.endTime
-              ? new Date(session.endTime).getTime()
-              : startMilliseconds;
+        function getSessionIntervalsForDate(session, dateString, nowMilliseconds) {
+          let segments = Array.isArray(session.segments) ? session.segments : [];
+          if (segments.length === 0) {
+            const startMilliseconds = new Date(session.startTime).getTime();
+            const fallbackEnd = session.status === 'Active'
+              ? nowMilliseconds
+              : session.status === 'Paused' && typeof session.durationMinutes === 'number'
+                ? startMilliseconds + session.durationMinutes * 60000
+                : session.endTime
+                  ? new Date(session.endTime).getTime()
+                  : startMilliseconds;
+            segments = [{
+              startTime: session.startTime,
+              endTime: new Date(fallbackEnd).toISOString()
+            }];
+          }
           const dayStart = new Date(dateString + 'T00:00:00+05:30').getTime();
           const dayEnd = dayStart + 24 * 60 * 60 * 1000;
-          const start = Math.max(startMilliseconds, dayStart);
-          const end = Math.min(endMilliseconds, dayEnd);
-          if (end <= start) {
-            return null;
+          return segments.map(function (segment) {
+            const segmentStart = new Date(segment.startTime).getTime();
+            const segmentEnd = segment.endTime
+              ? new Date(segment.endTime).getTime()
+              : session.status === 'Active'
+                ? nowMilliseconds
+                : segmentStart;
+            const start = Math.max(segmentStart, dayStart);
+            const end = Math.min(segmentEnd, dayEnd);
+            return end > start
+              ? { start: start, end: end, minutes: (end - start) / 60000 }
+              : null;
+          }).filter(function (interval) {
+            return Boolean(interval);
+          });
+        }
+
+        function getSessionElapsedMilliseconds(session, nowMilliseconds) {
+          if (!Array.isArray(session.segments) || session.segments.length === 0) {
+            if (session.status === 'Paused' && typeof session.durationMinutes === 'number') {
+              return session.durationMinutes * 60000;
+            }
+            const end = session.status === 'Active'
+              ? nowMilliseconds
+              : session.endTime
+                ? new Date(session.endTime).getTime()
+                : new Date(session.startTime).getTime();
+            return Math.max(0, end - new Date(session.startTime).getTime());
           }
-          return { start: start, end: end, minutes: (end - start) / 60000 };
+          return session.segments.reduce(function (total, segment) {
+            const start = new Date(segment.startTime).getTime();
+            const end = segment.endTime
+              ? new Date(segment.endTime).getTime()
+              : session.status === 'Active'
+                ? nowMilliseconds
+                : start;
+            return total + Math.max(0, end - start);
+          }, 0);
         }
 
         function calculateRange(sessions, dateKeys, nowMilliseconds) {
@@ -1299,14 +1467,13 @@
           dateKeys.forEach(function (dateString) {
             let total = 0;
             sessions.forEach(function (session) {
-              const interval = getSessionIntervalForDate(session, dateString, nowMilliseconds);
-              if (!interval) {
-                return;
-              }
-              total += interval.minutes;
-              categoryMinutes[session.category] = (categoryMinutes[session.category] || 0) +
-                interval.minutes;
-              selectedById.set(session.id, session);
+              const intervals = getSessionIntervalsForDate(session, dateString, nowMilliseconds);
+              intervals.forEach(function (interval) {
+                total += interval.minutes;
+                categoryMinutes[session.category] = (categoryMinutes[session.category] || 0) +
+                  interval.minutes;
+                selectedById.set(session.id, session);
+              });
             });
             dayMinutes[dateString] = total;
           });
@@ -1356,12 +1523,13 @@
           dailyTimeline.replaceChildren();
           let hasEntries = false;
           dateKeys.slice().reverse().forEach(function (dateString) {
-            const entries = sessions.map(function (session) {
-              const interval = getSessionIntervalForDate(session, dateString, nowMilliseconds);
-              return interval ? { session: session, interval: interval } : null;
-            }).filter(function (entry) {
-              return Boolean(entry);
-            }).sort(function (a, b) {
+            const entries = [];
+            sessions.forEach(function (session) {
+              getSessionIntervalsForDate(session, dateString, nowMilliseconds).forEach(function (interval) {
+                entries.push({ session: session, interval: interval });
+              });
+            });
+            entries.sort(function (a, b) {
               return a.interval.start - b.interval.start;
             });
 
@@ -1667,12 +1835,15 @@
           const hasTimes = Boolean(sleepDateInput.value &&
             sleepStartInput.value && wakeUpTimeInput.value);
           const sameTime = sleepStartInput.value === wakeUpTimeInput.value;
-          const disabled = state.sleepActionInProgress || !state.online;
+          const disabled = state.sleepActionInProgress || !state.online || !state.authenticated;
           [sleepDateInput, sleepStartInput, wakeUpTimeInput, sleepQualityInput].forEach(function (input) {
             input.disabled = state.sleepActionInProgress;
           });
           saveSleepButton.disabled = disabled || !hasTimes || sameTime;
-          if (!state.online && !state.sleepActionInProgress) {
+          if (!state.authenticated && !state.sleepActionInProgress) {
+            sleepStatus.textContent = 'Sign in with the Google account that owns this tracker.';
+            sleepStatus.dataset.kind = 'error';
+          } else if (!state.online && !state.sleepActionInProgress) {
             sleepStatus.textContent = 'Connect to the internet to save sleep records.';
             sleepStatus.dataset.kind = 'error';
           }
@@ -1774,11 +1945,14 @@
             }
 
             if (session.status !== 'Completed') {
-              const startMilliseconds = new Date(session.startTime).getTime();
-              const endMilliseconds = new Date(operation.endedAt).getTime();
               session.endTime = operation.endedAt;
-              session.durationMinutes = Math.max(0, endMilliseconds - startMilliseconds) / 60000;
+              session.durationMinutes = Number(operation.durationMinutes) || 0;
               session.status = 'Completed';
+              session.segments = (session.segments || []).map(function (segment) {
+                return segment.endTime
+                  ? segment
+                  : Object.assign({}, segment, { endTime: operation.endedAt });
+              });
             }
             session.syncPending = true;
             sessionsById.set(session.id, session);
@@ -1788,7 +1962,7 @@
             return b.startTime.localeCompare(a.startTime);
           });
           const activeSession = sessions.find(function (session) {
-            return session.status === 'Active';
+            return session.status === 'Active' || session.status === 'Paused';
           }) || null;
           const recentlyStopped = sessions.find(function (session) {
             return session.syncPending && session.status === 'Completed';
@@ -1825,6 +1999,9 @@
             duration.className = 'recent-duration';
             if (session.status === 'Active') {
               duration.textContent = 'Active';
+            } else if (session.status === 'Paused') {
+              duration.textContent = 'Paused · ' +
+                formatDuration((Number(session.durationMinutes) || 0) * 60000);
             } else if (typeof session.durationMinutes === 'number') {
               duration.textContent = formatDuration(session.durationMinutes * 60000);
             } else {
@@ -1861,13 +2038,13 @@
 
           if (active) {
             timerElement.textContent = formatDuration(
-              Date.now() - new Date(active.startTime).getTime()
+              getSessionElapsedMilliseconds(active, Date.now())
             );
             activityInput.value = active.activity;
-            activeLabel.textContent = '';
+            activeLabel.textContent = active.status === 'Paused' ? 'Paused' : 'Currently tracking';
           } else if (lastStopped && lastStopped.endTime) {
             timerElement.textContent = formatDuration(
-              new Date(lastStopped.endTime).getTime() - new Date(lastStopped.startTime).getTime()
+              (Number(lastStopped.durationMinutes) || 0) * 60000
             );
             activeLabel.textContent = 'Session stopped · waiting to sync';
           } else {
@@ -1879,14 +2056,24 @@
             state.actionInProgress ||
             Boolean(active) ||
             hasPendingStop ||
+            !state.authenticated ||
             !state.online ||
             !activityInput.value.trim() ||
             !state.selectedCategory;
           startButton.disabled = startDisabled;
+          startButton.hidden = Boolean(active);
+          pauseButton.hidden = !active;
+          pauseButton.textContent = active && active.status === 'Paused' ? 'Resume' : 'Pause';
+          pauseButton.disabled = !state.storageReady ||
+            state.actionInProgress ||
+            !active ||
+            !state.authenticated ||
+            !state.online;
           stopButton.disabled = !state.storageReady ||
             state.actionInProgress ||
             !active ||
             pendingStopIds.has(active ? active.id : '');
+          stopButton.hidden = !active;
           activityInput.disabled = Boolean(active) || state.actionInProgress;
           categoryButtons.forEach(function (button) {
             button.disabled = Boolean(active) || hasPendingStop || state.actionInProgress;
@@ -1912,7 +2099,7 @@
         }
 
         async function refreshFromCloud() {
-          if (!state.online || state.refreshing) {
+          if (!state.idToken || !state.online || state.refreshing) {
             return;
           }
 
@@ -1922,6 +2109,9 @@
             if (!Array.isArray(data.categories) || data.categories.length === 0) {
               throw new Error('No categories were found in the Dashboard sheet.');
             }
+            state.authenticated = true;
+            authMessage.textContent = 'Signed in as ' +
+              (state.googleEmail || 'your Google account') + '.';
             updateCategoryButtons(data.categories);
             state.serverData = data;
             state.cachedActiveSession = data.activeSession;
@@ -1940,7 +2130,7 @@
         }
 
         async function synchronize() {
-          if (!state.storageReady || !state.online || state.syncing) {
+          if (!state.storageReady || !state.online || !state.idToken || state.syncing) {
             render();
             return;
           }
@@ -1968,6 +2158,10 @@
               setStatus('Synced with your Google Sheet.', 'normal');
             }
           } catch (error) {
+            if (/sign in|google sign-in/i.test(error.message)) {
+              state.authenticated = false;
+              authMessage.textContent = 'Use the Google account that owns this tracker, then sign in again.';
+            }
             setStatus('Could not sync with Google Sheets: ' + error.message, 'error');
           } finally {
             state.syncing = false;
@@ -1976,6 +2170,10 @@
         }
 
         async function startTracking() {
+          if (!state.authenticated) {
+            setStatus('Sign in with the Google account that owns this tracker before starting.', 'error');
+            return;
+          }
           if (!state.online) {
             setStatus('Connect to the internet before starting a new session.', 'error');
             render();
@@ -2025,23 +2223,27 @@
           state.actionInProgress = true;
           render();
           try {
+            const endedAt = new Date().toISOString();
             const operation = {
               id: 'stop-' + active.id,
               type: 'stop',
               sessionId: active.id,
-              endedAt: new Date().toISOString(),
+              endedAt: endedAt,
               createdAt: Date.now(),
+              durationMinutes: getSessionElapsedMilliseconds(active, new Date(endedAt).getTime()) / 60000,
               sessionSnapshot: active
             };
             await saveOperation(operation);
             activityInput.value = '';
             state.pendingOperations = await readOperations();
             state.dashboardNeedsDraw = true;
-            if (state.online) {
+            if (state.online && state.idToken) {
               setStatus('Stop saved. Syncing it to your Google Sheet…', 'pending');
               await synchronize();
-            } else {
+            } else if (!state.online) {
               setStatus('Stop saved on this device; it will sync when you reconnect.', 'pending');
+            } else {
+              setStatus('Stop saved on this device. Sign in with Google to sync it.', 'pending');
             }
           } catch (error) {
             setStatus('Could not save the stop locally: ' + error.message, 'error');
@@ -2054,6 +2256,11 @@
         async function saveSleepEntry(event) {
           event.preventDefault();
           if (state.sleepActionInProgress) {
+            return;
+          }
+          if (!state.authenticated) {
+            sleepStatus.textContent = 'Sign in with the Google account that owns this tracker.';
+            sleepStatus.dataset.kind = 'error';
             return;
           }
           if (!state.online) {
@@ -2111,10 +2318,12 @@
             state.storageReady = true;
             render();
 
-            if (state.online) {
+            if (state.online && state.idToken) {
               await synchronize();
-            } else {
+            } else if (!state.online) {
               setStatus('Offline. New sessions need internet; a Stop will be queued until you reconnect.', 'pending');
+            } else {
+              setStatus('Sign in with the Google account that owns this tracker to sync your data.', 'pending');
               render();
             }
           } catch (error) {
@@ -2185,6 +2394,7 @@
 
         activityInput.addEventListener('input', render);
         startButton.addEventListener('click', startTracking);
+        pauseButton.addEventListener('click', togglePauseTracking);
         stopButton.addEventListener('click', stopTracking);
         let resizeTimer = null;
         window.addEventListener('resize', function () {
@@ -2198,8 +2408,12 @@
 
         window.addEventListener('online', function () {
           state.online = true;
-          setStatus('Connection restored. Syncing…', 'pending');
-          synchronize();
+          if (state.idToken) {
+            setStatus('Connection restored. Syncing…', 'pending');
+            synchronize();
+          } else {
+            setStatus('Sign in with Google to connect to your tracker.', 'pending');
+          }
         });
         window.addEventListener('offline', function () {
           state.online = false;
@@ -2207,7 +2421,7 @@
           render();
         });
         document.addEventListener('visibilitychange', function () {
-          if (document.visibilityState === 'visible') {
+          if (document.visibilityState === 'visible' && state.idToken) {
             state.online = navigator.onLine;
             synchronize();
           }
@@ -2215,7 +2429,7 @@
 
         window.setInterval(function () {
           state.online = navigator.onLine;
-          if (state.online) {
+          if (state.online && state.idToken) {
             synchronize();
           } else {
             render();
@@ -2226,6 +2440,7 @@
         }, 1000);
 
         initializeCharts();
+        initializeGoogleSignIn(0);
         initialize();
       })();
     </script>

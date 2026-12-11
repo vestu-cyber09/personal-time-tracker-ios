@@ -1,0 +1,130 @@
+import Foundation
+
+struct CloudSession: Decodable {
+    let id: String
+    let activity: String
+    let category: String
+    let startTime: String
+    let endTime: String?
+    let durationMinutes: Double?
+    let status: String
+    let segments: [CloudSessionSegment]
+}
+
+struct CloudSessionSegment: Decodable {
+    let startTime: String
+    let endTime: String?
+}
+
+struct CloudTimerData: Decodable {
+    let sessions: [CloudSession]
+    let activeSession: CloudSession?
+    let categories: [String]
+    let sleepRecords: [CloudSleepRecord]
+    let productiveCategories: [String]
+    let serverTime: String
+
+    private enum CodingKeys: String, CodingKey {
+        case sessions
+        case activeSession
+        case categories
+        case sleepRecords
+        case productiveCategories
+        case serverTime
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        sessions = try values.decode([CloudSession].self, forKey: .sessions)
+        activeSession = try values.decodeIfPresent(CloudSession.self, forKey: .activeSession)
+        categories = try values.decodeIfPresent([String].self, forKey: .categories) ?? []
+        sleepRecords = try values.decodeIfPresent([CloudSleepRecord].self, forKey: .sleepRecords) ?? []
+        productiveCategories = try values.decodeIfPresent([String].self, forKey: .productiveCategories) ?? []
+        serverTime = try values.decode(String.self, forKey: .serverTime)
+    }
+}
+
+struct CloudSleepRecord: Decodable, Identifiable, Equatable {
+    let wakeUpDate: String
+    let sleepStartTime: String
+    let wakeUpTime: String
+    let durationMinutes: Double
+    let quality: String?
+    let updated: Bool?
+
+    var id: String { wakeUpDate }
+}
+
+private struct APIEnvelope<Value: Decodable>: Decodable {
+    let ok: Bool
+    let result: Value?
+    let error: String?
+}
+
+enum GoogleAppsScriptClientError: LocalizedError {
+    case endpointNotConfigured
+    case invalidResponse
+    case rejected(String)
+    case missingResult
+
+    var errorDescription: String? {
+        switch self {
+        case .endpointNotConfigured:
+            return "The shared tracker URL has not been configured in the iPhone app."
+        case .invalidResponse:
+            return "The shared tracker returned an unreadable response."
+        case .rejected(let message):
+            return message
+        case .missingResult:
+            return "The shared tracker returned no session data."
+        }
+    }
+}
+
+struct GoogleAppsScriptClient {
+    let endpointURLString: String
+
+    func request<Value: Decodable>(
+        action: String,
+        parameters: [Any] = [],
+        idToken: String
+    ) async throws -> Value {
+        guard let url = URL(string: endpointURLString),
+              url.scheme == "https",
+              !endpointURLString.contains("SET_APPS_SCRIPT_WEB_APP_URL") else {
+            throw GoogleAppsScriptClientError.endpointNotConfigured
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "action": action,
+            "parameters": parameters,
+            "idToken": idToken
+        ])
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            throw GoogleAppsScriptClientError.invalidResponse
+        }
+
+        let envelope: APIEnvelope<Value>
+        do {
+            envelope = try JSONDecoder().decode(APIEnvelope<Value>.self, from: data)
+        } catch {
+            throw GoogleAppsScriptClientError.invalidResponse
+        }
+        guard envelope.ok else {
+            throw GoogleAppsScriptClientError.rejected(
+                envelope.error ?? "The shared tracker rejected the request."
+            )
+        }
+        guard let result = envelope.result else {
+            throw GoogleAppsScriptClientError.missingResult
+        }
+        return result
+    }
+}
