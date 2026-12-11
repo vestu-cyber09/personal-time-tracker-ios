@@ -65,6 +65,9 @@ function doPost(event) {
     case 'stopSession':
       result = stopSession_(parameters[0], parameters[1]);
       break;
+    case 'deleteCompletedSessions':
+      result = deleteCompletedSessions_(parameters[0]);
+      break;
     case 'pauseSession':
       result = pauseSession_(parameters[0], parameters[1]);
       break;
@@ -116,11 +119,13 @@ function assertGoogleIdentity_(idToken) {
   if (!claims) {
     let response;
     try {
-      response = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo', {
-        method: 'post',
-        payload: { id_token: idToken },
-        muteHttpExceptions: true
-      });
+      response = UrlFetchApp.fetch(
+        'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
+        {
+          method: 'get',
+          muteHttpExceptions: true
+        }
+      );
     } catch (error) {
       throw new Error('Google sign-in verification is temporarily unavailable.');
     }

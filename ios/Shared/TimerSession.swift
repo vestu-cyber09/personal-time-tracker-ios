@@ -5,7 +5,6 @@ enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
     case studies = "Studies"
     case entertainment = "Entertainment"
     case personal = "Personal"
-    case other = "Other"
     case sleep = "Sleep"
 
     var id: String { rawValue }

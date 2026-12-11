@@ -301,7 +301,7 @@ struct TrackerDashboardView: View {
                 }
 
             }
-            .navigationTitle("Your time")
+            .navigationTitle("Time")
             .refreshable { await store.synchronize() }
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
@@ -413,17 +413,8 @@ private struct SleepBand: Identifiable {
 
 struct SleepTrackerView: View {
     @ObservedObject var store: TimerStore
-    @State private var wakeUpDate = Date()
-    @State private var sleepStart = TrackerCalendar.calendar.date(bySettingHour: 23, minute: 0, second: 0, of: Date()) ?? Date()
-    @State private var wakeUpTime = Date()
-    @State private var quality = 0
     @State private var period: SleepPeriod = .week
-    @State private var isSaving = false
     @State private var now = Date()
-
-    private var selectedDateKey: String {
-        TrackerCalendar.dateKey(wakeUpDate)
-    }
 
     private var comparisons: [SleepComparison] {
         let calendar = TrackerCalendar.calendar
@@ -460,43 +451,9 @@ struct SleepTrackerView: View {
         ]
     }
 
-    private var currentSleepDuration: Int {
-        let start = minutesSinceMidnight(sleepStart)
-        let wake = minutesSinceMidnight(wakeUpTime)
-        return (wake - start + 1440) % 1440
-    }
-
-    private var existingRecord: CloudSleepRecord? {
-        store.sleepRecords.first { $0.wakeUpDate == selectedDateKey }
-    }
-
     var body: some View {
         NavigationStack {
             Form {
-                Section("Log sleep") {
-                    DatePicker("Wake-up date", selection: $wakeUpDate, displayedComponents: .date)
-                    DatePicker("Sleep started", selection: $sleepStart, displayedComponents: .hourAndMinute)
-                    DatePicker("Woke up", selection: $wakeUpTime, displayedComponents: .hourAndMinute)
-                    Picker("Sleep quality", selection: $quality) {
-                        Text("Not rated").tag(0)
-                        ForEach(1...5, id: \.self) { score in
-                            Text("\(score) / 5").tag(score)
-                        }
-                    }
-                    LabeledContent("Duration", value: TrackerCalendar.formatDuration(Double(currentSleepDuration) * 60))
-                    Button {
-                        Task { await saveRecord() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Text(isSaving ? "Saving…" : existingRecord == nil ? "Save sleep record" : "Update sleep record")
-                                .fontWeight(.semibold)
-                            Spacer()
-                        }
-                    }
-                    .disabled(isSaving || currentSleepDuration == 0 || !store.isSignedIn)
-                }
-
                 Section {
                     Picker("Comparison period", selection: $period) {
                         ForEach(SleepPeriod.allCases) { item in
@@ -516,7 +473,7 @@ struct SleepTrackerView: View {
 
                 Section("Sleep vs. productive time") {
                     if comparisons.isEmpty {
-                        TrackerEmptyState(title: "No sleep records", symbol: "bed.double", description: "Add sleep records to see the comparison.")
+                        TrackerEmptyState(title: "No sleep records", symbol: "bed.double", description: "Saved sleep history will appear here when available.")
                     } else {
                         Chart(comparisons) { point in
                             PointMark(
@@ -582,13 +539,6 @@ struct SleepTrackerView: View {
             }
             .navigationTitle("Sleep")
             .refreshable { await store.synchronize() }
-            .onChange(of: selectedDateKey) { _ in
-                loadExistingRecord()
-            }
-            .onChange(of: store.sleepRecords) { _ in
-                loadExistingRecord()
-            }
-            .onAppear { loadExistingRecord() }
             .environment(\.calendar, TrackerCalendar.calendar)
             .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
             .task(id: store.activeSession?.isPaused) {
@@ -619,58 +569,6 @@ struct SleepTrackerView: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private func minutesSinceMidnight(_ date: Date) -> Int {
-        let components = TrackerCalendar.calendar.dateComponents([.hour, .minute], from: date)
-        return (components.hour ?? 0) * 60 + (components.minute ?? 0)
-    }
-
-    private func loadExistingRecord() {
-        guard let record = existingRecord else {
-            quality = 0
-            sleepStart = TrackerCalendar.calendar.date(
-                bySettingHour: 23,
-                minute: 0,
-                second: 0,
-                of: wakeUpDate
-            ) ?? wakeUpDate
-            wakeUpTime = wakeUpDate
-            return
-        }
-        guard let start = timeDate(record.sleepStartTime),
-              let wake = timeDate(record.wakeUpTime) else { return }
-        sleepStart = start
-        wakeUpTime = wake
-        quality = Int(record.quality ?? "") ?? 0
-    }
-
-    private func timeDate(_ value: String) -> Date? {
-        let formatter = DateFormatter()
-        formatter.calendar = TrackerCalendar.calendar
-        formatter.timeZone = TrackerCalendar.calendar.timeZone
-        formatter.dateFormat = "HH:mm"
-        return formatter.date(from: value)
-    }
-
-    private func formattedTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = TrackerCalendar.calendar
-        formatter.timeZone = TrackerCalendar.calendar.timeZone
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
-    }
-
-    private func saveRecord() async {
-        guard currentSleepDuration > 0 else { return }
-        isSaving = true
-        defer { isSaving = false }
-        await store.saveSleepRecord(
-            wakeUpDate: selectedDateKey,
-            sleepStartTime: formattedTime(sleepStart),
-            wakeUpTime: formattedTime(wakeUpTime),
-            quality: quality == 0 ? "" : String(quality)
-        )
     }
 
     private func updateClockWhileTimerRuns() async {

@@ -59,34 +59,6 @@ final class TimerStore: ObservableObject {
         syncMessage = "Sign in with Google to sync your sessions."
     }
 
-    func saveSleepRecord(
-        wakeUpDate: String,
-        sleepStartTime: String,
-        wakeUpTime: String,
-        quality: String
-    ) async {
-        do {
-            let idToken = try await freshIDToken()
-            let payload: [String: Any] = [
-                "wakeUpDate": wakeUpDate,
-                "sleepStartTime": sleepStartTime,
-                "wakeUpTime": wakeUpTime,
-                "quality": quality
-            ]
-            let savedRecord: CloudSleepRecord = try await syncClient.request(
-                action: "saveSleepRecord",
-                parameters: [payload],
-                idToken: idToken
-            )
-            sleepRecords.removeAll { $0.wakeUpDate == savedRecord.wakeUpDate }
-            sleepRecords.append(savedRecord)
-            sleepRecords.sort { $0.wakeUpDate > $1.wakeUpDate }
-            syncMessage = "Sleep record saved to your Google Sheet."
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
     func start(activity: String, category: String) {
         let trimmedActivity = category == ActivityCategory.sleep.rawValue
             ? ActivityCategory.sleep.rawValue
@@ -138,6 +110,48 @@ final class TimerStore: ObservableObject {
             await synchronize()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteSessions(_ sessionIDs: Set<String>) async -> Bool {
+        guard !sessionIDs.isEmpty else { return true }
+        guard !isSyncing else {
+            errorMessage = "Wait for the current sync to finish before deleting sessions."
+            return false
+        }
+        guard sessionIDs.allSatisfy({ id in
+            sessions.contains(where: { $0.id == id && $0.endedAt != nil })
+        }) else {
+            errorMessage = "Only completed sessions can be deleted. Refresh the session list and try again."
+            return false
+        }
+
+        isSyncing = true
+        defer { isSyncing = false }
+
+        do {
+            let idToken = try await freshIDToken()
+            let result: DeletedSessionsResult = try await syncClient.request(
+                action: "deleteCompletedSessions",
+                parameters: [sessionIDs.sorted()],
+                idToken: idToken
+            )
+            guard result.deletedCount == sessionIDs.count else {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+
+            let remainingSessions = sessions.filter { !sessionIDs.contains($0.id) }
+            try TimerPersistence.save(sessions: remainingSessions, activeSession: activeSession)
+            sessions = remainingSessions
+            for action in try TimerPersistence.loadPendingActions()
+            where sessionIDs.contains(action.sessionID) {
+                try TimerPersistence.removePendingAction(id: action.id)
+            }
+            syncMessage = "Session\(sessionIDs.count == 1 ? "" : "s") deleted from your Google Sheet."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 

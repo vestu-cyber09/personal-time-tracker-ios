@@ -55,6 +55,10 @@ struct CloudSleepRecord: Decodable, Identifiable, Equatable {
     var id: String { wakeUpDate }
 }
 
+struct DeletedSessionsResult: Decodable {
+    let deletedCount: Int
+}
+
 private struct APIEnvelope<Value: Decodable>: Decodable {
     let ok: Bool
     let result: Value?

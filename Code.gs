@@ -342,6 +342,53 @@ function stopSession_(sessionId, requestedEndTime) {
   }
 }
 
+function deleteCompletedSessions_(sessionIds) {
+  if (!Array.isArray(sessionIds) || sessionIds.length === 0 || sessionIds.length > 100) {
+    throw new Error('Choose between 1 and 100 completed sessions to delete.');
+  }
+
+  const uniqueIds = Array.from(new Set(sessionIds));
+  uniqueIds.forEach(validateSessionId_);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sessionsSheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    const records = readSessionRecords_(sessionsSheet);
+    const recordsById = new Map(records.map(function (record) {
+      return [String(record.id), record];
+    }));
+    const recordsToDelete = uniqueIds.map(function (sessionId) {
+      const record = recordsById.get(sessionId);
+      if (!record) {
+        throw new Error('A selected session was not found. Refresh the session list and try again.');
+      }
+      if (record.status !== 'Completed') {
+        throw new Error('Only completed sessions can be deleted.');
+      }
+      return record;
+    });
+
+    const sessionIdSet = new Set(uniqueIds);
+    readSessionSegments_(segmentsSheet)
+      .filter(function (segment) { return sessionIdSet.has(segment.sessionId); })
+      .map(function (segment) { return segment.rowNumber; })
+      .sort(function (a, b) { return b - a; })
+      .forEach(function (rowNumber) { segmentsSheet.deleteRow(rowNumber); });
+
+    recordsToDelete
+      .map(function (record) { return record.rowNumber; })
+      .sort(function (a, b) { return b - a; })
+      .forEach(function (rowNumber) { sessionsSheet.deleteRow(rowNumber); });
+
+    SpreadsheetApp.flush();
+    return { deletedCount: uniqueIds.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function readSessionRecords_(sheet) {
   const sessionsSheet = sheet || getSessionsSheet_();
   const lastRow = sessionsSheet.getLastRow();
@@ -1093,9 +1140,11 @@ function getConfiguredCategories_() {
   if (!dashboard) {
     throw new Error('The Dashboard sheet is missing. Run createDashboardSheet_ from the Apps Script editor.');
   }
-  const categories = readDashboardCategories_(dashboard);
+  const categories = readDashboardCategories_(dashboard).filter(function (category) {
+    return category.toLowerCase() !== 'other';
+  });
   if (categories.length === 0) {
-    throw new Error('Add at least one category to the Dashboard before tracking time.');
+    throw new Error('Add at least one category other than Other to the Dashboard before tracking time.');
   }
   const sleepCategoryIndex = categories.findIndex(function (category) {
     return category.toLowerCase() === 'sleep';
