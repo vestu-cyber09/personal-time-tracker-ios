@@ -32,6 +32,25 @@ const SESSION_HEADERS = [
   'Estimated Duration in Seconds'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
+
+function dashboardCategoryColor_(category) {
+  switch (String(category).trim().toLowerCase()) {
+    case 'business':
+      return '#33b86e';
+    case 'studies':
+      return '#339eed';
+    case 'entertainment':
+      return '#fa8c33';
+    case 'personal':
+      return '#9e7bd8';
+    case 'family':
+      return '#29bab3';
+    case 'sleep':
+      return '#737bd1';
+    default:
+      return '#8b949e';
+  }
+}
 const PRODUCTIVE_CATEGORIES = ['Business', 'Studies'];
 const UNPRODUCTIVE_CATEGORIES = ['Entertainment'];
 
@@ -265,11 +284,11 @@ function startSession_(payload) {
       session.estimatedDurationSeconds === null ? '' : session.estimatedDurationSeconds
     ]);
     const row = sheet.getLastRow();
-    sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
     segmentsSheet.appendRow([session.id, session.category, startTime, '']);
     const segmentRow = segmentsSheet.getLastRow();
-    segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     SpreadsheetApp.flush();
     return toSessionObject_(Object.assign({}, session, {
       rowNumber: row,
@@ -349,7 +368,7 @@ function stopSession_(sessionId, requestedEndTime) {
       record.date,
       'Completed'
     ]]);
-    sheet.getRange(record.rowNumber, 5).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    sheet.getRange(record.rowNumber, 5).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sheet.getRange(record.rowNumber, 6).setNumberFormat('0.00');
     sheet.getRange(record.rowNumber, 7).setNumberFormat('yyyy-mm-dd');
     SpreadsheetApp.flush();
@@ -582,6 +601,11 @@ function getSessionsSheet_() {
     }
   }
 
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 4, lastRow - 1, 2)
+      .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  }
   return sheet;
 }
 
@@ -592,7 +616,7 @@ function getOrCreateSleepSheet_(spreadsheet) {
     sheet.getRange(1, 1, 1, SLEEP_HEADERS.length).setValues([SLEEP_HEADERS]);
     sheet.setColumnWidths(1, SLEEP_HEADERS.length, 150);
     sheet.getRange('A:A').setNumberFormat('yyyy-mm-dd');
-    sheet.getRange('B:C').setNumberFormat('yyyy-mm-dd hh:mm');
+    sheet.getRange('B:C').setNumberFormat('yyyy-mm-dd h:mm AM/PM');
     sheet.getRange('D:D').setNumberFormat('0');
     sheet.getRange('E:E').setNumberFormat('0');
     sheet.getRange(1, 1, 1, SLEEP_HEADERS.length)
@@ -662,6 +686,11 @@ function ensureSleepSheetHeaders_(sheet) {
         writeSleepAnalysisFormulas_(sheet, row);
       }
     }
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 2, lastRow - 1, 2)
+      .setNumberFormat('yyyy-mm-dd h:mm AM/PM');
   }
   return sheet;
 }
@@ -852,7 +881,7 @@ function writeSleepAnalysisFormulas_(sheet, row) {
     '=IFERROR(MIN(FILTER(IF(' + starts + '<' + wakeUp + ',' + wakeUp + ',' + starts + '),' +
     segmentIds + '<>"",' + productive + '>0,' + starts + '<' + wakeUp + '+1,' +
     ends + '>' + wakeUp + ')),"Waiting for your first activity")'
-  ).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  ).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   sheet.getRange(row, 8).setFormula(
     '=IF(ISNUMBER($G' + row + '),($G' + row + '-' + wakeUp + ')*1440,' +
     'MAX(0,(MIN(NOW(),' + wakeUp + '+1)-' + wakeUp + ')*1440))'
@@ -972,7 +1001,7 @@ function syncCompletedSleepRecord_(record) {
   sheet.getRange(targetRow, 6).setValue(sleepRecord.sessionId);
   writeSleepAnalysisFormulas_(sheet, targetRow);
   sheet.getRange(targetRow, 1).setNumberFormat('yyyy-mm-dd');
-  sheet.getRange(targetRow, 2, 1, 2).setNumberFormat('yyyy-mm-dd hh:mm');
+  sheet.getRange(targetRow, 2, 1, 2).setNumberFormat('yyyy-mm-dd h:mm AM/PM');
   SpreadsheetApp.flush();
 }
 
@@ -1059,16 +1088,16 @@ function createDashboardSheet_() {
     .requireDate()
     .setAllowInvalid(false)
     .build();
-  dashboard.getRange('E4').setDataValidation(dateValidation).setNumberFormat('yyyy-mm-dd hh:mm:ss');
-  dashboard.getRange('H4').setDataValidation(dateValidation).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  dashboard.getRange('E4').setDataValidation(dateValidation).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('H4').setDataValidation(dateValidation).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('A5').setValue('Range starts');
   dashboard.getRange('B5').setFormula(
     '=IF($B$4="Custom Date Range",IF(AND(ISNUMBER($E$4),ISNUMBER($H$4),$E$4<=$H$4),$E$4,""),IF($B$4="Yesterday",TODAY()-1,IF($B$4="This Week",TODAY()-WEEKDAY(TODAY(),2)+1,IF($B$4="This Month",EOMONTH(TODAY(),-1)+1,IF($B$4="Last Week",TODAY()-WEEKDAY(TODAY(),2)-6,IF($B$4="Last Month",EOMONTH(TODAY(),-2)+1,TODAY()))))))'
-  ).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  ).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('C5').setValue('Range ends');
   dashboard.getRange('D5').setFormula(
     '=IF($B$4="Custom Date Range",IF(AND(ISNUMBER($E$4),ISNUMBER($H$4),$E$4<=$H$4),$H$4+1/86400,""),IF(OR($B$4="This Week",$B$4="This Month"),TODAY()+1,IF($B$4="Yesterday",TODAY(),IF($B$4="Last Week",TODAY()-WEEKDAY(TODAY(),2)+1,IF($B$4="Last Month",EOMONTH(TODAY(),-1)+1,TODAY()+1)))))'
-  ).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  ).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('E5:L5').merge().setFormula(
     '=IF($B$4<>"Custom Date Range","",IF(OR(NOT(ISNUMBER($E$4)),NOT(ISNUMBER($H$4))),"Choose both custom date and time values",IF($E$4>$H$4,"From date/time must be on or before To date/time",IF(INT($H$4)-INT($E$4)+1>366,"Daily chart shows the first 366 days; summary totals cover the full range",""))))'
   ).setFontColor('#9a5b00');
@@ -1185,9 +1214,9 @@ function createDashboardSheet_() {
   dashboard.getRange('P11:U12')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.getRange('I13:J6000').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  dashboard.getRange('I13:J6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('M13:M6000').setNumberFormat('[h]:mm:ss');
-  dashboard.getRange('P13:Q6000').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  dashboard.getRange('P13:Q6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('T13:T6000').setNumberFormat('[h]:mm:ss');
   dashboard.getRange('I12:N6000').setWrap(true);
   dashboard.getRange('P12:U6000').setWrap(true);
@@ -1198,7 +1227,7 @@ function createDashboardSheet_() {
     .setOption('title', 'Time by category')
     .setOption('pieHole', 0.62)
     .setOption('legend', { position: 'right' })
-    .setOption('colors', ['#34495e', '#5d7488', '#8798a6', '#b0bbc4', '#d2d9de'])
+    .setOption('colors', categories.map(dashboardCategoryColor_))
     .setOption('width', 430)
     .setOption('height', 270)
     .setPosition(11, 3, 0, 0)
@@ -1401,10 +1430,14 @@ function initializeDashboardSleepSection_(dashboard) {
 }
 
 function initializeDashboardProductivitySection_(dashboard) {
-  const marker = 'productivity-analytics-v1';
+  const marker = 'productivity-analytics-v3';
   const markerCell = dashboard.getRange('AL10');
   const existingMarker = markerCell.getValue();
-  if (existingMarker !== marker) {
+  const knownPreviousMarker = [
+    'productivity-analytics-v1',
+    'productivity-analytics-v2'
+  ].indexOf(existingMarker) !== -1;
+  if (existingMarker !== marker && !knownPreviousMarker) {
     const reservedValues = dashboard.getRange('AG10:AL377').getValues();
     const hiddenHasValues = reservedValues.some(function (row) {
       return row.some(function (value) { return value !== '' && value !== null; });
@@ -1543,15 +1576,61 @@ function initializeDashboardProductivitySection_(dashboard) {
     '"No sleep records in the selected period")'
   );
   dashboard.getRange('A87:A6000').setNumberFormat('yyyy-mm-dd');
-  dashboard.getRange('B87:C6000').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  dashboard.getRange('B87:C6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('D87:F6000').setNumberFormat('0.00');
   dashboard.getRange('A85:F86').setWrap(true);
   dashboard.getRange('A75:D81').setVerticalAlignment('middle');
   dashboard.getRange('A76:D79').setBorder(
     true, true, true, true, true, true, '#d6dce1', SpreadsheetApp.BorderStyle.SOLID
   );
+  ensureDashboardCategoryChartColors_(dashboard);
+  ensureDashboardProductivityChart_(dashboard);
+  dashboard.getRange('E4').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('H4').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('I13:J6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('P13:Q6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('B87:C6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   markerCell.setValue(marker);
   dashboard.hideColumns(24, 15);
+}
+
+function ensureDashboardCategoryChartColors_(dashboard) {
+  const categoryChart = dashboard.getCharts().find(function (chart) {
+    const anchor = chart.getContainerInfo();
+    return anchor.getAnchorRow() === 11 && anchor.getAnchorColumn() === 3;
+  });
+  if (!categoryChart) {
+    return;
+  }
+  const categories = readDashboardCategories_(dashboard);
+  if (categories.length === 0) {
+    return;
+  }
+  dashboard.updateChart(categoryChart.modify()
+    .setOption('colors', categories.map(dashboardCategoryColor_))
+    .build());
+}
+
+function ensureDashboardProductivityChart_(dashboard) {
+  const alreadyExists = dashboard.getCharts().some(function (chart) {
+    const anchor = chart.getContainerInfo();
+    return anchor.getAnchorRow() === 75 &&
+      anchor.getAnchorColumn() === 7;
+  });
+  if (alreadyExists) {
+    return;
+  }
+  dashboard.insertChart(dashboard.newChart()
+    .setChartType(Charts.ChartType.PIE)
+    .addRange(dashboard.getRange('A76:B79'))
+    .setOption('title', 'Productivity distribution')
+    .setOption('pieHole', 0.62)
+    .setOption('legend', { position: 'right' })
+    .setOption('colors', ['#33b86e', '#fa8c33', '#8b949e'])
+    .setOption('width', 430)
+    .setOption('height', 240)
+    .setPosition(75, 7, 0, 0)
+    .build());
 }
 
 function buildCategoryHoursExpression_(categories, startExpression, endExpression) {

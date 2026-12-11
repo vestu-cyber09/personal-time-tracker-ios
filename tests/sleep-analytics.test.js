@@ -179,6 +179,8 @@ function makeSleepSheet(headers, existingRow = []) {
   const formulas = new Map();
   const values = new Map();
   const headers = [];
+  const charts = [];
+  const builtCharts = [];
   const dashboard = {
     getRange(first, second, _rowCount, _columnCount) {
       const key = typeof second === 'number' ? `R${first}C${second}` : first;
@@ -220,10 +222,39 @@ function makeSleepSheet(headers, existingRow = []) {
         setBorder() { return this; }
       };
     },
+    getCharts() { return charts.slice(); },
+    newChart() {
+      const config = { position: { row: 0, column: 0 }, options: {} };
+      return {
+        setChartType(type) { config.type = type; return this; },
+        addRange(range) { config.range = range; return this; },
+        setOption(key, value) { config.options[key] = value; return this; },
+        setPosition(row, column) {
+          config.position.row = row;
+          config.position.column = column;
+          return this;
+        },
+        build() {
+          const chart = {
+            config,
+            getContainerInfo() {
+              return {
+                getAnchorRow() { return config.position.row; },
+                getAnchorColumn() { return config.position.column; }
+              };
+            }
+          };
+          builtCharts.push(chart);
+          return chart;
+        }
+      };
+    },
+    insertChart(chart) { charts.push(chart); },
     hideColumns() {}
   };
   const context = makeContext({
-    SpreadsheetApp: { BorderStyle: { SOLID: 'SOLID' } }
+    SpreadsheetApp: { BorderStyle: { SOLID: 'SOLID' } },
+    Charts: { ChartType: { PIE: 'PIE' } }
   });
   context.getPersonalCategories_ = () => [
     'Personal', 'Family', 'Other', 'Business', 'Studies',
@@ -232,12 +263,24 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.initializeDashboardProductivitySection_(dashboard);
 
-  assert.equal(values.get('AL10'), 'productivity-analytics-v1');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v3');
+  assert.equal(charts.length, 1);
+  assert.deepEqual(
+    Array.from(builtCharts[0].config.options.colors),
+    ['#33b86e', '#fa8c33', '#8b949e']
+  );
+  assert.equal(context.dashboardCategoryColor_('Business'), '#33b86e');
+  assert.equal(context.dashboardCategoryColor_('Studies'), '#339eed');
   assert.match(formulas.get('R12C33'), /"Business"/);
   assert.match(formulas.get('R12C34'), /"Entertainment"/);
   assert.match(formulas.get('R12C35'), /"Older custom category"/);
   assert.match(formulas.get('A87'), /'Sleep Log'!\$G\$2:\$G\$5000/);
   assert.match(formulas.get('AK75'), /'Sleep Log'!\$B\$2:\$B\$5000/);
+
+  values.set('AL10', 'productivity-analytics-v1');
+  context.initializeDashboardProductivitySection_(dashboard);
+  assert.equal(values.get('AL10'), 'productivity-analytics-v3');
+  assert.equal(charts.length, 1);
 }
 
 console.log('Sleep analytics tests passed.');

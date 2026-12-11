@@ -17,16 +17,29 @@ struct TimerView: View {
     @State private var sessionsPendingDeletion = Set<String>()
     @State private var isDeletingSessions = false
     @State private var isDeleteConfirmationPresented = false
+    @State private var dashboardPeriod = DashboardPeriod.today
+    @State private var dashboardCustomStart = Date()
+    @State private var dashboardCustomEnd = Date()
 
     var body: some View {
         TabView {
             timerTab
                 .tabItem { Label("Session", systemImage: "timer") }
 
-            TrackerDashboardView(store: store)
+            TrackerDashboardView(
+                store: store,
+                period: $dashboardPeriod,
+                customStart: $dashboardCustomStart,
+                customEnd: $dashboardCustomEnd
+            )
                 .tabItem { Label("Time", systemImage: "chart.bar.xaxis") }
 
-            SleepTrackerView(store: store)
+            SleepTrackerView(
+                store: store,
+                period: $dashboardPeriod,
+                customStart: $dashboardCustomStart,
+                customEnd: $dashboardCustomEnd
+            )
                 .tabItem { Label("Sleep", systemImage: "bed.double") }
 
             TrackerSettingsView(store: store)
@@ -66,7 +79,7 @@ struct TimerView: View {
                                 .font(.headline)
                             Text(activeSession.category)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(TrackerPalette.categoryColor(activeSession.category))
                             Text(activeSession.timerMode == .timer ? "TIMER" : "STOPWATCH")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -231,9 +244,9 @@ struct TimerView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(session.activity)
                                         .font(.headline)
-                                    Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(TimerClockFormatter.string(from: session.duration))")
+                                    Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt)) · \(TimerClockFormatter.string(from: session.duration))")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(TrackerPalette.categoryColor(session.category))
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -269,6 +282,11 @@ struct TimerView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelectingRecentSessions {
+                    recentSessionSelectionBar
+                }
+            }
             .navigationTitle("Timer")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -282,20 +300,6 @@ struct TimerView: View {
                             isSelectingRecentSessions = true
                         }
                         .disabled(store.sessions.isEmpty)
-                    }
-                }
-                if isSelectingRecentSessions {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(role: .destructive) {
-                            sessionsPendingDeletion = selectedRecentSessionIDs
-                            isDeleteConfirmationPresented = true
-                        } label: {
-                            Label(
-                                "Delete \(selectedRecentSessionIDs.count)",
-                                systemImage: "trash"
-                            )
-                        }
-                        .disabled(selectedRecentSessionIDs.isEmpty || isDeletingSessions)
                     }
                 }
             }
@@ -317,6 +321,39 @@ struct TimerView: View {
         guard timerMode == .timer || includesEstimate else { return nil }
         let duration = estimateHours * 60 * 60 + estimateMinutes * 60 + estimateSeconds
         return duration > 0 && duration <= 24 * 60 * 60 ? duration : nil
+    }
+
+    private var recentSessionSelectionBar: some View {
+        HStack {
+            Button {
+                sessionsPendingDeletion = selectedRecentSessionIDs
+                isDeleteConfirmationPresented = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .disabled(selectedRecentSessionIDs.isEmpty || isDeletingSessions)
+            .accessibilityLabel("Delete selected sessions")
+
+            Spacer()
+
+            Text("\(selectedRecentSessionIDs.count) Selected")
+                .font(.headline)
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 64)
+        .background(Color.secondary.opacity(0.18), in: Capsule())
+        .overlay {
+            Capsule()
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private func toggleRecentSessionSelection(_ sessionID: String) {

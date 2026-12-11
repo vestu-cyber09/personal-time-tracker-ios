@@ -1,7 +1,39 @@
 import Charts
 import SwiftUI
 
-private enum TrackerCalendar {
+enum TrackerPalette {
+    static func categoryColor(_ category: String) -> Color {
+        switch category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "business":
+            return Color(red: 0.20, green: 0.72, blue: 0.43)
+        case "studies":
+            return Color(red: 0.20, green: 0.62, blue: 0.95)
+        case "entertainment":
+            return Color(red: 0.98, green: 0.55, blue: 0.20)
+        case "personal":
+            return Color(red: 0.62, green: 0.48, blue: 0.88)
+        case "family":
+            return Color(red: 0.16, green: 0.73, blue: 0.70)
+        case "sleep":
+            return Color(red: 0.45, green: 0.48, blue: 0.82)
+        default:
+            return .gray
+        }
+    }
+
+    static func classificationColor(_ classification: ActivityClassification) -> Color {
+        switch classification {
+        case .productive:
+            return Color(red: 0.20, green: 0.72, blue: 0.43)
+        case .unproductive:
+            return Color(red: 0.98, green: 0.55, blue: 0.20)
+        case .personal:
+            return .gray
+        }
+    }
+}
+
+enum TrackerCalendar {
     static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Kolkata") ?? .current
@@ -38,7 +70,8 @@ private enum TrackerCalendar {
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "HH:mm"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
     }
 
@@ -46,7 +79,8 @@ private enum TrackerCalendar {
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, yyyy h:mm a"
         return formatter.string(from: date)
     }
 
@@ -208,6 +242,13 @@ private struct DayTotal: Identifiable {
     var id: Date { day.start }
 }
 
+private struct HourCategoryTotal: Identifiable {
+    let hour: Date
+    let category: String
+    let seconds: TimeInterval
+    var id: String { "\(hour.timeIntervalSince1970)-\(category)" }
+}
+
 private struct SleepEntry: Identifiable {
     let id: String
     let sleepStart: Date
@@ -298,9 +339,9 @@ struct SessionSummarySheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(session.activity)
                             .font(.title2.weight(.bold))
-                        Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened))")
+                        Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt))")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(TrackerPalette.categoryColor(session.category))
                     }
 
                     LazyVGrid(columns: columns, spacing: 12) {
@@ -411,7 +452,7 @@ private struct DailyActivitySheet: View {
                                 x: .value("Category", item.category),
                                 y: .value("Hours", item.seconds / 3600)
                             )
-                            .foregroundStyle(TrackerTheme.accent.gradient)
+                            .foregroundStyle(TrackerPalette.categoryColor(item.category).gradient)
                         }
                         .frame(height: 180)
                         .chartYAxisLabel("Hours")
@@ -439,7 +480,7 @@ private struct DailyActivitySheet: View {
                                         .font(.headline)
                                     Text(item.session.category)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(TrackerPalette.categoryColor(item.session.category))
                                 }
                                 Spacer(minLength: 0)
                                 Text(TrackerCalendar.formatDuration(item.interval.duration))
@@ -477,7 +518,7 @@ private struct SessionMetricCard: View {
     }
 }
 
-private enum DashboardPeriod: String, CaseIterable, Identifiable {
+enum DashboardPeriod: String, CaseIterable, Identifiable {
     case today = "Today"
     case yesterday = "Yesterday"
     case week = "This week"
@@ -488,13 +529,12 @@ private enum DashboardPeriod: String, CaseIterable, Identifiable {
 
 struct TrackerDashboardView: View {
     @ObservedObject var store: TimerStore
-    @State private var period: DashboardPeriod = .today
-    @State private var customStart = Date()
-    @State private var customEnd = Date()
+    @Binding var period: DashboardPeriod
+    @Binding var customStart: Date
+    @Binding var customEnd: Date
     @State private var now = Date()
     @State private var selectedCategoryID: String?
     @State private var selectedAngle: Double?
-    @State private var selectedClassification: ActivityClassification?
     @State private var selectedDailyChartDate: Date?
     @State private var activeSheet: DashboardSheet?
 
@@ -538,6 +578,40 @@ struct TrackerDashboardView: View {
         }
     }
 
+    private var selectedDailyTotal: DayTotal? {
+        guard let selectedDailyChartDate else { return nil }
+        return dailyTotals.first {
+            TrackerCalendar.calendar.isDate($0.day.start, inSameDayAs: selectedDailyChartDate)
+        }
+    }
+
+    private var hourlyCategoryTotals: [HourCategoryTotal] {
+        guard let selectedDailyTotal else { return [] }
+        var totals: [String: TimeInterval] = [:]
+        var hourStarts: [String: Date] = [:]
+        for item in timelineItems(for: selectedDailyTotal.day) {
+            var cursor = item.interval.start
+            while cursor < item.interval.end,
+                  let hour = TrackerCalendar.calendar.dateInterval(of: .hour, for: cursor) {
+                let segmentEnd = min(hour.end, item.interval.end)
+                guard segmentEnd > cursor else { break }
+                let key = "\(hour.start.timeIntervalSince1970)-\(item.session.category)"
+                totals[key, default: 0] += segmentEnd.timeIntervalSince(cursor)
+                hourStarts[key] = hour.start
+                cursor = segmentEnd
+            }
+        }
+        return totals.compactMap { key, seconds in
+            guard let separator = key.firstIndex(of: "-"),
+                  let hour = hourStarts[key] else { return nil }
+            let category = String(key[key.index(after: separator)...])
+            return HourCategoryTotal(hour: hour, category: category, seconds: seconds)
+        }
+        .sorted {
+            $0.hour == $1.hour ? $0.category < $1.category : $0.hour < $1.hour
+        }
+    }
+
     private var filteredSessions: [TrackedSession] {
         allSessions
             .filter { session in
@@ -560,106 +634,10 @@ struct TrackerDashboardView: View {
         return store.sessions + [activeSession]
     }
 
-    private var sleepEntries: [SleepEntry] {
-        var entries = store.sleepRecords.compactMap(TrackerCalendar.sleepEntry(from:))
-        for session in allSessions {
-            guard let entry = TrackerCalendar.sleepEntry(from: session) else { continue }
-            if entries.contains(where: {
-                $0.id == entry.id ||
-                    ($0.sleepStart == entry.sleepStart && $0.wakeUp == entry.wakeUp)
-            }) {
-                continue
-            }
-            entries.append(entry)
-        }
-        return entries.sorted { $0.wakeUp > $1.wakeUp }
-    }
-
-    private var activeSleepSession: TrackedSession? {
-        allSessions.first {
-            $0.category.caseInsensitiveCompare("Sleep") == .orderedSame && $0.endedAt == nil
-        }
-    }
-
-    private var sleepIntervals: [DateInterval] {
-        var intervals = sleepEntries.map {
-            DateInterval(start: $0.sleepStart, end: $0.wakeUp)
-        }
-        if let activeSleepSession, now > activeSleepSession.startedAt {
-            intervals.append(DateInterval(start: activeSleepSession.startedAt, end: now))
-        }
-        return intervals
-    }
-
     private var periodSeconds: TimeInterval {
         selectedDays.reduce(0) { total, day in
             total + max(0, min(day.end, now).timeIntervalSince(day.start))
         }
-    }
-
-    private var wakingTimeSeconds: TimeInterval {
-        let clippedSleep = selectedDays.flatMap { day in
-            sleepIntervals.compactMap { interval -> DateInterval? in
-                let start = max(day.start, interval.start)
-                let end = min(min(day.end, now), interval.end)
-                guard end > start else { return nil }
-                return DateInterval(start: start, end: end)
-            }
-        }
-        return max(0, periodSeconds - TrackerCalendar.combinedDuration(of: clippedSleep))
-    }
-
-    private var classificationTotals: [ClassificationTotal] {
-        ActivityClassification.allCases.map { classification in
-            let categories = categoryTotals.filter {
-                ActivityClassification.forCategory($0.category) == classification
-            }
-            return ClassificationTotal(
-                classification: classification,
-                seconds: categories.reduce(0) { $0 + $1.seconds },
-                categories: categories
-            )
-        }
-    }
-
-    private var selectedClassificationTotal: ClassificationTotal? {
-        classificationTotals.first { $0.classification == selectedClassification }
-    }
-
-    private var averageDailyClassificationTotals: [ClassificationTotal] {
-        guard !eligibleProductivityDays.isEmpty else { return [] }
-        return ActivityClassification.allCases.map { classification in
-            let categories = categoryTotals.filter {
-                ActivityClassification.forCategory($0.category) == classification
-            }
-            let seconds = eligibleProductivityDays.reduce(0.0) { total, day in
-                total + allSessions
-                    .filter { session in
-                        ActivityClassification.forCategory(session.category) == classification
-                    }
-                    .reduce(0.0) {
-                        $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
-                    }
-            }
-            return ClassificationTotal(
-                classification: classification,
-                seconds: seconds / Double(eligibleProductivityDays.count),
-                categories: categories
-            )
-        }
-    }
-
-    private var eligibleProductivityDays: [DateInterval] {
-        selectedDays.filter { day in
-            allSessions.contains { session in
-                ActivityClassification.forCategory(session.category) != nil &&
-                    TrackerCalendar.seconds(for: session, in: day, now: now) > 0
-            }
-        }
-    }
-
-    private var eligibleProductivityDayCount: Int {
-        eligibleProductivityDays.count
     }
 
     private var selectedCategoryTotal: CategoryTotal? {
@@ -705,12 +683,15 @@ struct TrackerDashboardView: View {
                                 toggleCategorySelection(item)
                             } label: {
                                 HStack {
+                                    Circle()
+                                        .fill(TrackerPalette.categoryColor(item.category))
+                                        .frame(width: 8, height: 8)
                                     Text(item.category)
                                     Spacer()
                                     Text(TrackerCalendar.formatDuration(item.seconds))
                                         .fontWeight(.semibold)
                                         .monospacedDigit()
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(TrackerPalette.categoryColor(item.category))
                                     if selectedCategoryID == item.category {
                                         Image(systemName: "checkmark")
                                             .font(.caption.weight(.bold))
@@ -724,113 +705,6 @@ struct TrackerDashboardView: View {
                     }
                 }
 
-                Section("Productivity") {
-                    if classificationTotals.allSatisfy({ $0.seconds == 0 }) {
-                        TrackerEmptyState(
-                            title: "No productivity records",
-                            symbol: "chart.bar",
-                            description: "Your productivity breakdown will appear here when activities are recorded."
-                        )
-                    } else {
-                        VStack(spacing: 12) {
-                            ForEach(classificationTotals) { total in
-                                Button {
-                                    toggleClassificationSelection(total.classification)
-                                } label: {
-                                    HStack {
-                                        Circle()
-                                            .fill(classificationColor(total.classification))
-                                            .frame(width: 8, height: 8)
-                                        Text(total.classification.rawValue)
-                                            .fontWeight(.medium)
-                                        Spacer()
-                                        Text(TrackerCalendar.formatDuration(total.seconds))
-                                            .monospacedDigit()
-                                        Text("\(wakingPercentage(total.seconds))%")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(classificationColor(total.classification))
-                                            .frame(minWidth: 48, alignment: .trailing)
-                                        if selectedClassification == total.classification {
-                                            Image(systemName: "checkmark")
-                                                .font(.caption.weight(.bold))
-                                                .foregroundStyle(classificationColor(total.classification))
-                                        }
-                                    }
-                                    .padding(.vertical, 4)
-                                    .padding(.horizontal, 8)
-                                    .background(
-                                        selectedClassification == total.classification
-                                            ? classificationColor(total.classification).opacity(0.13)
-                                            : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 10)
-                                    )
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            productivityDistributionBar
-                            HStack(spacing: 14) {
-                                ForEach(ActivityClassification.allCases) { classification in
-                                    HStack(spacing: 5) {
-                                        Circle()
-                                            .fill(classificationColor(classification))
-                                            .frame(width: 7, height: 7)
-                                        Text(classification.rawValue)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        if let selectedClassificationTotal {
-                            Divider()
-                            Text(selectedClassificationTotal.classification.rawValue.uppercased())
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(classificationColor(selectedClassificationTotal.classification))
-                            if selectedClassificationTotal.categories.isEmpty {
-                                Text("No activities recorded in this period.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                ForEach(selectedClassificationTotal.categories) { item in
-                                    HStack {
-                                        Text(item.category)
-                                        Spacer()
-                                        Text(TrackerCalendar.formatDuration(item.seconds))
-                                            .monospacedDigit()
-                                        Text("\(classificationCategoryPercentage(item.seconds, in: selectedClassificationTotal.seconds))%")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .frame(minWidth: 44, alignment: .trailing)
-                                    }
-                                    .font(.subheadline)
-                                    .padding(.vertical, 3)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section("AVERAGE DAILY PRODUCTIVITY") {
-                    if averageDailyClassificationTotals.isEmpty {
-                        Text("No productivity records in this period.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(averageDailyClassificationTotals) { total in
-                            metricRow(
-                                "Average \(total.classification.rawValue.lowercased())",
-                                value: TrackerCalendar.formatDuration(total.seconds)
-                            )
-                        }
-                        Text("\(eligibleProductivityDayCount) \(eligibleProductivityDayCount == 1 ? "day" : "days") included")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
                 Section("Daily time") {
                     if totalSeconds == 0 {
                         TrackerEmptyState(title: "No tracked time", symbol: "chart.bar", description: "Choose another date range or track an activity.")
@@ -841,15 +715,28 @@ struct TrackerDashboardView: View {
                                     x: .value("Day", item.day.start, unit: .day),
                                     y: .value("Tracked hours", item.seconds / 3600)
                                 )
-                                .foregroundStyle(TrackerTheme.accent.gradient)
+                                .foregroundStyle(
+                                    selectedDailyTotal?.id == item.id
+                                        ? TrackerTheme.accent
+                                        : TrackerTheme.accent.opacity(selectedDailyChartDate == nil ? 1 : 0.35)
+                                )
                             }
-                            .chartXSelection(value: $selectedDailyChartDate)
-                            .onChange(of: selectedDailyChartDate) { date in
-                                guard let date,
-                                      let day = dailyTotals.first(where: {
-                                          TrackerCalendar.calendar.isDate($0.day.start, inSameDayAs: date)
-                                      }) else { return }
-                                activeSheet = .day(day.day)
+                            .chartOverlay { proxy in
+                                GeometryReader { geometry in
+                                    Rectangle()
+                                        .fill(.clear)
+                                        .contentShape(Rectangle())
+                                        .gesture(
+                                            SpatialTapGesture().onEnded { value in
+                                                guard let plotFrame = proxy.plotFrame,
+                                                      let date = proxy.value(
+                                                        atX: value.location.x - geometry[plotFrame].minX,
+                                                        as: Date.self
+                                                      ) else { return }
+                                                toggleDailyChartSelection(on: date)
+                                            }
+                                        )
+                                }
                             }
                             .frame(height: 210)
                             .chartYAxisLabel("Hours")
@@ -865,17 +752,69 @@ struct TrackerDashboardView: View {
                             .chartYAxisLabel("Hours")
                             ForEach(dailyTotals) { item in
                                 Button {
-                                    activeSheet = .day(item.day)
+                                    toggleDailyChartSelection(on: item.day.start)
                                 } label: {
                                     HStack {
                                         Text(TrackerCalendar.formatDay(item.day.start))
                                         Spacer()
                                         Text(TrackerCalendar.formatDuration(item.seconds))
                                             .monospacedDigit()
+                                        if selectedDailyTotal?.id == item.id {
+                                            Image(systemName: "checkmark")
+                                                .foregroundStyle(TrackerTheme.accent)
+                                        }
                                     }
                                 }
                                 .buttonStyle(.plain)
                             }
+                        }
+                        if let selectedDailyTotal {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(TrackerCalendar.formatDay(selectedDailyTotal.day.start))
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Button {
+                                        selectedDailyChartDate = nil
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .accessibilityLabel("Clear selected day")
+                                }
+                                metricRow(
+                                    "Total tracked",
+                                    value: TrackerCalendar.formatDuration(selectedDailyTotal.seconds)
+                                )
+                                if hourlyCategoryTotals.isEmpty {
+                                    Text("No activity recorded for this day.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Chart(hourlyCategoryTotals) { item in
+                                        BarMark(
+                                            x: .value("Hour", item.hour, unit: .hour),
+                                            y: .value("Tracked minutes", item.seconds / 60)
+                                        )
+                                        .foregroundStyle(by: .value("Category", item.category))
+                                    }
+                                    .chartForegroundStyleScale(
+                                        domain: Array(Set(hourlyCategoryTotals.map(\.category))).sorted(),
+                                        range: Array(Set(hourlyCategoryTotals.map(\.category))).sorted()
+                                            .map { TrackerPalette.categoryColor($0) }
+                                    )
+                                    .chartXAxis {
+                                        AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                                            AxisValueLabel(
+                                                format: .dateTime.hour(.defaultDigits(amPM: .abbreviated))
+                                            )
+                                        }
+                                    }
+                                    .chartYAxisLabel("Minutes")
+                                    .frame(height: 170)
+                                }
+                            }
+                            .padding(.top, 8)
                         }
                     }
                 }
@@ -931,18 +870,17 @@ struct TrackerDashboardView: View {
             .onChange(of: period) { _ in
                 selectedCategoryID = nil
                 selectedAngle = nil
-                selectedClassification = nil
                 selectedDailyChartDate = nil
             }
             .onChange(of: customStart) { _ in
-                selectedClassification = nil
                 selectedCategoryID = nil
                 selectedAngle = nil
+                selectedDailyChartDate = nil
             }
             .onChange(of: customEnd) { _ in
-                selectedClassification = nil
                 selectedCategoryID = nil
                 selectedAngle = nil
+                selectedDailyChartDate = nil
             }
             .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
                 if let selectedCategoryID, !categoryIDs.contains(selectedCategoryID) {
@@ -994,6 +932,10 @@ struct TrackerDashboardView: View {
             .opacity(selectedCategoryID == nil || selectedCategoryID == item.category ? 1 : 0.28)
         }
         .chartLegend(.hidden)
+        .chartForegroundStyleScale(
+            domain: categoryTotals.map(\.category),
+            range: categoryTotals.map { TrackerPalette.categoryColor($0.category) }
+        )
         .chartAngleSelection(value: $selectedAngle)
         .onChange(of: selectedAngle) { angle in
             guard let angle else {
@@ -1024,7 +966,7 @@ struct TrackerDashboardView: View {
                 x: .value("Category", item.category),
                 y: .value("Tracked hours", item.seconds / 3600)
             )
-            .foregroundStyle(TrackerTheme.accent.gradient)
+            .foregroundStyle(TrackerPalette.categoryColor(item.category).gradient)
         }
         .chartLegend(.hidden)
         .chartYAxisLabel("Hours")
@@ -1057,54 +999,6 @@ struct TrackerDashboardView: View {
         return String(format: "%.1f", item.seconds / periodSeconds * 100)
     }
 
-    private var productivityDistributionBar: some View {
-        let visibleTotals = classificationTotals.filter { $0.seconds > 0 }
-        let classifiedSeconds = visibleTotals.reduce(0.0) { $0 + $1.seconds }
-        return GeometryReader { geometry in
-            HStack(spacing: 2) {
-                ForEach(visibleTotals) { total in
-                    Capsule()
-                        .fill(classificationColor(total.classification))
-                        .frame(width: max(
-                            3,
-                            (geometry.size.width - CGFloat(max(0, visibleTotals.count - 1) * 2))
-                                * CGFloat(total.seconds / classifiedSeconds)
-                        ))
-                }
-            }
-        }
-        .frame(height: 10)
-        .accessibilityLabel("Productivity distribution")
-    }
-
-    private func classificationColor(_ classification: ActivityClassification) -> Color {
-        switch classification {
-        case .productive:
-            return TrackerTheme.accent
-        case .unproductive:
-            return .orange
-        case .personal:
-            return .gray
-        }
-    }
-
-    private func wakingPercentage(_ seconds: TimeInterval) -> String {
-        guard wakingTimeSeconds > 0 else { return "—" }
-        return String(format: "%.1f%%", seconds / wakingTimeSeconds * 100)
-    }
-
-    private func classificationCategoryPercentage(
-        _ seconds: TimeInterval,
-        in classificationSeconds: TimeInterval
-    ) -> String {
-        guard classificationSeconds > 0 else { return "0.0" }
-        return String(format: "%.1f", seconds / classificationSeconds * 100)
-    }
-
-    private func toggleClassificationSelection(_ classification: ActivityClassification) {
-        selectedClassification = selectedClassification == classification ? nil : classification
-    }
-
     private func categoryForAngle(_ angle: Double) -> String? {
         let total = categoryTotals.reduce(0.0) { $0 + $1.seconds }
         guard total > 0 else { return nil }
@@ -1132,6 +1026,15 @@ struct TrackerDashboardView: View {
         let total = categoryTotals.reduce(0.0) { $0 + $1.seconds }
         guard total > 0 else { return }
         selectedAngle = secondsBeforeSelection + item.seconds / 2
+    }
+
+    private func toggleDailyChartSelection(on date: Date) {
+        guard let day = dailyTotals.first(where: {
+            TrackerCalendar.calendar.isDate($0.day.start, inSameDayAs: date)
+        }) else { return }
+        selectedDailyChartDate = selectedDailyChartDate.map {
+            TrackerCalendar.calendar.isDate($0, inSameDayAs: day.day.start)
+        } == true ? nil : day.day.start
     }
 
     private func metricRow(_ title: String, value: String) -> some View {
@@ -1170,7 +1073,7 @@ struct TrackerDashboardView: View {
                         .font(.headline)
                     Text(item.session.category)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(TrackerPalette.categoryColor(item.session.category))
                 }
                 Spacer(minLength: 0)
                 Text(TrackerCalendar.formatDuration(item.interval.duration))
@@ -1195,6 +1098,349 @@ struct TrackerDashboardView: View {
     }
 }
 
+private struct ProductivityDashboardView: View {
+    @ObservedObject var store: TimerStore
+    @Binding var period: DashboardPeriod
+    @Binding var customStart: Date
+    @Binding var customEnd: Date
+    @State private var now = Date()
+    @State private var selectedClassification: ActivityClassification?
+
+    private var selectedDays: [DateInterval] {
+        let calendar = TrackerCalendar.calendar
+        switch period {
+        case .today:
+            return TrackerCalendar.dayInterval(for: now).map { [$0] } ?? []
+        case .yesterday:
+            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+                  let interval = TrackerCalendar.dayInterval(for: yesterday) else { return [] }
+            return [interval]
+        case .week:
+            let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+            return TrackerCalendar.dateIntervals(from: start, through: now)
+        case .custom:
+            return TrackerCalendar.dateIntervals(
+                from: min(customStart, customEnd),
+                through: max(customStart, customEnd)
+            )
+        }
+    }
+
+    private var allSessions: [TrackedSession] {
+        guard let activeSession = store.activeSession,
+              !store.sessions.contains(where: { $0.id == activeSession.id }) else {
+            return store.sessions
+        }
+        return store.sessions + [activeSession]
+    }
+
+    private var categoryTotals: [CategoryTotal] {
+        let names = Set(store.categories + allSessions.map(\.category))
+        return names.map { name in
+            let seconds = selectedDays.reduce(0.0) { total, day in
+                total + allSessions
+                    .filter { $0.category == name }
+                    .reduce(0.0) { $0 + TrackerCalendar.seconds(for: $1, in: day, now: now) }
+            }
+            return CategoryTotal(category: name, seconds: seconds)
+        }
+        .filter { $0.seconds > 0 }
+        .sorted { $0.seconds > $1.seconds }
+    }
+
+    private var sleepIntervals: [DateInterval] {
+        var intervals = store.sleepRecords.compactMap(TrackerCalendar.sleepEntry(from:)).map {
+            DateInterval(start: $0.sleepStart, end: $0.wakeUp)
+        }
+        for session in allSessions where session.category.caseInsensitiveCompare("Sleep") == .orderedSame {
+            let interval: DateInterval?
+            if let endedAt = session.endedAt, endedAt > session.startedAt {
+                interval = DateInterval(start: session.startedAt, end: endedAt)
+            } else if session.endedAt == nil, now > session.startedAt {
+                interval = DateInterval(start: session.startedAt, end: now)
+            } else {
+                interval = nil
+            }
+            guard let interval,
+                  !intervals.contains(where: {
+                      $0.start == interval.start && $0.end == interval.end
+                  }) else { continue }
+            intervals.append(interval)
+        }
+        return intervals
+    }
+
+    private var periodSeconds: TimeInterval {
+        selectedDays.reduce(0) { total, day in
+            total + max(0, min(day.end, now).timeIntervalSince(day.start))
+        }
+    }
+
+    private var wakingTimeSeconds: TimeInterval {
+        let clippedSleep = selectedDays.flatMap { day in
+            sleepIntervals.compactMap { interval -> DateInterval? in
+                let start = max(day.start, interval.start)
+                let end = min(min(day.end, now), interval.end)
+                guard end > start else { return nil }
+                return DateInterval(start: start, end: end)
+            }
+        }
+        return max(0, periodSeconds - TrackerCalendar.combinedDuration(of: clippedSleep))
+    }
+
+    private var classificationTotals: [ClassificationTotal] {
+        ActivityClassification.allCases.map { classification in
+            let categories = categoryTotals.filter {
+                ActivityClassification.forCategory($0.category) == classification
+            }
+            return ClassificationTotal(
+                classification: classification,
+                seconds: categories.reduce(0) { $0 + $1.seconds },
+                categories: categories
+            )
+        }
+    }
+
+    private var selectedClassificationTotal: ClassificationTotal? {
+        classificationTotals.first { $0.classification == selectedClassification }
+    }
+
+    private var eligibleProductivityDays: [DateInterval] {
+        selectedDays.filter { day in
+            allSessions.contains { session in
+                ActivityClassification.forCategory(session.category) != nil &&
+                    TrackerCalendar.seconds(for: session, in: day, now: now) > 0
+            }
+        }
+    }
+
+    private var averageDailyClassificationTotals: [ClassificationTotal] {
+        guard !eligibleProductivityDays.isEmpty else { return [] }
+        return ActivityClassification.allCases.map { classification in
+            let categories = categoryTotals.filter {
+                ActivityClassification.forCategory($0.category) == classification
+            }
+            let seconds = eligibleProductivityDays.reduce(0.0) { total, day in
+                total + allSessions
+                    .filter { ActivityClassification.forCategory($0.category) == classification }
+                    .reduce(0.0) {
+                        $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
+                    }
+            }
+            return ClassificationTotal(
+                classification: classification,
+                seconds: seconds / Double(eligibleProductivityDays.count),
+                categories: categories
+            )
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Date range", selection: $period) {
+                    ForEach(DashboardPeriod.allCases) { item in
+                        Text(item.rawValue).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                if period == .custom {
+                    DatePicker("From", selection: $customStart, displayedComponents: .date)
+                    DatePicker("To", selection: $customEnd, displayedComponents: .date)
+                }
+            }
+
+            Section("Productivity") {
+                if classificationTotals.allSatisfy({ $0.seconds == 0 }) {
+                    TrackerEmptyState(
+                        title: "No productivity records",
+                        symbol: "chart.bar",
+                        description: "Your productivity breakdown will appear here when activities are recorded."
+                    )
+                } else {
+                    VStack(spacing: 12) {
+                        ForEach(classificationTotals) { total in
+                            Button {
+                                selectedClassification = selectedClassification == total.classification
+                                    ? nil
+                                    : total.classification
+                            } label: {
+                                HStack {
+                                    Circle()
+                                        .fill(TrackerPalette.classificationColor(total.classification))
+                                        .frame(width: 8, height: 8)
+                                    Text(total.classification.rawValue)
+                                        .fontWeight(.medium)
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(total.seconds))
+                                        .monospacedDigit()
+                                    Text(wakingPercentage(total.seconds))
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(TrackerPalette.classificationColor(total.classification))
+                                        .frame(minWidth: 55, alignment: .trailing)
+                                    if selectedClassification == total.classification {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(TrackerPalette.classificationColor(total.classification))
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 8)
+                                .background(
+                                    selectedClassification == total.classification
+                                        ? TrackerPalette.classificationColor(total.classification).opacity(0.13)
+                                        : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 10)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        productivityDistributionBar
+                        HStack(spacing: 14) {
+                            ForEach(ActivityClassification.allCases) { classification in
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(TrackerPalette.classificationColor(classification))
+                                        .frame(width: 7, height: 7)
+                                    Text(classification.rawValue)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if let selectedClassificationTotal {
+                        Divider()
+                        Text(selectedClassificationTotal.classification.rawValue.uppercased())
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(TrackerPalette.classificationColor(selectedClassificationTotal.classification))
+                        if selectedClassificationTotal.categories.isEmpty {
+                            Text("No activities recorded in this period.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(selectedClassificationTotal.categories) { item in
+                                HStack {
+                                    Text(item.category)
+                                        .foregroundStyle(TrackerPalette.categoryColor(item.category))
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(item.seconds))
+                                        .monospacedDigit()
+                                    Text("\(classificationCategoryPercentage(item.seconds, in: selectedClassificationTotal.seconds))%")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .frame(minWidth: 44, alignment: .trailing)
+                                }
+                                .font(.subheadline)
+                                .padding(.vertical, 3)
+                            }
+                        }
+                        Button("Clear selection") {
+                            selectedClassification = nil
+                        }
+                        .font(.caption)
+                    }
+                }
+            }
+
+            Section("AVERAGE DAILY PRODUCTIVITY") {
+                if averageDailyClassificationTotals.isEmpty {
+                    Text("No productivity records in this period.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(averageDailyClassificationTotals) { total in
+                        metricRow(
+                            "Average \(total.classification.rawValue.lowercased())",
+                            value: TrackerCalendar.formatDuration(total.seconds)
+                        )
+                    }
+                    Text("\(eligibleProductivityDays.count) \(eligibleProductivityDays.count == 1 ? "day" : "days") included")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .environment(\.calendar, TrackerCalendar.calendar)
+        .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
+        .task(id: store.activeSession?.isPaused) {
+            await updateClockWhileTimerRuns()
+        }
+        .onChange(of: period) { _ in selectedClassification = nil }
+        .onChange(of: customStart) { _ in selectedClassification = nil }
+        .onChange(of: customEnd) { _ in selectedClassification = nil }
+        .onChange(of: categoryTotals.map(\.category)) { categories in
+            if let selectedClassification,
+               !classificationTotals.contains(where: {
+                   $0.classification == selectedClassification && !$0.categories.isEmpty
+               }) {
+                self.selectedClassification = nil
+            } else if categories.isEmpty {
+                selectedClassification = nil
+            }
+        }
+    }
+
+    private var productivityDistributionBar: some View {
+        let visibleTotals = classificationTotals.filter { $0.seconds > 0 }
+        let classifiedSeconds = visibleTotals.reduce(0.0) { $0 + $1.seconds }
+        return GeometryReader { geometry in
+            HStack(spacing: 2) {
+                ForEach(visibleTotals) { total in
+                    Capsule()
+                        .fill(TrackerPalette.classificationColor(total.classification))
+                        .frame(width: max(
+                            3,
+                            (geometry.size.width - CGFloat(max(0, visibleTotals.count - 1) * 2))
+                                * CGFloat(total.seconds / classifiedSeconds)
+                        ))
+                }
+            }
+        }
+        .frame(height: 10)
+        .accessibilityLabel("Productivity distribution")
+    }
+
+    private func wakingPercentage(_ seconds: TimeInterval) -> String {
+        guard wakingTimeSeconds > 0 else { return "—" }
+        return String(format: "%.1f%%", seconds / wakingTimeSeconds * 100)
+    }
+
+    private func classificationCategoryPercentage(
+        _ seconds: TimeInterval,
+        in classificationSeconds: TimeInterval
+    ) -> String {
+        guard classificationSeconds > 0 else { return "0.0" }
+        return String(format: "%.1f", seconds / classificationSeconds * 100)
+    }
+
+    private func metricRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func updateClockWhileTimerRuns() async {
+        guard let session = store.activeSession, !session.isPaused else { return }
+        while !Task.isCancelled {
+            now = Date()
+            do {
+                try await Task.sleep(nanoseconds: 60_000_000_000)
+            } catch {
+                return
+            }
+        }
+    }
+}
+
 private struct SleepBand: Identifiable {
     let title: String
     let count: Int
@@ -1202,15 +1448,21 @@ private struct SleepBand: Identifiable {
     var id: String { title }
 }
 
+private enum AnalyticsDashboardPage: String, CaseIterable, Identifiable {
+    case sleep = "Sleep"
+    case productivity = "Productivity"
+
+    var id: String { rawValue }
+}
+
 struct SleepTrackerView: View {
     @ObservedObject var store: TimerStore
-    @State private var period: DashboardPeriod = .today
-    @State private var customStart = Date()
-    @State private var customEnd = Date()
+    @Binding var period: DashboardPeriod
+    @Binding var customStart: Date
+    @Binding var customEnd: Date
+    @State private var selectedPage = AnalyticsDashboardPage.sleep
     @State private var now = Date()
     @State private var selectedSleepDayID: String?
-    @State private var selectedHistoryDate: Date?
-    @State private var selectedComparisonDate: Date?
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -1322,7 +1574,55 @@ struct SleepTrackerView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Group {
+                if selectedPage == .sleep {
+                    sleepForm
+                } else {
+                    ProductivityDashboardView(
+                        store: store,
+                        period: $period,
+                        customStart: $customStart,
+                        customEnd: $customEnd
+                    )
+                }
+            }
+            .navigationTitle(selectedPage.rawValue)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Picker("Analytics page", selection: $selectedPage) {
+                        ForEach(AnalyticsDashboardPage.allCases) { page in
+                            Text(page.rawValue).tag(page)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 210)
+                }
+            }
+            .refreshable { await store.synchronize() }
+            .environment(\.calendar, TrackerCalendar.calendar)
+            .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
+            .task(id: store.activeSession?.id) {
+                await updateClockWhileTimerRuns()
+            }
+            .onChange(of: period) { _ in
+                clearSleepSelection()
+            }
+            .onChange(of: customStart) { _ in
+                clearSleepSelection()
+            }
+            .onChange(of: customEnd) { _ in
+                clearSleepSelection()
+            }
+            .onChange(of: sleepDays.map(\.id)) { sleepDayIDs in
+                if let selectedSleepDayID, !sleepDayIDs.contains(selectedSleepDayID) {
+                    clearSleepSelection()
+                }
+            }
+        }
+    }
+
+    private var sleepForm: some View {
+        Form {
                 Section {
                     Picker("Date range", selection: $period) {
                         ForEach(DashboardPeriod.allCases) { item in
@@ -1476,28 +1776,6 @@ struct SleepTrackerView: View {
                         }
                     }
                 }
-            }
-            .navigationTitle("Sleep")
-            .refreshable { await store.synchronize() }
-            .environment(\.calendar, TrackerCalendar.calendar)
-            .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
-            .task(id: store.activeSession?.id) {
-                await updateClockWhileTimerRuns()
-            }
-            .onChange(of: period) { _ in
-                clearSleepSelection()
-            }
-            .onChange(of: customStart) { _ in
-                clearSleepSelection()
-            }
-            .onChange(of: customEnd) { _ in
-                clearSleepSelection()
-            }
-            .onChange(of: sleepDays.map(\.id)) { sleepDayIDs in
-                if let selectedSleepDayID, !sleepDayIDs.contains(selectedSleepDayID) {
-                    clearSleepSelection()
-                }
-            }
         }
     }
 
@@ -1515,9 +1793,22 @@ struct SleepTrackerView: View {
                         : TrackerTheme.accent.opacity(0.35)
                 )
             }
-            .chartXSelection(value: $selectedHistoryDate)
-            .onChange(of: selectedHistoryDate) { date in
-                selectSleepDay(on: date)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture().onEnded { value in
+                                guard let plotFrame = proxy.plotFrame,
+                                      let date = proxy.value(
+                                        atX: value.location.x - geometry[plotFrame].minX,
+                                        as: Date.self
+                                      ) else { return }
+                                toggleSleepDay(on: date)
+                            }
+                        )
+                }
             }
             .frame(height: 200)
             .chartYAxisLabel("Hours")
@@ -1561,9 +1852,22 @@ struct SleepTrackerView: View {
                 domain: ["Sleep", "Productive"],
                 range: [Color.purple.opacity(0.8), TrackerTheme.accent]
             )
-            .chartXSelection(value: $selectedComparisonDate)
-            .onChange(of: selectedComparisonDate) { date in
-                selectSleepDay(on: date)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture().onEnded { value in
+                                guard let plotFrame = proxy.plotFrame,
+                                      let date = proxy.value(
+                                        atX: value.location.x - geometry[plotFrame].minX,
+                                        as: Date.self
+                                      ) else { return }
+                                toggleSleepDay(on: date)
+                            }
+                        )
+                }
             }
             .frame(height: 220)
             .chartYAxisLabel("Hours")
@@ -1715,14 +2019,11 @@ struct SleepTrackerView: View {
         .buttonStyle(.plain)
     }
 
-    private func selectSleepDay(on date: Date?) {
-        guard let date else {
-            selectedSleepDayID = nil
-            return
-        }
-        selectedSleepDayID = sleepDays.first(where: {
+    private func toggleSleepDay(on date: Date) {
+        guard let dayID = sleepDays.first(where: {
             TrackerCalendar.calendar.isDate($0.date, inSameDayAs: date)
-        })?.id
+        })?.id else { return }
+        selectedSleepDayID = selectedSleepDayID == dayID ? nil : dayID
     }
 
     private func toggleSleepDaySelection(_ day: SleepDay) {
@@ -1731,8 +2032,6 @@ struct SleepTrackerView: View {
 
     private func clearSleepSelection() {
         selectedSleepDayID = nil
-        selectedHistoryDate = nil
-        selectedComparisonDate = nil
     }
 
     private func metricRow(_ title: String, value: String) -> some View {

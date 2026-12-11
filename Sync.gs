@@ -188,7 +188,7 @@ function getTimerAppData_() {
     if (!dashboard) {
       throw new Error('The Dashboard sheet was not found.');
     }
-    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v1') {
+    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v3') {
       initializeDashboardProductivitySection_(dashboard);
     }
     const activeSessions = sessions.filter(function (session) {
@@ -293,7 +293,7 @@ function resumeSession_(sessionId, requestedResumeTime) {
     }
     segmentsSheet.appendRow([sessionId, record.category, resumeTime, '']);
     const segmentRow = segmentsSheet.getLastRow();
-    segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sessionsSheet.getRange(record.rowNumber, 5, 1, 4).setValues([['', '', record.date, 'Active']]);
     SpreadsheetApp.flush();
 
@@ -378,7 +378,7 @@ function importCompletedSession_(payload) {
       sessionInput.estimatedDurationSeconds === null ? '' : sessionInput.estimatedDurationSeconds
     ]);
     const row = sessionsSheet.getLastRow();
-    sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sessionsSheet.getRange(row, 6).setNumberFormat('0.00');
     sessionsSheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
 
@@ -389,7 +389,7 @@ function importCompletedSession_(payload) {
       })
     );
     segmentsSheet.getRange(firstSegmentRow, 3, importedSegments.length, 2)
-      .setNumberFormat('yyyy-mm-dd hh:mm:ss');
+      .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     SpreadsheetApp.flush();
 
     const imported = {
@@ -489,6 +489,11 @@ function getSessionSegmentsSheet_() {
   if (!sheet.isSheetHidden()) {
     sheet.hideSheet();
   }
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 3, lastRow - 1, 2)
+      .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  }
   return sheet;
 }
 
@@ -517,7 +522,7 @@ function backfillSessionSegments_(sessionsSheet, segmentsSheet) {
   segmentsSheet.getRange(firstRow, 1, missing.length, SESSION_SEGMENTS_HEADERS.length)
     .setValues(missing);
   segmentsSheet.getRange(firstRow, 3, missing.length, 2)
-    .setNumberFormat('yyyy-mm-dd hh:mm:ss');
+    .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   SpreadsheetApp.flush();
 }
 
@@ -580,7 +585,8 @@ function closeOpenSessionSegment_(segmentsSheet, sessionId, endTime) {
     throw new Error('The segment end time cannot be before its start time.');
   }
   segmentsSheet.getRange(openSegment.rowNumber, 4).setValue(endTime);
-  segmentsSheet.getRange(openSegment.rowNumber, 4).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  segmentsSheet.getRange(openSegment.rowNumber, 4)
+    .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
 }
 
 function validateClientTimestampNotInFuture_(timestamp, label) {
