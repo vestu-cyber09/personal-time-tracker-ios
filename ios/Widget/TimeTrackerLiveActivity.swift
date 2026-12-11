@@ -23,32 +23,31 @@ struct TimeTrackerLiveActivity: Widget {
                     .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.orange)
             }
-            .frame(width: activityContentWidth, alignment: .leading)
+            .frame(width: lockScreenContentWidth, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .activityBackgroundTint(.black)
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.bottom) {
-                    HStack(spacing: 12) {
-                        timerControls(
-                            activityID: context.activityID,
-                            isPaused: context.state.isPaused,
-                            sessionID: context.attributes.sessionID,
-                            expandsWidth: false
-                        )
-                        Spacer(minLength: 8)
-                        elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                            .font(.system(size: 28, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(.orange)
-                    }
-                    .frame(width: activityContentWidth, alignment: .leading)
-                    .padding(.horizontal, 8)
+                DynamicIslandExpandedRegion(.leading) {
+                    timerControls(
+                        activityID: context.activityID,
+                        isPaused: context.state.isPaused,
+                        sessionID: context.attributes.sessionID,
+                        expandsWidth: false
+                    )
+                    .padding(.leading, 8)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                        .font(.system(size: 28, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(.orange)
+                        .padding(.trailing, 8)
                 }
             } compactLeading: {
                 Image(systemName: "timer")
@@ -71,7 +70,7 @@ struct TimeTrackerLiveActivity: Widget {
         }
     }
 
-    private var activityContentWidth: CGFloat {
+    private var lockScreenContentWidth: CGFloat {
         UIScreen.main.bounds.width - 64
     }
 
