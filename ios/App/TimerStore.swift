@@ -298,7 +298,7 @@ final class TimerStore: ObservableObject {
         let details = error.localizedDescription
         if details.localizedCaseInsensitiveContains("userinfo.email") ||
             details.localizedCaseInsensitiveContains("Session.getEffectiveUser") {
-            return "One-time setup needed: run authorizeTrackerOwnerEmailAccess_ in Apps Script, then tap Sync now."
+            return "One-time setup needed: run authorizeTrackerOwnerEmailAccess in Apps Script, then tap Sync now."
         }
         return "Sync is waiting: \(details)"
     }

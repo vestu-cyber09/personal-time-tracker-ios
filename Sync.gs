@@ -38,9 +38,8 @@ function saveSleepRecord(payload, idToken) {
   return saveSleepRecord_(payload);
 }
 
-function authorizeTrackerOwnerEmailAccess_() {
-  const ownerEmail = Session.getEffectiveUser().getEmail();
-  if (!ownerEmail) {
+function authorizeTrackerOwnerEmailAccess() {
+  if (!Session.getEffectiveUser().getEmail()) {
     throw new Error('The tracker owner account could not be verified.');
   }
 }
