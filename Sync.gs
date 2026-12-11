@@ -5,8 +5,8 @@ const SESSION_SEGMENTS_HEADERS = [
   'Segment Start',
   'Segment End'
 ];
-const GOOGLE_WEB_CLIENT_ID = 'SET_WEB_OAUTH_CLIENT_ID';
-const GOOGLE_IOS_CLIENT_ID = 'SET_IOS_OAUTH_CLIENT_ID';
+const GOOGLE_WEB_CLIENT_ID = '379492729086-ce3g64qqdiaa2e0t95vnn1bbtf3hbuvj.apps.googleusercontent.com';
+const GOOGLE_IOS_CLIENT_ID = '379492729086-8ul2oba437nd78vu8uvbrrud3skk552c.apps.googleusercontent.com';
 
 function getSessionData(idToken) {
   assertGoogleIdentity_(idToken);

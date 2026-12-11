@@ -1,6 +1,6 @@
 enum GoogleOAuthConfiguration {
-    static let iosClientID = "SET_IOS_OAUTH_CLIENT_ID"
-    static let webClientID = "SET_WEB_OAUTH_CLIENT_ID"
-    static let reversedClientID = "SET_REVERSED_IOS_OAUTH_CLIENT_ID"
-    static let appsScriptURL = "SET_APPS_SCRIPT_WEB_APP_URL"
+    static let iosClientID = "379492729086-8ul2oba437nd78vu8uvbrrud3skk552c.apps.googleusercontent.com"
+    static let webClientID = "379492729086-ce3g64qqdiaa2e0t95vnn1bbtf3hbuvj.apps.googleusercontent.com"
+    static let reversedClientID = "com.googleusercontent.apps.379492729086-8ul2oba437nd78vu8uvbrrud3skk552c"
+    static let appsScriptURL = "https://script.google.com/macros/s/AKfycbxhLCPB58wkKNaQ-BxDPUoyzhyCPhLrC7KZwBj_MdsBu0xXamJQyvthZrVAh6b9huAlxw/exec"
 }

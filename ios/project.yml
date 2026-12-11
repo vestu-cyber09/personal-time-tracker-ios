@@ -32,7 +32,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.skariyan2.PersonalTimeTracker
         INFOPLIST_FILE: App/Info.plist
-        GOOGLE_REVERSED_CLIENT_ID: SET_REVERSED_IOS_OAUTH_CLIENT_ID
+        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.379492729086-8ul2oba437nd78vu8uvbrrud3skk552c
         IPHONEOS_DEPLOYMENT_TARGET: "16.2"
         TARGETED_DEVICE_FAMILY: "1"
   TimeTrackerLiveActivity:
