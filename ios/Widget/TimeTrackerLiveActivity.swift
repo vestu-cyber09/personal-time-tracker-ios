@@ -1,7 +1,6 @@
 import ActivityKit
 import AppIntents
 import SwiftUI
-import UIKit
 import WidgetKit
 
 struct TimeTrackerLiveActivity: Widget {
@@ -15,15 +14,15 @@ struct TimeTrackerLiveActivity: Widget {
                     expandsWidth: false
                 )
                 Spacer(minLength: 8)
-                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                clockStyleElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.system(size: 32, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.orange)
+                    .frame(minWidth: 112, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(width: lockScreenContentWidth, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .activityBackgroundTint(.black)
@@ -40,12 +39,12 @@ struct TimeTrackerLiveActivity: Widget {
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    clockStyleElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                         .font(.system(size: 28, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 112, alignment: .trailing)
                         .foregroundStyle(.orange)
                         .padding(.trailing, 8)
                 }
@@ -70,10 +69,6 @@ struct TimeTrackerLiveActivity: Widget {
         }
     }
 
-    private var lockScreenContentWidth: CGFloat {
-        UIScreen.main.bounds.width - 64
-    }
-
     private func elapsedTime(
         state: TimerActivityAttributes.ContentState,
         startedAt: Date
@@ -82,6 +77,24 @@ struct TimeTrackerLiveActivity: Widget {
         let displayStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
         let displayEnd = state.isPaused ? segmentStart : Date.distantFuture
         return Text(timerInterval: displayStart...displayEnd, countsDown: false)
+    }
+
+    private func clockStyleElapsedTime(
+        state: TimerActivityAttributes.ContentState,
+        startedAt: Date
+    ) -> some View {
+        let segmentStart = state.segmentStartedAt ?? startedAt
+        return TimelineView(.periodic(from: .now, by: state.isPaused ? 60 : 0.1)) { context in
+            let elapsed = max(
+                0,
+                state.elapsedBeforePause + (state.isPaused ? 0 : context.date.timeIntervalSince(segmentStart))
+            )
+            let totalCentiseconds = Int(elapsed * 100)
+            let totalMinutes = totalCentiseconds / 6_000
+            let seconds = (totalCentiseconds / 100) % 60
+            let centiseconds = totalCentiseconds % 100
+            Text(String(format: "%02d:%02d.%02d", totalMinutes, seconds, centiseconds))
+        }
     }
 
     @ViewBuilder
