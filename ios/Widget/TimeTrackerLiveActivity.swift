@@ -1,32 +1,29 @@
 import ActivityKit
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct TimeTrackerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-            GeometryReader { geometry in
-                HStack(spacing: 12) {
-                    timerControls(
-                        activityID: context.activityID,
-                        isPaused: context.state.isPaused,
-                        sessionID: context.attributes.sessionID,
-                        expandsWidth: false
-                    )
-                    Spacer(minLength: 8)
-                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.system(size: 32, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(.orange)
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+            HStack(spacing: 12) {
+                timerControls(
+                    activityID: context.activityID,
+                    isPaused: context.state.isPaused,
+                    sessionID: context.attributes.sessionID,
+                    expandsWidth: false
+                )
+                Spacer(minLength: 8)
+                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    .font(.system(size: 32, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(.orange)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
+            .frame(width: activityContentWidth, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .activityBackgroundTint(.black)
@@ -34,27 +31,23 @@ struct TimeTrackerLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
-                    GeometryReader { geometry in
-                        HStack(spacing: 12) {
-                            timerControls(
-                                activityID: context.activityID,
-                                isPaused: context.state.isPaused,
-                                sessionID: context.attributes.sessionID,
-                                expandsWidth: false
-                            )
-                            Spacer(minLength: 8)
-                            elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                                .font(.system(size: 28, weight: .medium, design: .rounded))
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(.orange)
-                        }
-                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
+                    HStack(spacing: 12) {
+                        timerControls(
+                            activityID: context.activityID,
+                            isPaused: context.state.isPaused,
+                            sessionID: context.attributes.sessionID,
+                            expandsWidth: false
+                        )
+                        Spacer(minLength: 8)
+                        elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                            .font(.system(size: 28, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(.orange)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                    .frame(width: activityContentWidth, alignment: .leading)
                     .padding(.horizontal, 8)
                 }
             } compactLeading: {
@@ -76,6 +69,10 @@ struct TimeTrackerLiveActivity: Widget {
             }
             .keylineTint(.orange)
         }
+    }
+
+    private var activityContentWidth: CGFloat {
+        UIScreen.main.bounds.width - 64
     }
 
     private func elapsedTime(
