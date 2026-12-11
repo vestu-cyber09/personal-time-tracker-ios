@@ -195,7 +195,7 @@ struct SessionSummarySheet: View {
                                 : difference < 0 ? "Time under estimate" : "On estimate")
                                 .font(.headline)
                             Spacer()
-                            Text("\(difference >= 0 ? "+" : "−")\(TrackerCalendar.formatDuration(abs(difference)))")
+                            Text("\(difference >= 0 ? "+" : "−")\(summaryDuration(abs(difference)))")
                                 .font(.headline)
                                 .foregroundStyle(difference > 0 ? .red : TrackerTheme.accent)
                                 .monospacedDigit()
@@ -265,7 +265,7 @@ struct TrackerDashboardView: View {
     @State private var customEnd = Date()
     @State private var now = Date()
     @State private var selectedCategoryID: String?
-    @State private var selectedAngle: Angle?
+    @State private var selectedAngle: Double?
     @State private var selectedSession: TrackedSession?
 
     private var selectedDays: [DateInterval] {
@@ -557,13 +557,10 @@ struct TrackerDashboardView: View {
         return Int((item.seconds / totalSeconds * 100).rounded())
     }
 
-    private func categoryForAngle(_ angle: Angle) -> String? {
+    private func categoryForAngle(_ angle: Double) -> String? {
         let total = categoryTotals.reduce(0.0) { $0 + $1.seconds }
         guard total > 0 else { return nil }
-        let revolution = 2 * Double.pi
-        let rawAngle = angle.radians.truncatingRemainder(dividingBy: revolution)
-        let normalizedAngle = rawAngle >= 0 ? rawAngle : rawAngle + revolution
-        let selectedSeconds = normalizedAngle / revolution * total
+        let selectedSeconds = min(max(angle, 0), total)
         var accumulatedSeconds = 0.0
         for item in categoryTotals {
             accumulatedSeconds += item.seconds
@@ -586,9 +583,7 @@ struct TrackerDashboardView: View {
             .reduce(0.0) { $0 + $1.seconds }
         let total = categoryTotals.reduce(0.0) { $0 + $1.seconds }
         guard total > 0 else { return }
-        selectedAngle = Angle(
-            radians: (secondsBeforeSelection + item.seconds / 2) / total * 2 * Double.pi
-        )
+        selectedAngle = secondsBeforeSelection + item.seconds / 2
     }
 
     private func metricRow(_ title: String, value: String) -> some View {
