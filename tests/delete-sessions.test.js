@@ -91,7 +91,8 @@ function createHarness(records, segments) {
     'Duration in Minutes',
     'Date',
     'Status',
-    '',
+    'Estimated Duration in Minutes',
+    'Timer Mode',
     ''
   ];
   const writtenHeaders = [];
@@ -99,7 +100,7 @@ function createHarness(records, segments) {
     getRange(row, column, rowCount, columnCount) {
       return {
         getValues() {
-          assert.deepEqual([row, column, rowCount, columnCount], [1, 1, 1, 10]);
+          assert.deepEqual([row, column, rowCount, columnCount], [1, 1, 1, 11]);
           return [headerRow];
         },
         setValues(values) {
@@ -125,10 +126,54 @@ function createHarness(records, segments) {
 
   assert.equal(context.getSessionsSheet_(), sessionSheet);
   assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
-    ['Estimated Duration in Minutes', 'Timer Mode']
+    ['Estimated Duration in Seconds']
   ]]);
   assert.equal(headerRow[0], 'Session ID');
   assert.equal(headerRow[7], 'Status');
+}
+
+{
+  const headerRow = [
+    'Session ID',
+    'Activity',
+    'Category',
+    'Start Time',
+    'End Time',
+    'Duration in Minutes',
+    'Date',
+    'Status'
+  ];
+  const writtenHeaders = [];
+  const sessionSheet = {
+    getRange(row, column, rowCount, columnCount) {
+      return {
+        getValues() {
+          assert.deepEqual([row, column, rowCount, columnCount], [1, 1, 1, 11]);
+          return [headerRow.concat(Array(3).fill(''))];
+        },
+        setValues(values) { writtenHeaders.push(values); },
+        setFontWeight() {},
+        setBackground() {},
+        setNumberFormat() {}
+      };
+    },
+    getLastRow() { return 1; },
+    setColumnWidth() {}
+  };
+  const context = {
+    SpreadsheetApp: {
+      openById() {
+        return { getSheetByName() { return sessionSheet; } };
+      }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(script, context);
+
+  assert.equal(context.getSessionsSheet_(), sessionSheet);
+  assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
+    ['Estimated Duration in Minutes', 'Timer Mode', 'Estimated Duration in Seconds']
+  ]]);
 }
 
 {
@@ -148,7 +193,8 @@ function createHarness(records, segments) {
       activity: 'Design work',
       category: 'Business',
       timerMode: 'timer',
-      estimatedDurationMinutes: 45
+      estimatedDurationMinutes: 45,
+      estimatedDurationSeconds: 2700
     }
   );
   assert.throws(
@@ -167,6 +213,21 @@ function createHarness(records, segments) {
       estimatedDurationMinutes: 1441
     }),
     /Estimated duration must be/
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(context.validateSessionInput_({
+      activity: 'Read one page',
+      category: 'Business',
+      timerMode: 'stopwatch',
+      estimatedDurationSeconds: 1
+    }))),
+    {
+      activity: 'Read one page',
+      category: 'Business',
+      timerMode: 'stopwatch',
+      estimatedDurationMinutes: 0,
+      estimatedDurationSeconds: 1
+    }
   );
 }
 

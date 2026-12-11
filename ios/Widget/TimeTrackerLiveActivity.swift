@@ -77,13 +77,23 @@ struct TimeTrackerLiveActivity: Widget {
         startedAt: Date
     ) -> some View {
         if let timerDurationSeconds = state.timerDurationSeconds {
-            let remaining = max(0, timerDurationSeconds - state.elapsedBeforePause)
             if state.isPaused {
-                Text(TimerClockFormatter.string(from: remaining))
-            } else if let countdownEndDate = state.countdownEndDate, countdownEndDate > Date() {
-                Text(timerInterval: Date()...countdownEndDate, countsDown: true, showsHours: true)
+                let difference = timerDurationSeconds - state.elapsedBeforePause
+                Text(difference >= 0
+                    ? TimerClockFormatter.string(from: difference)
+                    : "+\(TimerClockFormatter.string(from: -difference))")
             } else {
-                Text("00:00")
+                let segmentStart = state.segmentStartedAt ?? startedAt
+                let countdownEndDate = state.countdownEndDate ??
+                    segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
+                if countdownEndDate > Date() {
+                    Text(timerInterval: Date()...countdownEndDate, countsDown: true, showsHours: true)
+                } else {
+                    HStack(spacing: 0) {
+                        Text("+")
+                        Text(timerInterval: countdownEndDate...Date.distantFuture, countsDown: false, showsHours: true)
+                    }
+                }
             }
         } else if state.isPaused {
             Text(TimerClockFormatter.string(from: state.elapsedBeforePause))

@@ -8,6 +8,7 @@ struct CloudSession: Decodable {
     let endTime: String?
     let durationMinutes: Double?
     let estimatedDurationMinutes: Int?
+    let estimatedDurationSeconds: Int?
     let timerMode: String?
     let interruptionMinutes: Double?
     let status: String
@@ -25,6 +26,8 @@ struct CloudTimerData: Decodable {
     let categories: [String]
     let sleepRecords: [CloudSleepRecord]
     let productiveCategories: [String]
+    let unproductiveCategories: [String]
+    let personalCategories: [String]
     let serverTime: String
 
     private enum CodingKeys: String, CodingKey {
@@ -33,6 +36,8 @@ struct CloudTimerData: Decodable {
         case categories
         case sleepRecords
         case productiveCategories
+        case unproductiveCategories
+        case personalCategories
         case serverTime
     }
 
@@ -43,6 +48,8 @@ struct CloudTimerData: Decodable {
         categories = try values.decodeIfPresent([String].self, forKey: .categories) ?? []
         sleepRecords = try values.decodeIfPresent([CloudSleepRecord].self, forKey: .sleepRecords) ?? []
         productiveCategories = try values.decodeIfPresent([String].self, forKey: .productiveCategories) ?? []
+        unproductiveCategories = try values.decodeIfPresent([String].self, forKey: .unproductiveCategories) ?? []
+        personalCategories = try values.decodeIfPresent([String].self, forKey: .personalCategories) ?? []
         serverTime = try values.decode(String.self, forKey: .serverTime)
     }
 }
@@ -54,8 +61,9 @@ struct CloudSleepRecord: Decodable, Identifiable, Equatable {
     let durationMinutes: Double
     let quality: String?
     let updated: Bool?
+    let sessionId: String?
 
-    var id: String { wakeUpDate }
+    var id: String { sessionId ?? "\(wakeUpDate)-\(sleepStartTime)-\(wakeUpTime)" }
 }
 
 struct DeletedSessionsResult: Decodable {

@@ -127,10 +127,10 @@ enum TimerActivityController {
 
     private static func timerDurationSeconds(for session: TrackedSession) -> TimeInterval? {
         guard session.timerMode == .timer,
-              let minutes = session.estimatedDurationMinutes else {
+              let seconds = session.estimatedDurationSeconds else {
             return nil
         }
-        return TimeInterval(minutes * 60)
+        return TimeInterval(seconds)
     }
 
     private static func countdownEndDate(
@@ -138,7 +138,7 @@ enum TimerActivityController {
         resumingAt date: Date
     ) -> Date? {
         guard let timerDurationSeconds = timerDurationSeconds(for: session) else { return nil }
-        return date.addingTimeInterval(max(0, timerDurationSeconds - session.elapsedBeforePause))
+        return date.addingTimeInterval(timerDurationSeconds - session.elapsedBeforePause)
     }
 }
 

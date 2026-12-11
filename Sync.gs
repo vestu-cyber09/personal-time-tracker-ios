@@ -177,6 +177,14 @@ function getTimerAppData_() {
     }).sort(function (a, b) {
       return b.startTime.localeCompare(a.startTime);
     });
+    const dashboard = SpreadsheetApp.openById(SPREADSHEET_ID)
+      .getSheetByName(DASHBOARD_SHEET_NAME);
+    if (!dashboard) {
+      throw new Error('The Dashboard sheet was not found.');
+    }
+    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v1') {
+      initializeDashboardProductivitySection_(dashboard);
+    }
     const activeSessions = sessions.filter(function (session) {
       return session.status === 'Active' || session.status === 'Paused';
     });
@@ -191,6 +199,8 @@ function getTimerAppData_() {
       categories: getConfiguredCategories_(),
       sleepRecords: readSleepRecords_(),
       productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
+      unproductiveCategories: UNPRODUCTIVE_CATEGORIES.slice(),
+      personalCategories: getPersonalCategories_(),
       serverTime: new Date().toISOString()
     };
   } finally {
@@ -338,16 +348,13 @@ function importCompletedSession_(payload) {
       if (existing.activity !== sessionInput.activity ||
           existing.category !== sessionInput.category ||
           (existing.timerMode || 'stopwatch') !== sessionInput.timerMode ||
-          (existing.estimatedDurationMinutes === '' ||
-           existing.estimatedDurationMinutes === null
-            ? null
-            : Number(existing.estimatedDurationMinutes)) !==
-            sessionInput.estimatedDurationMinutes) {
+          estimatedSecondsForRecord_(existing) !== sessionInput.estimatedDurationSeconds) {
         throw new Error('This request ID is already associated with a different session.');
       }
       if (existing.status !== 'Completed') {
         throw new Error('This session already exists as an active or paused cloud session.');
       }
+      syncCompletedSleepRecord_(existing);
       return toSessionObject_(existing, sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId));
     }
 
@@ -362,7 +369,8 @@ function importCompletedSession_(payload) {
       sessionDate,
       'Completed',
       sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
-      sessionInput.timerMode
+      sessionInput.timerMode,
+      sessionInput.estimatedDurationSeconds === null ? '' : sessionInput.estimatedDurationSeconds
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd hh:mm:ss');
@@ -388,10 +396,12 @@ function importCompletedSession_(payload) {
       endTime: endTime,
       durationMinutes: requestedDurationMinutes,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
+      estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
       timerMode: sessionInput.timerMode,
       date: sessionDate,
       status: 'Completed'
     };
+    syncCompletedSleepRecord_(imported);
     return toSessionObject_(imported, importedSegments);
   } finally {
     lock.releaseLock();

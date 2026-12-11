@@ -10,7 +10,9 @@ final class TimerStore: ObservableObject {
     @Published private(set) var activeSession: TrackedSession?
     @Published private(set) var categories = ActivityCategory.allCases.map(\.rawValue)
     @Published private(set) var sleepRecords: [CloudSleepRecord] = []
-    @Published private(set) var productiveCategories = ["Business", "Studies", "Personal"]
+    @Published private(set) var productiveCategories = ["Business", "Studies"]
+    @Published private(set) var unproductiveCategories = ["Entertainment"]
+    @Published private(set) var personalCategories = ["Personal", "Family", "Other"]
     @Published private(set) var accountEmail: String?
     @Published private(set) var syncMessage = "Sign in with Google to sync your sessions."
     @Published var errorMessage: String?
@@ -63,10 +65,10 @@ final class TimerStore: ObservableObject {
         activity: String,
         category: String,
         timerMode: SessionTimerMode,
-        estimatedDurationMinutes: Int?
+        estimatedDurationSeconds: Int?
     ) {
         let trimmedActivity = category == ActivityCategory.sleep.rawValue
-            ? ActivityCategory.sleep.rawValue
+            ? "Good night 🌙"
             : activity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedActivity.isEmpty else {
             errorMessage = "Enter an activity before starting the timer."
@@ -76,13 +78,13 @@ final class TimerStore: ObservableObject {
             errorMessage = "A timer is already running."
             return
         }
-        if let estimatedDurationMinutes,
-           !(1...24 * 60).contains(estimatedDurationMinutes) {
-            errorMessage = "Estimated time must be between one minute and 24 hours."
+        if let estimatedDurationSeconds,
+           !(1...24 * 60 * 60).contains(estimatedDurationSeconds) {
+            errorMessage = "Estimated time must be between one second and 24 hours."
             return
         }
-        if timerMode == .timer && (estimatedDurationMinutes ?? 0) < 1 {
-            errorMessage = "Set a timer duration of at least one minute."
+        if timerMode == .timer && (estimatedDurationSeconds ?? 0) < 1 {
+            errorMessage = "Set a timer duration of at least one second."
             return
         }
         guard activeLiveActivity == nil else {
@@ -98,7 +100,7 @@ final class TimerStore: ObservableObject {
             category: category,
             startedAt: startDate,
             timerMode: timerMode,
-            estimatedDurationMinutes: estimatedDurationMinutes,
+            estimatedDurationSeconds: estimatedDurationSeconds,
             segments: [TrackedSegment(startedAt: startDate)]
         )
         activeSession = session
@@ -217,7 +219,7 @@ final class TimerStore: ObservableObject {
                 category: activity.attributes.category,
                 startedAt: activity.attributes.startedAt,
                 timerMode: state.timerDurationSeconds == nil ? .stopwatch : .timer,
-                estimatedDurationMinutes: state.timerDurationSeconds.map { Int($0 / 60) },
+                estimatedDurationSeconds: state.timerDurationSeconds.map { Int($0) },
                 elapsedBeforePause: state.elapsedBeforePause,
                 lastResumedAt: state.isPaused
                     ? nil
@@ -312,8 +314,14 @@ final class TimerStore: ObservableObject {
                 : cloudData.categories
             sleepRecords = cloudData.sleepRecords
             productiveCategories = cloudData.productiveCategories.isEmpty
-                ? ["Business", "Studies", "Personal"]
+                ? ["Business", "Studies"]
                 : cloudData.productiveCategories
+            unproductiveCategories = cloudData.unproductiveCategories.isEmpty
+                ? ["Entertainment"]
+                : cloudData.unproductiveCategories
+            personalCategories = cloudData.personalCategories.isEmpty
+                ? ["Personal", "Family", "Other"]
+                : cloudData.personalCategories
 
             if let activeSession {
                 if !sessionIDsMatch(activeLiveActivity?.attributes.sessionID, activeSession.id) {
@@ -429,6 +437,7 @@ final class TimerStore: ObservableObject {
             "category": session.category,
             "timerMode": session.timerMode.rawValue,
             "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
+            "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
             "startTime": iso8601(session.startedAt)
         ]
         let result: CloudSession = try await syncClient.request(
@@ -466,6 +475,7 @@ final class TimerStore: ObservableObject {
                 "category": session.category,
                 "timerMode": session.timerMode.rawValue,
                 "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
+                "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
                 "startTime": iso8601(session.startedAt),
                 "endTime": iso8601(session.endedAt!),
                 "durationMinutes": session.duration / 60
@@ -550,6 +560,7 @@ final class TimerStore: ObservableObject {
             startedAt: startDate,
             timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
             estimatedDurationMinutes: cloud.estimatedDurationMinutes,
+            estimatedDurationSeconds: cloud.estimatedDurationSeconds,
             endedAt: endDate,
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: openSegment?.startedAt ?? endDate,
@@ -597,7 +608,7 @@ final class TimerStore: ObservableObject {
         )
         let now = Date()
         let timerDurationSeconds = session.timerMode == .timer
-            ? session.estimatedDurationMinutes.map { TimeInterval($0 * 60) }
+            ? session.estimatedDurationSeconds.map { TimeInterval($0) }
             : nil
         let contentState = TimerActivityAttributes.ContentState(
             isPaused: session.isPaused,
@@ -607,7 +618,7 @@ final class TimerStore: ObservableObject {
                 : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt),
             timerDurationSeconds: timerDurationSeconds,
             countdownEndDate: timerDurationSeconds.map {
-                now.addingTimeInterval(max(0, $0 - session.elapsed(at: now)))
+                now.addingTimeInterval($0 - session.elapsed(at: now))
             }
         )
         do {

@@ -10,7 +10,13 @@ const SLEEP_HEADERS = [
   'Sleep Start',
   'Wake-up Time',
   'Total Sleep in Minutes',
-  'Sleep Quality (1-5)'
+  'Sleep Quality (1-5)',
+  'Sleep Session ID',
+  'First Productive Activity',
+  'Morning Routine Elapsed in Minutes',
+  'Morning Routine Activities in Minutes',
+  'Morning Entertainment in Minutes',
+  'Productive Time on Wake-up Date in Minutes'
 ];
 const SESSION_HEADERS = [
   'Session ID',
@@ -22,10 +28,12 @@ const SESSION_HEADERS = [
   'Date',
   'Status',
   'Estimated Duration in Minutes',
-  'Timer Mode'
+  'Timer Mode',
+  'Estimated Duration in Seconds'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
-const PRODUCTIVE_CATEGORIES = ['Business', 'Studies', 'Personal'];
+const PRODUCTIVE_CATEGORIES = ['Business', 'Studies'];
+const UNPRODUCTIVE_CATEGORIES = ['Entertainment'];
 
 function doGet() {
   const template = HtmlService.createTemplateFromFile('PersonalTimeTrackerLegacyWeb');
@@ -214,11 +222,7 @@ function startSession_(payload) {
       if (existingSession.activity !== sessionInput.activity ||
           existingSession.category !== sessionInput.category ||
           (existingSession.timerMode || 'stopwatch') !== sessionInput.timerMode ||
-          (existingSession.estimatedDurationMinutes === '' ||
-           existingSession.estimatedDurationMinutes === null
-            ? null
-            : Number(existingSession.estimatedDurationMinutes)) !==
-            sessionInput.estimatedDurationMinutes) {
+          estimatedSecondsForRecord_(existingSession) !== sessionInput.estimatedDurationSeconds) {
         throw new Error('This request ID is already associated with a different session.');
       }
       return toSessionObject_(
@@ -239,6 +243,7 @@ function startSession_(payload) {
       category: sessionInput.category,
       timerMode: sessionInput.timerMode,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
+      estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
       startTime: startTime.toISOString(),
       endTime: null,
       durationMinutes: null,
@@ -256,7 +261,8 @@ function startSession_(payload) {
       session.date,
       session.status,
       session.estimatedDurationMinutes === null ? '' : session.estimatedDurationMinutes,
-      session.timerMode
+      session.timerMode,
+      session.estimatedDurationSeconds === null ? '' : session.estimatedDurationSeconds
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd hh:mm:ss');
@@ -271,6 +277,7 @@ function startSession_(payload) {
       endTime: '',
       durationMinutes: '',
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
+      estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
       timerMode: sessionInput.timerMode
     }), [{
       startTime: startTime,
@@ -301,6 +308,7 @@ function stopSession_(sessionId, requestedEndTime) {
       throw new Error('The requested session was not found.');
     }
     if (record.status === 'Completed') {
+      syncCompletedSleepRecord_(record);
       return toSessionObject_(
         record,
         sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId)
@@ -346,11 +354,13 @@ function stopSession_(sessionId, requestedEndTime) {
     sheet.getRange(record.rowNumber, 7).setNumberFormat('yyyy-mm-dd');
     SpreadsheetApp.flush();
 
-    return toSessionObject_(Object.assign({}, record, {
+    const completedRecord = Object.assign({}, record, {
       endTime: endTime,
       durationMinutes: durationMinutes,
       status: 'Completed'
-    }), segments);
+    });
+    syncCompletedSleepRecord_(completedRecord);
+    return toSessionObject_(completedRecord, segments);
   } finally {
     lock.releaseLock();
   }
@@ -424,7 +434,8 @@ function readSessionRecords_(sheet) {
         date: values[6],
         status: values[7],
         estimatedDurationMinutes: values[8],
-        timerMode: values[9]
+        timerMode: values[9],
+        estimatedDurationSeconds: values[10]
       };
     })
     .filter(function (record) {
@@ -447,10 +458,18 @@ function toSessionObject_(record, sessionSegments) {
     : record.durationMinutes === '' || record.durationMinutes === null
       ? null
       : Number(record.durationMinutes);
-  const estimatedDurationMinutes =
-    record.estimatedDurationMinutes === '' || record.estimatedDurationMinutes === null
+  const estimatedDurationSeconds = record.estimatedDurationSeconds === '' ||
+      record.estimatedDurationSeconds === null ||
+      record.estimatedDurationSeconds === undefined
+    ? (record.estimatedDurationMinutes === '' ||
+       record.estimatedDurationMinutes === null ||
+       record.estimatedDurationMinutes === undefined
       ? null
-      : Number(record.estimatedDurationMinutes);
+      : Number(record.estimatedDurationMinutes) * 60)
+    : Number(record.estimatedDurationSeconds);
+  const estimatedDurationMinutes = estimatedDurationSeconds === null
+    ? null
+    : Math.floor(estimatedDurationSeconds / 60);
   const totalElapsedMilliseconds = Math.max(
     0,
     (endTime || new Date()).getTime() - record.startTime.getTime()
@@ -467,6 +486,7 @@ function toSessionObject_(record, sessionSegments) {
     endTime: endTime ? endTime.toISOString() : null,
     durationMinutes: durationMinutes,
     estimatedDurationMinutes: estimatedDurationMinutes,
+    estimatedDurationSeconds: estimatedDurationSeconds,
     timerMode: record.timerMode === 'timer' ? 'timer' : 'stopwatch',
     interruptionMinutes: Math.max(0, totalElapsedMilliseconds / 60000 - (durationMinutes || 0)),
     date: date,
@@ -506,19 +526,30 @@ function getSessionsSheet_() {
 
   const extraHeaders = SESSION_HEADERS.slice(legacyHeaderCount);
   const existingExtraHeaders = headers.slice(legacyHeaderCount);
-  const extraHeadersAreBlank = existingExtraHeaders.every(function (header) {
-    return header === '' || header === null;
-  });
-  const extraHeadersMatch = extraHeaders.every(function (header, index) {
-    return existingExtraHeaders[index] === header;
-  });
-  if (extraHeadersAreBlank) {
+  let firstMissingHeader = -1;
+  for (let index = 0; index < extraHeaders.length; index += 1) {
+    const currentHeader = existingExtraHeaders[index];
+    if (currentHeader === extraHeaders[index] && firstMissingHeader === -1) {
+      continue;
+    }
+    if ((currentHeader === '' || currentHeader === null) && firstMissingHeader === -1) {
+      firstMissingHeader = index;
+      continue;
+    }
+    if (firstMissingHeader !== -1 &&
+        (currentHeader === '' || currentHeader === null)) {
+      continue;
+    }
+    throw new Error('The Sessions sheet metadata columns do not match the required schema.');
+  }
+
+  if (firstMissingHeader !== -1) {
     if (sheet.getLastRow() > 1) {
       const metadataRows = sheet.getRange(
         2,
-        legacyHeaderCount + 1,
+        legacyHeaderCount + firstMissingHeader + 1,
         sheet.getLastRow() - 1,
-        extraHeaders.length
+        extraHeaders.length - firstMissingHeader
       ).getValues();
       const hasExistingMetadata = metadataRows.some(function (row) {
         return row.some(function (value) { return value !== '' && value !== null; });
@@ -530,21 +561,25 @@ function getSessionsSheet_() {
 
     const extraHeaderRange = sheet.getRange(
       1,
-      legacyHeaderCount + 1,
+      legacyHeaderCount + firstMissingHeader + 1,
       1,
-      extraHeaders.length
+      extraHeaders.length - firstMissingHeader
     );
-    extraHeaderRange.setValues([extraHeaders]);
+    extraHeaderRange.setValues([extraHeaders.slice(firstMissingHeader)]);
     extraHeaderRange.setFontWeight('bold');
     extraHeaderRange.setBackground('#edf1f4');
-    sheet.setColumnWidth(legacyHeaderCount + 1, 175);
-    sheet.setColumnWidth(legacyHeaderCount + 2, 105);
+    for (let index = firstMissingHeader; index < extraHeaders.length; index += 1) {
+      sheet.setColumnWidth(
+        legacyHeaderCount + index + 1,
+        extraHeaders[index] === 'Estimated Duration in Seconds' ? 155 : 175
+      );
+    }
     if (sheet.getLastRow() > 1) {
       sheet.getRange(2, legacyHeaderCount + 1, sheet.getLastRow() - 1, 1)
         .setNumberFormat('0');
+      sheet.getRange(2, legacyHeaderCount + 3, sheet.getLastRow() - 1, 1)
+        .setNumberFormat('0');
     }
-  } else if (!extraHeadersMatch) {
-    throw new Error('The Sessions sheet metadata columns do not match the required schema.');
   }
 
   return sheet;
@@ -566,11 +601,7 @@ function getOrCreateSleepSheet_(spreadsheet) {
   }
 
   sheet.setFrozenRows(0);
-  const headers = sheet.getRange(1, 1, 1, SLEEP_HEADERS.length).getValues()[0];
-  if (!SLEEP_HEADERS.every(function (header, index) { return headers[index] === header; })) {
-    throw new Error('The Sleep Log headers do not match the required schema.');
-  }
-  return sheet;
+  return ensureSleepSheetHeaders_(sheet);
 }
 
 function getSleepSheet_() {
@@ -579,9 +610,58 @@ function getSleepSheet_() {
   if (!sheet) {
     throw new Error('The Sleep Log sheet was not found. Run setupSleepTracking_ from the Apps Script editor.');
   }
+  return ensureSleepSheetHeaders_(sheet);
+}
+
+function ensureSleepSheetHeaders_(sheet) {
+  const legacyHeaderCount = 5;
   const headers = sheet.getRange(1, 1, 1, SLEEP_HEADERS.length).getValues()[0];
-  if (!SLEEP_HEADERS.every(function (header, index) { return headers[index] === header; })) {
+  if (!SLEEP_HEADERS.slice(0, legacyHeaderCount)
+    .every(function (header, index) { return headers[index] === header; })) {
     throw new Error('The Sleep Log headers do not match the required schema.');
+  }
+
+  let migrated = false;
+  for (let index = legacyHeaderCount; index < SLEEP_HEADERS.length; index += 1) {
+    if (headers[index] === SLEEP_HEADERS[index]) {
+      continue;
+    }
+    if (headers[index] !== '' && headers[index] !== null) {
+      throw new Error('The Sleep Log metadata columns do not match the required schema.');
+    }
+    if (sheet.getLastRow() > 1) {
+      const metadataRows = sheet.getRange(
+        2,
+        index + 1,
+        sheet.getLastRow() - 1,
+        SLEEP_HEADERS.length - index
+      ).getValues();
+      if (metadataRows.some(function (row) {
+        return row.some(function (value) { return value !== '' && value !== null; });
+      })) {
+        throw new Error('The Sleep Log metadata columns contain existing data and were left unchanged.');
+      }
+    }
+    const newHeaders = SLEEP_HEADERS.slice(index);
+    sheet.getRange(1, index + 1, 1, newHeaders.length)
+      .setValues([newHeaders])
+      .setFontWeight('bold')
+      .setBackground('#edf1f4');
+    newHeaders.forEach(function (header, offset) {
+      sheet.setColumnWidth(index + offset + 1, header.length > 35 ? 230 : 190);
+    });
+    migrated = true;
+    break;
+  }
+  if (migrated && sheet.getLastRow() > 1) {
+    const sessionsSheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    backfillSessionSegments_(sessionsSheet, segmentsSheet);
+    for (let row = 2; row <= sheet.getLastRow(); row += 1) {
+      if (sheet.getRange(row, 1).getValue() !== '') {
+        writeSleepAnalysisFormulas_(sheet, row);
+      }
+    }
   }
   return sheet;
 }
@@ -608,7 +688,8 @@ function readSleepRecords_() {
           ? Utilities.formatDate(row[2], TIME_ZONE, 'HH:mm')
           : '',
         durationMinutes: Number(row[3]) || 0,
-        quality: row[4] === '' ? '' : String(row[4])
+        quality: row[4] === '' ? '' : String(row[4]),
+        sessionId: row[5] === '' || row[5] === null ? null : String(row[5])
       };
     })
     .sort(function (a, b) { return b.wakeUpDate.localeCompare(a.wakeUpDate); });
@@ -620,21 +701,44 @@ function saveSleepRecord_(payload) {
   lock.waitLock(10000);
   try {
     const sheet = getSleepSheet_();
+    backfillSessionSegments_(getSessionsSheet_(), getSessionSegmentsSheet_());
     const lastRow = sheet.getLastRow();
     let matchingRow = 0;
+    const sameDateRows = [];
     if (lastRow >= 2) {
-      const dates = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-      dates.forEach(function (values, index) {
-        const rowDate = values[0] instanceof Date
-          ? Utilities.formatDate(values[0], TIME_ZONE, 'yyyy-MM-dd')
-          : String(values[0]);
-        if (rowDate === record.wakeUpDate) {
+      const values = sheet.getRange(2, 1, lastRow - 1, SLEEP_HEADERS.length).getValues();
+      values.forEach(function (row, index) {
+        const rowDate = row[0] instanceof Date
+          ? Utilities.formatDate(row[0], TIME_ZONE, 'yyyy-MM-dd')
+          : String(row[0]);
+        const rowSessionId = row[5] === '' || row[5] === null ? '' : String(row[5]);
+        if (record.sessionId && rowSessionId === record.sessionId) {
           if (matchingRow) {
-            throw new Error('The Sleep Log contains duplicate entries for this wake-up date.');
+            throw new Error('The Sleep Log contains duplicate entries for this sleep session.');
           }
           matchingRow = index + 2;
+        } else if (rowDate === record.wakeUpDate) {
+          const rowSleepStart = row[1] instanceof Date
+            ? Utilities.formatDate(row[1], TIME_ZONE, 'HH:mm')
+            : '';
+          const rowWakeUp = row[2] instanceof Date
+            ? Utilities.formatDate(row[2], TIME_ZONE, 'HH:mm')
+            : '';
+          const sameTimes = rowSleepStart === record.sleepStartTime &&
+            rowWakeUp === record.wakeUpTime;
+          if (sameTimes) {
+            if (matchingRow) {
+              throw new Error('The Sleep Log contains duplicate entries for this sleep record.');
+            }
+            matchingRow = index + 2;
+          } else {
+            sameDateRows.push(index + 2);
+          }
         }
       });
+    }
+    if (!matchingRow && !record.sessionId && sameDateRows.length === 1) {
+      matchingRow = sameDateRows[0];
     }
 
     const updated = Boolean(matchingRow);
@@ -648,6 +752,8 @@ function saveSleepRecord_(payload) {
       .setFormula('=(C' + targetRow + '-B' + targetRow + ')*1440')
       .setNumberFormat('0');
     sheet.getRange(targetRow, 5).setValue(record.quality);
+    sheet.getRange(targetRow, 6).setValue(record.sessionId || '');
+    writeSleepAnalysisFormulas_(sheet, targetRow);
     SpreadsheetApp.flush();
     return {
       wakeUpDate: record.wakeUpDate,
@@ -655,6 +761,7 @@ function saveSleepRecord_(payload) {
       wakeUpTime: Utilities.formatDate(record.wakeUp, TIME_ZONE, 'HH:mm'),
       durationMinutes: record.durationMinutes,
       quality: record.quality === '' ? '' : String(record.quality),
+      sessionId: record.sessionId || null,
       updated: updated
     };
   } finally {
@@ -713,14 +820,160 @@ function validateSleepRecord_(payload) {
   }
 
   const wakeUpDateValue = Utilities.parseDate(payload.wakeUpDate, TIME_ZONE, 'yyyy-MM-dd');
+  const sessionId = payload.sessionId === undefined ||
+      payload.sessionId === null ||
+      payload.sessionId === ''
+    ? ''
+    : validateSessionId_(payload.sessionId);
   return {
     wakeUpDate: payload.wakeUpDate,
     wakeUpDateValue: wakeUpDateValue,
     sleepStart: sleepStart,
     wakeUp: wakeUp,
     durationMinutes: durationMinutes,
-    quality: quality
+    quality: quality,
+    sessionId: sessionId
   };
+}
+
+function writeSleepAnalysisFormulas_(sheet, row) {
+  getSessionSegmentsSheet_();
+  const segmentIds = "'Session Segments'!$A$2:$A$5000";
+  const categories = "'Session Segments'!$B$2:$B$5000";
+  const starts = "'Session Segments'!$C$2:$C$5000";
+  const ends = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
+  const productive = '((' + categories + '="Business")+(' + categories + '="Studies"))';
+  const wakeUp = '$C' + row;
+  const routineEnd = 'IF(ISNUMBER($G' + row + '),$G' + row + ',MIN(NOW(),' + wakeUp + '+1))';
+  const clippedEnd = 'IF(' + ends + '<' + routineEnd + ',' + ends + ',' + routineEnd + ')';
+  const clippedStart = 'IF(' + starts + '>' + wakeUp + ',' + starts + ',' + wakeUp + ')';
+
+  sheet.getRange(row, 7).setFormula(
+    '=IFERROR(MIN(FILTER(IF(' + starts + '<' + wakeUp + ',' + wakeUp + ',' + starts + '),' +
+    segmentIds + '<>"",' + productive + '>0,' + starts + '<' + wakeUp + '+1,' +
+    ends + '>' + wakeUp + ')),"Waiting for your first activity")'
+  ).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  sheet.getRange(row, 8).setFormula(
+    '=IF(ISNUMBER($G' + row + '),($G' + row + '-' + wakeUp + ')*1440,' +
+    'MAX(0,(MIN(NOW(),' + wakeUp + '+1)-' + wakeUp + ')*1440))'
+  ).setNumberFormat('0.00');
+  sheet.getRange(row, 9).setFormula(
+    '=IFERROR(SUMPRODUCT((' + segmentIds + '<>"")*(' + categories + '<>"Sleep")*(' +
+    categories + '<>"Entertainment")*(' + starts + '<' + routineEnd + ')*(' +
+    ends + '>' + wakeUp + ')*(' + clippedEnd + '-' + clippedStart + ')*1440),0)'
+  ).setNumberFormat('0.00');
+  sheet.getRange(row, 10).setFormula(
+    '=IFERROR(SUMPRODUCT((' + segmentIds + '<>"")*(' + categories + '="Entertainment")*(' +
+    starts + '<' + routineEnd + ')*(' + ends + '>' + wakeUp + ')*(' +
+    clippedEnd + '-' + clippedStart + ')*1440),0)'
+  ).setNumberFormat('0.00');
+
+  const dayStart = '$A' + row;
+  const dayEnd = dayStart + '+1';
+  const dayClippedEnd = 'IF(' + ends + '<' + dayEnd + ',' + ends + ',' + dayEnd + ')';
+  const dayClippedStart = 'IF(' + starts + '>' + dayStart + ',' + starts + ',' + dayStart + ')';
+  sheet.getRange(row, 11).setFormula(
+    '=IFERROR(SUMPRODUCT((' + segmentIds + '<>"")*' + productive + '*(' +
+    starts + '<' + dayEnd + ')*(' + ends + '>' + dayStart + ')*(' +
+    dayClippedEnd + '-' + dayClippedStart + ')*1440),0)'
+  ).setNumberFormat('0.00');
+}
+
+function estimatedSecondsForRecord_(record) {
+  if (record.estimatedDurationSeconds !== '' &&
+      record.estimatedDurationSeconds !== null &&
+      record.estimatedDurationSeconds !== undefined) {
+    return Number(record.estimatedDurationSeconds);
+  }
+  if (record.estimatedDurationMinutes !== '' &&
+      record.estimatedDurationMinutes !== null &&
+      record.estimatedDurationMinutes !== undefined) {
+    return Number(record.estimatedDurationMinutes) * 60;
+  }
+  return null;
+}
+
+function sleepRecordFromSession_(record) {
+  if (String(record.category).toLowerCase() !== 'sleep' ||
+      !record.endTime) {
+    return null;
+  }
+  const sleepStart = toValidDate_(record.startTime, 'sleep start time');
+  const wakeUp = toValidDate_(record.endTime, 'sleep wake-up time');
+  const durationMinutes = (wakeUp.getTime() - sleepStart.getTime()) / 60000;
+  if (durationMinutes <= 0 || durationMinutes > 24 * 60) {
+    throw new Error('Sleep duration must be between 1 minute and 24 hours.');
+  }
+  const wakeUpDate = Utilities.formatDate(wakeUp, TIME_ZONE, 'yyyy-MM-dd');
+  return {
+    wakeUpDate: wakeUpDate,
+    wakeUpDateValue: Utilities.parseDate(wakeUpDate, TIME_ZONE, 'yyyy-MM-dd'),
+    sleepStart: sleepStart,
+    wakeUp: wakeUp,
+    durationMinutes: durationMinutes,
+    quality: '',
+    sessionId: validateSessionId_(record.id)
+  };
+}
+
+function syncCompletedSleepRecord_(record) {
+  const sleepRecord = sleepRecordFromSession_(record);
+  if (!sleepRecord) {
+    return;
+  }
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const sheet = getOrCreateSleepSheet_(spreadsheet);
+  const lastRow = sheet.getLastRow();
+  let targetRow = 0;
+  let legacyMatchRow = 0;
+  let legacyMatchQuality = '';
+
+  if (lastRow >= 2) {
+    const values = sheet.getRange(2, 1, lastRow - 1, SLEEP_HEADERS.length).getValues();
+    values.forEach(function (row, index) {
+      const rowSessionId = row[5] === '' || row[5] === null ? '' : String(row[5]);
+      if (rowSessionId === sleepRecord.sessionId) {
+        if (targetRow) {
+          throw new Error('The Sleep Log contains duplicate entries for this sleep session.');
+        }
+        targetRow = index + 2;
+        return;
+      }
+      if (!rowSessionId &&
+          row[1] instanceof Date &&
+          row[2] instanceof Date &&
+          row[1].getTime() === sleepRecord.sleepStart.getTime() &&
+          row[2].getTime() === sleepRecord.wakeUp.getTime()) {
+        if (legacyMatchRow) {
+          throw new Error('The Sleep Log contains duplicate entries for this sleep record.');
+        }
+        legacyMatchRow = index + 2;
+        legacyMatchQuality = row[4] === '' ? '' : row[4];
+      }
+    });
+  }
+
+  if (!targetRow) {
+    targetRow = legacyMatchRow || lastRow + 1;
+  }
+  const previousValues = targetRow <= lastRow
+    ? sheet.getRange(targetRow, 1, 1, SLEEP_HEADERS.length).getValues()[0]
+    : [];
+  const quality = legacyMatchRow ? legacyMatchQuality : previousValues[4] || '';
+  sheet.getRange(targetRow, 1, 1, 3).setValues([[
+    sleepRecord.wakeUpDateValue,
+    sleepRecord.sleepStart,
+    sleepRecord.wakeUp
+  ]]);
+  sheet.getRange(targetRow, 4)
+    .setFormula('=(C' + targetRow + '-B' + targetRow + ')*1440')
+    .setNumberFormat('0');
+  sheet.getRange(targetRow, 5).setValue(quality);
+  sheet.getRange(targetRow, 6).setValue(sleepRecord.sessionId);
+  writeSleepAnalysisFormulas_(sheet, targetRow);
+  sheet.getRange(targetRow, 1).setNumberFormat('yyyy-mm-dd');
+  sheet.getRange(targetRow, 2, 1, 2).setNumberFormat('yyyy-mm-dd hh:mm');
+  SpreadsheetApp.flush();
 }
 
 function createDashboardSheet_() {
@@ -899,6 +1152,7 @@ function createDashboardSheet_() {
     .setFontWeight('bold');
   dashboard.getRange('AF10').clearContent();
   initializeDashboardSleepSection_(dashboard);
+  initializeDashboardProductivitySection_(dashboard);
 
   dashboard.showColumns(16, 6);
   dashboard.getRange('I11:N11').merge().setValue('Activity timeline (selected range)');
@@ -962,7 +1216,7 @@ function createDashboardSheet_() {
     .setOption('height', 270)
     .setPosition(27, 3, 0, 0)
     .build());
-  dashboard.hideColumns(24, 9);
+  dashboard.hideColumns(24, 15);
   dashboard.getRange('A1:U1000').setFontFamily('Arial');
   dashboard.getRange('A1:U1000').setVerticalAlignment('middle');
   dashboard.setActiveRange(dashboard.getRange('A1'));
@@ -1118,7 +1372,7 @@ function initializeDashboardSleepSection_(dashboard) {
   dashboard.getRange('Z11:AB11')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.hideColumns(24, 9);
+  dashboard.hideColumns(24, 15);
 
   dashboard.insertChart(dashboard.newChart()
     .setChartType(Charts.ChartType.SCATTER)
@@ -1144,6 +1398,173 @@ function initializeDashboardSleepSection_(dashboard) {
     .setPosition(55, 9, 0, 0)
     .build());
   dashboard.getRange('AF10').setValue('sleep-productivity-v1');
+}
+
+function initializeDashboardProductivitySection_(dashboard) {
+  const marker = 'productivity-analytics-v1';
+  const markerCell = dashboard.getRange('AL10');
+  const existingMarker = markerCell.getValue();
+  if (existingMarker !== marker) {
+    const reservedValues = dashboard.getRange('AG10:AL377').getValues();
+    const hiddenHasValues = reservedValues.some(function (row) {
+      return row.some(function (value) { return value !== '' && value !== null; });
+    });
+    const visibleValues = dashboard.getRange('A75:H87').getValues();
+    const visibleHasValues = visibleValues.some(function (row) {
+      return row.some(function (value) { return value !== '' && value !== null; });
+    });
+    if (hiddenHasValues || visibleHasValues) {
+      throw new Error('The Dashboard analytics columns contain existing data and were left unchanged.');
+    }
+  }
+
+  const helperHeaders = [
+    'Productive hours',
+    'Unproductive hours',
+    'Personal hours',
+    'Total classified hours'
+  ];
+  const existingHeaders = dashboard.getRange('AG11:AJ11').getValues()[0];
+  if (existingMarker === marker &&
+      !helperHeaders.every(function (header, index) {
+        return existingHeaders[index] === header;
+      })) {
+    throw new Error('The Dashboard productivity analytics schema does not match.');
+  }
+  dashboard.getRange('AG11:AJ11').setValues([helperHeaders]);
+  const dailyRows = 366;
+  const dailyFormulas = [];
+  const personalCategories = getPersonalCategories_().filter(function (category) {
+    const normalized = category.toLowerCase();
+    return PRODUCTIVE_CATEGORIES.concat(UNPRODUCTIVE_CATEGORIES)
+      .map(function (item) { return item.toLowerCase(); })
+      .indexOf(normalized) === -1 && normalized !== 'sleep';
+  });
+  const productiveExpression = buildCategoryHoursExpression_(
+    PRODUCTIVE_CATEGORIES,
+    '$X{row}',
+    '$X{row}+1'
+  );
+  const unproductiveExpression = buildCategoryHoursExpression_(
+    UNPRODUCTIVE_CATEGORIES,
+    '$X{row}',
+    '$X{row}+1'
+  );
+  const personalExpression = buildCategoryHoursExpression_(
+    personalCategories,
+    '$X{row}',
+    '$X{row}+1'
+  );
+  for (let index = 0; index < dailyRows; index += 1) {
+    const row = index + 12;
+    dailyFormulas.push([
+      '=IF($X' + row + '="","",' + productiveExpression.replace(/\{row\}/g, row) + ')',
+      '=IF($X' + row + '="","",' + unproductiveExpression.replace(/\{row\}/g, row) + ')',
+      '=IF($X' + row + '="","",' + personalExpression.replace(/\{row\}/g, row) + ')',
+      '=IF($X' + row + '="","",SUM(AG' + row + ':AI' + row + '))'
+    ]);
+  }
+  dashboard.getRange(12, 33, dailyRows, 4).setFormulas(dailyFormulas);
+  dashboard.getRange('AG11:AJ11').setBackground('#edf1f4').setFontWeight('bold');
+  dashboard.getRange('AG12:AJ377').setNumberFormat('0.000');
+
+  const segmentStart = "'Session Segments'!$C$2:$C$5000";
+  const segmentEnd = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
+  const sleepStart = "'Sleep Log'!$B$2:$B$5000";
+  const sleepEnd = "'Sleep Log'!$C$2:$C$5000";
+  const rangeEnd = 'MIN($D$5,NOW())';
+  const sleepOverlap = 'SUMPRODUCT((' + sleepStart + '<>"")*(' + sleepStart + '<' + rangeEnd +
+    ')*(' + sleepEnd + '>$B$5)*(IF(' + sleepEnd + '<' + rangeEnd + ',' + sleepEnd + ',' +
+    rangeEnd + ')-IF(' + sleepStart + '>$B$5,' + sleepStart + ',' + '$B$5))*24)';
+  const wakingHours = 'MAX(0,(' + rangeEnd + '-$B$5)*24-' + sleepOverlap + ')';
+
+  dashboard.getRange('A75:H75').merge()
+    .setValue('Productivity classification (selected period)')
+    .setBackground('#edf1f4')
+    .setFontWeight('bold');
+  dashboard.getRange('A76:D76').setValues([[
+    'Classification', 'Total time', '% of waking time', 'Average per day'
+  ]]).setBackground('#edf1f4').setFontWeight('bold');
+  dashboard.getRange('A77:A79').setValues([
+    ['Productive'],
+    ['Unproductive'],
+    ['Personal']
+  ]);
+  dashboard.getRange('AK75').setFormula(
+    '=IF(OR(NOT(ISNUMBER($B$5)),NOT(ISNUMBER($D$5))),"",'+ wakingHours + ')'
+  ).setNumberFormat('0.00');
+  const classes = [
+    { row: 77, helperColumn: 'AG' },
+    { row: 78, helperColumn: 'AH' },
+    { row: 79, helperColumn: 'AI' }
+  ];
+  classes.forEach(function (item) {
+    const classTotals = item.row === 77
+      ? buildCategoryHoursExpression_(PRODUCTIVE_CATEGORIES, '$B$5', '$D$5')
+      : item.row === 78
+        ? buildCategoryHoursExpression_(UNPRODUCTIVE_CATEGORIES, '$B$5', '$D$5')
+        : buildCategoryHoursExpression_(personalCategories, '$B$5', '$D$5');
+    const qualifiedDays = 'COUNTIFS($X$12:$X$377,">="&$B$5,$X$12:$X$377,"<"&$D$5,$AJ$12:$AJ$377,">0")';
+    dashboard.getRange(item.row, 2).setFormula(
+      '=IF(OR(NOT(ISNUMBER($B$5)),' + qualifiedDays + '=0),"",(' + classTotals + ')/24)'
+    ).setNumberFormat('[h]:mm:ss');
+    dashboard.getRange(item.row, 3).setFormula(
+      '=IF(OR($B' + item.row + '="",NOT(ISNUMBER($AK$75)),$AK$75=0),"",$B' +
+      item.row + '*24/$AK$75)'
+    ).setNumberFormat('0.0%');
+    dashboard.getRange(item.row, 4).setFormula(
+      '=IFERROR(SUMPRODUCT(($X$12:$X$377>=$B$5)*($X$12:$X$377<$D$5)*$' +
+      item.helperColumn + '$12:$' + item.helperColumn + '$377)/' + qualifiedDays + '/24,"")'
+    ).setNumberFormat('[h]:mm:ss');
+  });
+  dashboard.getRange('A81:H81').merge().setFormula(
+    '=IF(COUNTIF($AJ$12:$AJ$377,">0")=0,"No productivity records in the selected period",' +
+    '"Daily averages include "&COUNTIFS($X$12:$X$377,">="&$B$5,$X$12:$X$377,"<"&$D$5,' +
+    '$AJ$12:$AJ$377,">0")&" eligible days. Custom-range daily averages include the first 366 days.")'
+  ).setFontColor('#66717c').setFontSize(9);
+  dashboard.getRange('A85:F85').merge()
+    .setValue('Morning routine analysis (selected period)')
+    .setBackground('#edf1f4')
+    .setFontWeight('bold');
+  dashboard.getRange('A86:F86').setValues([[
+    'Wake-up date',
+    'Wake-up time',
+    'First productive activity',
+    'Routine elapsed (minutes)',
+    'Recorded activities (minutes)',
+    'Entertainment (minutes)'
+  ]]).setBackground('#edf1f4').setFontWeight('bold').setWrap(true);
+  dashboard.getRange('A87').setFormula(
+    '=IFERROR(SORT(FILTER({' +
+    '\'Sleep Log\'!$A$2:$A$5000,\'Sleep Log\'!$C$2:$C$5000,' +
+    '\'Sleep Log\'!$G$2:$G$5000,\'Sleep Log\'!$H$2:$H$5000,' +
+    '\'Sleep Log\'!$I$2:$I$5000,\'Sleep Log\'!$J$2:$J$5000},' +
+    '\'Sleep Log\'!$C$2:$C$5000>=$B$5,\'Sleep Log\'!$C$2:$C$5000<$D$5),1,FALSE),' +
+    '"No sleep records in the selected period")'
+  );
+  dashboard.getRange('A87:A6000').setNumberFormat('yyyy-mm-dd');
+  dashboard.getRange('B87:C6000').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  dashboard.getRange('D87:F6000').setNumberFormat('0.00');
+  dashboard.getRange('A85:F86').setWrap(true);
+  dashboard.getRange('A75:D81').setVerticalAlignment('middle');
+  dashboard.getRange('A76:D79').setBorder(
+    true, true, true, true, true, true, '#d6dce1', SpreadsheetApp.BorderStyle.SOLID
+  );
+  markerCell.setValue(marker);
+  dashboard.hideColumns(24, 15);
+}
+
+function buildCategoryHoursExpression_(categories, startExpression, endExpression) {
+  if (!categories.length) {
+    return '0';
+  }
+  return categories.map(function (category) {
+    return buildTrackedHoursExpression_(
+      startExpression,
+      endExpression,
+      '"' + String(category).replace(/"/g, '""') + '"'
+    );
+  }).join('+');
 }
 
 function buildTrackedDurationFormula_(startExpression, endExpression) {
@@ -1206,18 +1627,27 @@ function validateSessionInput_(payload) {
     throw new Error('Choose Stopwatch or Timer mode.');
   }
 
-  let estimatedDurationMinutes = null;
-  if (payload.estimatedDurationMinutes !== undefined &&
+  let estimatedDurationSeconds = null;
+  if (payload.estimatedDurationSeconds !== undefined &&
+      payload.estimatedDurationSeconds !== null &&
+      payload.estimatedDurationSeconds !== '') {
+    estimatedDurationSeconds = Number(payload.estimatedDurationSeconds);
+  } else if (payload.estimatedDurationMinutes !== undefined &&
       payload.estimatedDurationMinutes !== null &&
       payload.estimatedDurationMinutes !== '') {
-    estimatedDurationMinutes = Number(payload.estimatedDurationMinutes);
-    if (!Number.isInteger(estimatedDurationMinutes) ||
-        estimatedDurationMinutes < 1 ||
-        estimatedDurationMinutes > 24 * 60) {
-      throw new Error('Estimated duration must be from 1 minute to 24 hours.');
+    const estimatedDurationMinutes = Number(payload.estimatedDurationMinutes);
+    if (!Number.isInteger(estimatedDurationMinutes)) {
+      throw new Error('Estimated duration must be a whole number of minutes.');
     }
+    estimatedDurationSeconds = estimatedDurationMinutes * 60;
   }
-  if (timerMode === 'timer' && estimatedDurationMinutes === null) {
+  if (estimatedDurationSeconds !== null &&
+      (!Number.isInteger(estimatedDurationSeconds) ||
+       estimatedDurationSeconds < 1 ||
+       estimatedDurationSeconds > 24 * 60 * 60)) {
+    throw new Error('Estimated duration must be from 1 second to 24 hours.');
+  }
+  if (timerMode === 'timer' && estimatedDurationSeconds === null) {
     throw new Error('Set a timer duration before starting.');
   }
 
@@ -1225,8 +1655,33 @@ function validateSessionInput_(payload) {
     activity: activity,
     category: payload.category,
     timerMode: timerMode,
-    estimatedDurationMinutes: estimatedDurationMinutes
+    estimatedDurationMinutes: estimatedDurationSeconds === null
+      ? null
+      : Math.floor(estimatedDurationSeconds / 60),
+    estimatedDurationSeconds: estimatedDurationSeconds
   };
+}
+
+function getPersonalCategories_() {
+  const categories = getConfiguredCategories_()
+    .concat(readSessionRecords_(getSessionsSheet_()).map(function (record) {
+      return String(record.category || '').trim();
+    }))
+    .concat(['Other', 'Family', 'Personal']);
+  const specialCategories = PRODUCTIVE_CATEGORIES.concat(UNPRODUCTIVE_CATEGORIES)
+    .map(function (category) { return category.toLowerCase(); });
+  const seen = new Set();
+  return Array.from(new Set(categories))
+    .filter(function (category) {
+      const normalized = category.toLowerCase();
+      if (normalized === 'sleep' ||
+          specialCategories.indexOf(normalized) !== -1 ||
+          seen.has(normalized)) {
+        return false;
+      }
+      seen.add(normalized);
+      return true;
+    });
 }
 
 function getConfiguredCategories_() {

@@ -17,6 +17,27 @@ enum SessionTimerMode: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 }
 
+enum ActivityClassification: String, CaseIterable, Identifiable {
+    case productive = "Productive"
+    case unproductive = "Unproductive"
+    case personal = "Personal"
+
+    var id: String { rawValue }
+
+    static func forCategory(_ category: String) -> ActivityClassification? {
+        switch category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "business", "studies":
+            return .productive
+        case "entertainment":
+            return .unproductive
+        case "sleep":
+            return nil
+        default:
+            return .personal
+        }
+    }
+}
+
 enum TimerClockFormatter {
     static func string(from elapsed: TimeInterval) -> String {
         let totalSeconds = max(0, Int(elapsed))
@@ -40,6 +61,7 @@ struct TrackedSession: Codable, Identifiable {
     let startedAt: Date
     let timerMode: SessionTimerMode
     let estimatedDurationMinutes: Int?
+    let estimatedDurationSeconds: Int?
     var endedAt: Date?
     var elapsedBeforePause: TimeInterval
     var lastResumedAt: Date?
@@ -59,6 +81,7 @@ struct TrackedSession: Codable, Identifiable {
         startedAt: Date,
         timerMode: SessionTimerMode = .stopwatch,
         estimatedDurationMinutes: Int? = nil,
+        estimatedDurationSeconds: Int? = nil,
         endedAt: Date? = nil,
         elapsedBeforePause: TimeInterval = 0,
         lastResumedAt: Date? = nil,
@@ -70,7 +93,10 @@ struct TrackedSession: Codable, Identifiable {
         self.category = category
         self.startedAt = startedAt
         self.timerMode = timerMode
-        self.estimatedDurationMinutes = estimatedDurationMinutes
+        self.estimatedDurationSeconds = estimatedDurationSeconds ??
+            estimatedDurationMinutes.map { $0 * 60 }
+        self.estimatedDurationMinutes = estimatedDurationMinutes ??
+            estimatedDurationSeconds.map { $0 / 60 }
         self.endedAt = endedAt
         self.elapsedBeforePause = elapsedBeforePause
         self.lastResumedAt = lastResumedAt
@@ -105,6 +131,7 @@ struct TrackedSession: Codable, Identifiable {
         case startedAt
         case timerMode
         case estimatedDurationMinutes
+        case estimatedDurationSeconds
         case endedAt
         case elapsedBeforePause
         case lastResumedAt
@@ -119,7 +146,10 @@ struct TrackedSession: Codable, Identifiable {
         category = try values.decode(String.self, forKey: .category)
         startedAt = try values.decode(Date.self, forKey: .startedAt)
         timerMode = try values.decodeIfPresent(SessionTimerMode.self, forKey: .timerMode) ?? .stopwatch
-        estimatedDurationMinutes = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationMinutes)
+        let legacyMinutes = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationMinutes)
+        let preciseSeconds = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationSeconds)
+        estimatedDurationSeconds = preciseSeconds ?? legacyMinutes.map { $0 * 60 }
+        estimatedDurationMinutes = legacyMinutes ?? preciseSeconds.map { $0 / 60 }
         endedAt = try values.decodeIfPresent(Date.self, forKey: .endedAt)
         elapsedBeforePause = try values.decodeIfPresent(TimeInterval.self, forKey: .elapsedBeforePause) ?? 0
         lastResumedAt = try values.decodeIfPresent(Date.self, forKey: .lastResumedAt)
