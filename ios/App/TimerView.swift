@@ -6,6 +6,7 @@ struct TimerView: View {
     @StateObject private var store = TimerStore()
     @State private var activity = ""
     @State private var category = ActivityCategory.business.rawValue
+    @State private var visibleRecentSessionCount = 10
 
     var body: some View {
         TabView {
@@ -21,7 +22,8 @@ struct TimerView: View {
             TrackerSettingsView(store: store)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
-        .tint(.green)
+        .tint(TrackerTheme.accent)
+        .preferredColorScheme(.dark)
         .onOpenURL { url in
             GIDSignIn.sharedInstance.handle(url)
         }
@@ -57,7 +59,7 @@ struct TimerView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             TimelineView(.periodic(from: .now, by: 1)) { context in
-                                Text(timerText(elapsed: activeSession.elapsed(at: context.date)))
+                                Text(TimerClockFormatter.string(from: activeSession.elapsed(at: context.date)))
                                     .font(.system(size: 36, weight: .semibold, design: .rounded))
                                     .monospacedDigit()
                                     .accessibilityLabel("Elapsed time")
@@ -66,9 +68,18 @@ struct TimerView: View {
                                 Button {
                                     Task { await store.togglePause() }
                                 } label: {
-                                    Label(activeSession.isPaused ? "Resume" : "Pause", systemImage: activeSession.isPaused ? "play.fill" : "pause.fill")
+                                    HStack(spacing: 8) {
+                                        Image(systemName: activeSession.isPaused ? "play.fill" : "pause.fill")
+                                            .contentTransition(.identity)
+                                        Text(activeSession.isPaused ? "Resume" : "Pause")
+                                    }
                                         .frame(maxWidth: .infinity)
                                         .font(.headline)
+                                }
+                                .accessibilityLabel(activeSession.isPaused ? "Resume timer" : "Pause timer")
+                                .transaction { transaction in
+                                    transaction.animation = nil
+                                    transaction.disablesAnimations = true
                                 }
                                 .buttonStyle(.bordered)
 
@@ -110,14 +121,24 @@ struct TimerView: View {
                         Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(store.sessions.prefix(10)) { session in
+                        ForEach(store.sessions.prefix(visibleRecentSessionCount)) { session in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(session.activity)
                                     .font(.headline)
-                                Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(timerText(elapsed: session.duration))")
+                                Text("\(session.category) · \(session.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(TimerClockFormatter.string(from: session.duration))")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                        }
+                        if store.sessions.count > visibleRecentSessionCount {
+                            Button("Show \(min(10, store.sessions.count - visibleRecentSessionCount)) more") {
+                                visibleRecentSessionCount = min(
+                                    visibleRecentSessionCount + 10,
+                                    store.sessions.count
+                                )
+                            }
+                            .frame(maxWidth: .infinity)
+                            .foregroundStyle(TrackerTheme.accent)
                         }
                     }
                 }
@@ -134,11 +155,4 @@ struct TimerView: View {
         )
     }
 
-    private func timerText(elapsed: TimeInterval) -> String {
-        let totalSeconds = max(0, Int(elapsed))
-        let hours = totalSeconds / 3_600
-        let minutes = (totalSeconds % 3_600) / 60
-        let seconds = totalSeconds % 60
-        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
-    }
 }

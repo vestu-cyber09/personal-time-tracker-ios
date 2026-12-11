@@ -156,6 +156,7 @@ struct TrackerDashboardView: View {
     @State private var customStart = Date()
     @State private var customEnd = Date()
     @State private var now = Date()
+    @State private var visibleRecentSessionCount = 10
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -276,7 +277,7 @@ struct TrackerDashboardView: View {
                                 x: .value("Day", item.day.start, unit: .day),
                                 y: .value("Tracked minutes", item.seconds / 60)
                             )
-                            .foregroundStyle(Color.green.gradient)
+                            .foregroundStyle(TrackerTheme.accent.gradient)
                         }
                         .frame(height: 210)
                         .chartYAxisLabel("Minutes")
@@ -306,14 +307,27 @@ struct TrackerDashboardView: View {
                         Text("No sessions in this date range.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(filteredSessions.prefix(20)) { session in
+                        ForEach(filteredSessions.prefix(visibleRecentSessionCount)) { session in
                             sessionRow(session)
+                        }
+                        if filteredSessions.count > visibleRecentSessionCount {
+                            Button("Show \(min(10, filteredSessions.count - visibleRecentSessionCount)) more") {
+                                visibleRecentSessionCount = min(
+                                    visibleRecentSessionCount + 10,
+                                    filteredSessions.count
+                                )
+                            }
+                            .frame(maxWidth: .infinity)
+                            .foregroundStyle(TrackerTheme.accent)
                         }
                     }
                 }
             }
             .navigationTitle("Your time")
             .refreshable { await store.synchronize() }
+            .onChange(of: period) { _ in visibleRecentSessionCount = 10 }
+            .onChange(of: customStart) { _ in visibleRecentSessionCount = 10 }
+            .onChange(of: customEnd) { _ in visibleRecentSessionCount = 10 }
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
             }
@@ -340,7 +354,7 @@ struct TrackerDashboardView: View {
                     x: .value("Category", item.category),
                     y: .value("Tracked minutes", item.seconds / 60)
                 )
-                .foregroundStyle(Color.green.gradient)
+                .foregroundStyle(TrackerTheme.accent.gradient)
             }
             .chartLegend(.hidden)
         }
@@ -550,7 +564,7 @@ struct SleepTrackerView: View {
                                 x: .value("Sleep hours", point.sleepHours),
                                 y: .value("Productive hours", point.productiveHours)
                             )
-                            .foregroundStyle(Color.green)
+                            .foregroundStyle(TrackerTheme.accent)
                         }
                         .frame(height: 220)
                         .chartXAxisLabel("Sleep hours")
@@ -570,7 +584,7 @@ struct SleepTrackerView: View {
                                     x: .value("Sleep range", band.title),
                                     y: .value("Average productive hours", average)
                                 )
-                                .foregroundStyle(Color.teal.gradient)
+                                .foregroundStyle(TrackerTheme.accent.gradient)
                             }
                         }
                         .frame(height: 210)

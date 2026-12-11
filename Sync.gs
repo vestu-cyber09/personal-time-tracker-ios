@@ -38,6 +38,13 @@ function saveSleepRecord(payload, idToken) {
   return saveSleepRecord_(payload);
 }
 
+function authorizeTrackerOwnerEmailAccess_() {
+  const ownerEmail = Session.getEffectiveUser().getEmail();
+  if (!ownerEmail) {
+    throw new Error('The tracker owner account could not be verified.');
+  }
+}
+
 function doPost(event) {
   try {
     if (!event || !event.postData || typeof event.postData.contents !== 'string') {

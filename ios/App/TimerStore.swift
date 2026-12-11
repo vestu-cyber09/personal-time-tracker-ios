@@ -290,8 +290,17 @@ final class TimerStore: ObservableObject {
             try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
             syncMessage = "Synced with your Google Sheet."
         } catch {
-            syncMessage = "Sync is waiting: \(error.localizedDescription)"
+            syncMessage = syncFailureMessage(for: error)
         }
+    }
+
+    private func syncFailureMessage(for error: Error) -> String {
+        let details = error.localizedDescription
+        if details.localizedCaseInsensitiveContains("userinfo.email") ||
+            details.localizedCaseInsensitiveContains("Session.getEffectiveUser") {
+            return "One-time setup needed: run authorizeTrackerOwnerEmailAccess_ in Apps Script, then tap Sync now."
+        }
+        return "Sync is waiting: \(details)"
     }
 
     private func restoreGoogleSignIn() {

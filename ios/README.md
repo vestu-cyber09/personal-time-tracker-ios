@@ -38,6 +38,8 @@ relying on the Live Activity on the phone.
 Before using Google sync, configure the iOS and web OAuth client IDs and the
 Apps Script web app URL in the app configuration, and configure the matching
 OAuth client IDs in `Sync.gs`. Do not publish a build with placeholder values.
+After deploying the Apps Script project, run `authorizeTrackerOwnerEmailAccess_`
+once from the Apps Script editor as the owner and approve its requested scopes.
 
 ## Generate the Xcode project on macOS
 

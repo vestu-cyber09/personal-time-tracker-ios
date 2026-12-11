@@ -10,6 +10,22 @@ enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 }
 
+enum TimerClockFormatter {
+    static func string(from elapsed: TimeInterval) -> String {
+        let totalSeconds = max(0, Int(elapsed))
+        let hours = totalSeconds / 3_600
+        let minutes = hours > 0
+            ? (totalSeconds % 3_600) / 60
+            : totalSeconds / 60
+        let seconds = totalSeconds % 60
+
+        if hours > 0 {
+            return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
 struct TrackedSession: Codable, Identifiable {
     let id: String
     let activity: String

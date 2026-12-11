@@ -23,6 +23,7 @@ targets:
       - path: App/GoogleOAuthConfiguration.swift
       - path: Shared/TimerSession.swift
       - path: Shared/TimerActivityAttributes.swift
+      - path: Shared/TrackerTheme.swift
       - path: Shared/TimerControlIntents.swift
     dependencies:
       - package: GoogleSignIn
@@ -42,6 +43,7 @@ targets:
       - path: Widget/TimeTrackerLiveActivity.swift
       - path: Shared/TimerSession.swift
       - path: Shared/TimerActivityAttributes.swift
+      - path: Shared/TrackerTheme.swift
       - path: Shared/TimerControlIntents.swift
     settings:
       base:
