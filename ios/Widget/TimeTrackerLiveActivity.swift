@@ -14,7 +14,7 @@ struct TimeTrackerLiveActivity: Widget {
                     expandsWidth: false
                 )
                 Spacer(minLength: 8)
-                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                clockStyleElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.system(size: 32, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -37,7 +37,7 @@ struct TimeTrackerLiveActivity: Widget {
                             expandsWidth: false
                         )
                         Spacer(minLength: 8)
-                        elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                        clockStyleElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                             .font(.system(size: 28, weight: .medium, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
@@ -76,6 +76,25 @@ struct TimeTrackerLiveActivity: Widget {
         let displayStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
         let displayEnd = state.isPaused ? segmentStart : Date.distantFuture
         return Text(timerInterval: displayStart...displayEnd, countsDown: false)
+    }
+
+    private func clockStyleElapsedTime(
+        state: TimerActivityAttributes.ContentState,
+        startedAt: Date
+    ) -> some View {
+        let segmentStart = state.segmentStartedAt ?? startedAt
+        return TimelineView(.periodic(from: .now, by: state.isPaused ? 60 : 0.1)) { context in
+            let elapsed = max(
+                0,
+                state.elapsedBeforePause + (state.isPaused ? 0 : context.date.timeIntervalSince(segmentStart))
+            )
+            let totalCentiseconds = Int(elapsed * 100)
+            let totalMinutes = totalCentiseconds / 6_000
+            let seconds = (totalCentiseconds / 100) % 60
+            let centiseconds = totalCentiseconds % 100
+            let display = String(format: "%02d:%02d.%02d", totalMinutes, seconds, centiseconds)
+            Text(display)
+        }
     }
 
     @ViewBuilder
