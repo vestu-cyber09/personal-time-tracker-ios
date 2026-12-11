@@ -22,6 +22,7 @@ struct TimeTrackerLiveActivity: Widget {
                     .foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .activityBackgroundTint(.black)
@@ -42,9 +43,10 @@ struct TimeTrackerLiveActivity: Widget {
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(minWidth: 112, alignment: .trailing)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                             .foregroundStyle(.orange)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
                 }
             } compactLeading: {
