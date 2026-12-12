@@ -188,7 +188,7 @@ function getTimerAppData_() {
     if (!dashboard) {
       throw new Error('The Dashboard sheet was not found.');
     }
-    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v3') {
+    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v4') {
       initializeDashboardProductivitySection_(dashboard);
     }
     const activeSessions = sessions.filter(function (session) {

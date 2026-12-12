@@ -7,6 +7,10 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 
 function makeContext(additionalContext = {}) {
   const context = {
+    Charts: {
+      ChartType: { COLUMN: 'COLUMN', PIE: 'PIE' },
+      ChartHiddenDimensionStrategy: { SHOW_BOTH: 'SHOW_BOTH' }
+    },
     Utilities: {
       parseDate(value, _timeZone, format) {
         const timestamp = format === 'yyyy-MM-dd'
@@ -26,6 +30,7 @@ function makeSleepSheet(headers, existingRow = []) {
   const originalRow = existingRow.slice();
   const headerRow = headers.slice();
   const writes = [];
+  const charts = [];
   const sheet = {
     getRange(row, column, rowCount, columnCount) {
       return {
@@ -59,6 +64,29 @@ function makeSleepSheet(headers, existingRow = []) {
         setFormula() { return this; }
       };
     },
+    getCharts() { return charts.slice(); },
+    newChart() {
+      const config = { ranges: [], options: {} };
+      return {
+        setChartType(type) { config.type = type; return this; },
+        addRange(range) { config.ranges.push(range); return this; },
+        setHiddenDimensionStrategy(value) { config.strategy = value; return this; },
+        setOption(name, value) { config.options[name] = value; return this; },
+        setPosition(row, column) { config.position = [row, column]; return this; },
+        build() {
+          return {
+            config,
+            getContainerInfo() {
+              return {
+                getAnchorRow() { return config.position[0]; },
+                getAnchorColumn() { return config.position[1]; }
+              };
+            }
+          };
+        }
+      };
+    },
+    insertChart(chart) { charts.push(chart); },
     getLastRow() { return existingRow.length ? 2 : 1; },
     setColumnWidth() {},
     setColumnWidths() {},
@@ -66,7 +94,7 @@ function makeSleepSheet(headers, existingRow = []) {
     getOriginalData() { return originalRow; },
     getHeaderData() { return headerRow; }
   };
-  return { sheet, writes };
+  return { sheet, writes, charts };
 }
 
 {
@@ -250,6 +278,10 @@ function makeSleepSheet(headers, existingRow = []) {
       };
     },
     insertChart(chart) { charts.push(chart); },
+    removeChart(chart) {
+      const index = charts.indexOf(chart);
+      if (index >= 0) charts.splice(index, 1);
+    },
     hideColumns() {}
   };
   const context = makeContext({
@@ -263,8 +295,10 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.initializeDashboardProductivitySection_(dashboard);
 
-  assert.equal(values.get('AL10'), 'productivity-analytics-v3');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v4');
   assert.equal(charts.length, 1);
+  assert.equal(charts[0].getContainerInfo().getAnchorRow(), 76);
+  assert.equal(charts[0].getContainerInfo().getAnchorColumn(), 7);
   assert.deepEqual(
     Array.from(builtCharts[0].config.options.colors),
     ['#33b86e', '#fa8c33', '#8b949e']
@@ -277,10 +311,66 @@ function makeSleepSheet(headers, existingRow = []) {
   assert.match(formulas.get('A87'), /'Sleep Log'!\$G\$2:\$G\$5000/);
   assert.match(formulas.get('AK75'), /'Sleep Log'!\$B\$2:\$B\$5000/);
 
-  values.set('AL10', 'productivity-analytics-v1');
+  values.set('AL10', 'productivity-analytics-v3');
   context.initializeDashboardProductivitySection_(dashboard);
-  assert.equal(values.get('AL10'), 'productivity-analytics-v3');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v4');
   assert.equal(charts.length, 1);
+
+  charts.splice(0, charts.length, {
+    getContainerInfo() {
+      return {
+        getAnchorRow() { return 75; },
+        getAnchorColumn() { return 7; }
+      };
+    }
+  });
+  values.set('AL10', 'productivity-analytics-v3');
+  context.initializeDashboardProductivitySection_(dashboard);
+  assert.equal(values.get('AL10'), 'productivity-analytics-v4');
+  assert.equal(charts.length, 1);
+  assert.equal(charts[0].getContainerInfo().getAnchorRow(), 76);
+}
+
+{
+  const charts = [];
+  const context = makeContext({
+    Charts: {
+      ChartType: { COLUMN: 'COLUMN' },
+      ChartHiddenDimensionStrategy: { SHOW_BOTH: 'SHOW_BOTH' }
+    }
+  });
+  const sheet = {
+    getCharts() { return charts.slice(); },
+    getRange(range) { return range; },
+    newChart() {
+      const config = { options: {}, ranges: [] };
+      return {
+        setChartType(type) { config.type = type; return this; },
+        addRange(range) { config.ranges.push(range); return this; },
+        setHiddenDimensionStrategy(strategy) { config.strategy = strategy; return this; },
+        setOption(name, value) { config.options[name] = value; return this; },
+        setPosition(row, column) { config.position = [row, column]; return this; },
+        build() {
+          return {
+            config,
+            getContainerInfo() {
+              return {
+                getAnchorRow() { return config.position[0]; },
+                getAnchorColumn() { return config.position[1]; }
+              };
+            }
+          };
+        }
+      };
+    },
+    insertChart(chart) { charts.push(chart); }
+  };
+
+  context.ensureSleepHistoryChart_(sheet);
+  context.ensureSleepHistoryChart_(sheet);
+  assert.equal(charts.length, 1);
+  assert.deepEqual(charts[0].config.ranges, ['A1:A5000', 'D1:D5000']);
+  assert.equal(charts[0].config.options.title, 'Sleep duration history');
 }
 
 console.log('Sleep analytics tests passed.');

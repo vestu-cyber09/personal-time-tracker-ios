@@ -603,8 +603,7 @@ function getSessionsSheet_() {
 
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    sheet.getRange(2, 4, lastRow - 1, 2)
-      .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+    sheet.getRange('D:E').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   }
   return sheet;
 }
@@ -625,7 +624,9 @@ function getOrCreateSleepSheet_(spreadsheet) {
   }
 
   sheet.setFrozenRows(0);
-  return ensureSleepSheetHeaders_(sheet);
+  ensureSleepSheetHeaders_(sheet);
+  ensureSleepHistoryChart_(sheet);
+  return sheet;
 }
 
 function getSleepSheet_() {
@@ -634,7 +635,33 @@ function getSleepSheet_() {
   if (!sheet) {
     throw new Error('The Sleep Log sheet was not found. Run setupSleepTracking_ from the Apps Script editor.');
   }
-  return ensureSleepSheetHeaders_(sheet);
+  ensureSleepSheetHeaders_(sheet);
+  ensureSleepHistoryChart_(sheet);
+  return sheet;
+}
+
+function ensureSleepHistoryChart_(sheet) {
+  const alreadyExists = sheet.getCharts().some(function (chart) {
+    const anchor = chart.getContainerInfo();
+    return anchor.getAnchorRow() === 1 && anchor.getAnchorColumn() === 8;
+  });
+  if (alreadyExists) {
+    return;
+  }
+  sheet.insertChart(sheet.newChart()
+    .setChartType(Charts.ChartType.COLUMN)
+    .addRange(sheet.getRange('A1:A5000'))
+    .addRange(sheet.getRange('D1:D5000'))
+    .setHiddenDimensionStrategy(Charts.ChartHiddenDimensionStrategy.SHOW_BOTH)
+    .setOption('title', 'Sleep duration history')
+    .setOption('legend', { position: 'none' })
+    .setOption('hAxis', { title: 'Wake-up date', format: 'MMM d' })
+    .setOption('vAxis', { title: 'Sleep duration (minutes)' })
+    .setOption('colors', ['#33b86e'])
+    .setOption('width', 520)
+    .setOption('height', 300)
+    .setPosition(1, 8, 0, 0)
+    .build());
 }
 
 function ensureSleepSheetHeaders_(sheet) {
@@ -689,8 +716,7 @@ function ensureSleepSheetHeaders_(sheet) {
   }
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
-    sheet.getRange(2, 2, lastRow - 1, 2)
-      .setNumberFormat('yyyy-mm-dd h:mm AM/PM');
+    sheet.getRange('B:C').setNumberFormat('yyyy-mm-dd h:mm AM/PM');
   }
   return sheet;
 }
@@ -1430,12 +1456,13 @@ function initializeDashboardSleepSection_(dashboard) {
 }
 
 function initializeDashboardProductivitySection_(dashboard) {
-  const marker = 'productivity-analytics-v3';
+  const marker = 'productivity-analytics-v4';
   const markerCell = dashboard.getRange('AL10');
   const existingMarker = markerCell.getValue();
   const knownPreviousMarker = [
     'productivity-analytics-v1',
-    'productivity-analytics-v2'
+    'productivity-analytics-v2',
+    'productivity-analytics-v3'
   ].indexOf(existingMarker) !== -1;
   if (existingMarker !== marker && !knownPreviousMarker) {
     const reservedValues = dashboard.getRange('AG10:AL377').getValues();
@@ -1612,10 +1639,16 @@ function ensureDashboardCategoryChartColors_(dashboard) {
 }
 
 function ensureDashboardProductivityChart_(dashboard) {
-  const alreadyExists = dashboard.getCharts().some(function (chart) {
+  let alreadyExists = false;
+  dashboard.getCharts().forEach(function (chart) {
     const anchor = chart.getContainerInfo();
-    return anchor.getAnchorRow() === 75 &&
-      anchor.getAnchorColumn() === 7;
+    if (anchor.getAnchorColumn() === 7 &&
+        anchor.getAnchorRow() === 75) {
+      dashboard.removeChart(chart);
+    } else if (anchor.getAnchorRow() === 76 &&
+               anchor.getAnchorColumn() === 7) {
+      alreadyExists = true;
+    }
   });
   if (alreadyExists) {
     return;
@@ -1629,7 +1662,7 @@ function ensureDashboardProductivityChart_(dashboard) {
     .setOption('colors', ['#33b86e', '#fa8c33', '#8b949e'])
     .setOption('width', 430)
     .setOption('height', 240)
-    .setPosition(75, 7, 0, 0)
+    .setPosition(76, 7, 0, 0)
     .build());
 }
 

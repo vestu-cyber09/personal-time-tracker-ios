@@ -798,6 +798,10 @@ struct TrackerDashboardView: View {
                                         )
                                         .foregroundStyle(by: .value("Category", item.category))
                                     }
+                                    .chartXScale(
+                                        domain: selectedDailyTotal.day.start...selectedDailyTotal.day.end
+                                    )
+                                    .chartYScale(domain: 0...60)
                                     .chartForegroundStyleScale(
                                         domain: Array(Set(hourlyCategoryTotals.map(\.category))).sorted(),
                                         range: Array(Set(hourlyCategoryTotals.map(\.category))).sorted()
