@@ -27,7 +27,8 @@ jobs:
 
       - name: Test morning routine matching
         run: |
-          swiftc ios/Shared/TimerSession.swift ios/Tests/MorningRoutineResolverTests.swift \
+          cp ios/Tests/MorningRoutineResolverTests.swift "$RUNNER_TEMP/main.swift"
+          swiftc ios/Shared/TimerSession.swift "$RUNNER_TEMP/main.swift" \
             -o "$RUNNER_TEMP/morning-routine-tests"
           "$RUNNER_TEMP/morning-routine-tests"
 
