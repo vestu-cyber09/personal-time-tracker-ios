@@ -31,13 +31,6 @@ enum TrackerPalette {
         }
     }
 
-    private struct SleepDetail: Identifiable {
-        let id: String
-        let wakeUp: Date
-        let duration: TimeInterval
-        let routine: MorningRoutineSummary
-    }
-
     static func classificationColor(_ classification: ActivityClassification) -> Color {
         switch classification {
         case .productive:
@@ -600,6 +593,13 @@ private struct SleepDay: Identifiable {
             DateInterval(start: $0.sleepStart, end: $0.wakeUp)
         })
     }
+}
+
+private struct SleepDetail: Identifiable {
+    let id: String
+    let wakeUp: Date
+    let duration: TimeInterval
+    let routine: MorningRoutineSummary
 }
 
 private struct ClassificationTotal: Identifiable {
