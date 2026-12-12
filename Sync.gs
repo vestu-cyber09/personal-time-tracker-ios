@@ -39,6 +39,31 @@ function saveSleepRecord(payload, idToken) {
   return saveSleepRecord_(payload);
 }
 
+function refreshActiveSessionDurationForTrigger() {
+  const session = refreshActiveSessionDuration_();
+  if (!session || session.status !== 'Active') {
+    return { updated: false };
+  }
+  return {
+    updated: true,
+    sessionId: session.id,
+    durationMinutes: session.durationMinutes
+  };
+}
+
+function installActiveSessionRefreshTrigger() {
+  const handler = 'refreshActiveSessionDurationForTrigger';
+  const existing = ScriptApp.getProjectTriggers().some(function (trigger) {
+    return trigger.getHandlerFunction() === handler;
+  });
+  if (existing) {
+    return 'The 10-minute active-session refresh is already installed.';
+  }
+
+  ScriptApp.newTrigger(handler).timeBased().everyMinutes(10).create();
+  return 'The active session will refresh in Google Sheets about every 10 minutes.';
+}
+
 function authorizeTrackerOwnerEmailAccess() {
   if (!Session.getEffectiveUser().getEmail()) {
     throw new Error('The tracker owner account could not be verified.');
@@ -79,6 +104,13 @@ function doPost(event) {
       break;
     case 'resumeSession':
       result = resumeSession_(parameters[0], parameters[1]);
+      break;
+    case 'refreshActiveSessionDuration':
+      validateSessionId_(parameters[0]);
+      result = refreshActiveSessionDuration_(parameters[0]);
+      if (!result) {
+        throw new Error('The active session could not be found.');
+      }
       break;
     case 'importCompletedSession':
       result = importCompletedSession_(parameters[0]);
@@ -471,7 +503,55 @@ function validateImportedSegments_(segments, startTime, endTime, durationMinutes
   return validatedSegments;
 }
 
-function getSessionSegmentsSheet_() {
+function refreshActiveSessionDuration_(sessionId) {
+  if (sessionId !== undefined) {
+    validateSessionId_(sessionId);
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sessionsSheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_(true);
+    backfillSessionSegments_(sessionsSheet, segmentsSheet);
+    const segmentRecords = readSessionSegments_(segmentsSheet);
+    const records = readSessionRecords_(sessionsSheet, segmentRecords);
+    const activeRecords = records.filter(function (record) {
+      return record.status === 'Active' || record.status === 'Paused';
+    });
+    if (activeRecords.length > 1) {
+      throw new Error('The Sessions sheet contains more than one active or paused session.');
+    }
+
+    const record = sessionId === undefined
+      ? activeRecords[0]
+      : records.find(function (item) { return item.id === sessionId; });
+    if (!record) {
+      if (sessionId !== undefined) {
+        throw new Error('The requested session was not found.');
+      }
+      return null;
+    }
+
+    const segments = sessionSegmentsFor_(segmentRecords, record.id);
+    if (record.status !== 'Active') {
+      return toSessionObject_(record, segments);
+    }
+
+    const durationMinutes = sessionElapsedMilliseconds_(segments, new Date()) / 60000;
+    sessionsSheet.getRange(record.rowNumber, 6)
+      .setValue(durationMinutes)
+      .setNumberFormat('0.00');
+    SpreadsheetApp.flush();
+    return toSessionObject_(Object.assign({}, record, {
+      durationMinutes: durationMinutes
+    }), segments);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getSessionSegmentsSheet_(skipNormalization) {
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
   let sheet = spreadsheet.getSheetByName(SESSION_SEGMENTS_SHEET_NAME);
   if (!sheet) {
@@ -488,11 +568,11 @@ function getSessionSegmentsSheet_() {
   })) {
     throw new Error('The Session Segments sheet headers do not match the required schema.');
   }
-  if (!sheet.isSheetHidden()) {
+  if (!skipNormalization && !sheet.isSheetHidden()) {
     sheet.hideSheet();
   }
   const lastRow = sheet.getLastRow();
-  if (lastRow > 1) {
+  if (!skipNormalization && lastRow > 1) {
     sheet.getRange(2, 3, lastRow - 1, 2)
       .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   }

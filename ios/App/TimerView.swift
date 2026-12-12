@@ -68,7 +68,11 @@ struct TimerView: View {
         } message: {
             Text(store.errorMessage ?? "An unknown error occurred.")
         }
+        .onAppear {
+            store.setAppIsForeground(scenePhase == .active)
+        }
         .onChange(of: scenePhase) { phase in
+            store.setAppIsForeground(phase == .active)
             if phase == .active {
                 store.refreshFromPersistence()
                 Task { await store.synchronize() }

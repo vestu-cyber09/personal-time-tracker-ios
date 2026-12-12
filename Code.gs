@@ -1319,6 +1319,21 @@ function removeSpreadsheetCharts_(spreadsheet) {
   return removedChartCount;
 }
 
+function applySpreadsheetMaintenance() {
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const removedChartCount = removeSpreadsheetCharts_(spreadsheet);
+  const dashboard = spreadsheet.getSheetByName(DASHBOARD_SHEET_NAME);
+  if (!dashboard) {
+    throw new Error('The Dashboard sheet was not found.');
+  }
+  initializeDashboardProductivitySection_(dashboard);
+  SpreadsheetApp.flush();
+  return {
+    removedChartCount: removedChartCount,
+    productivityLayout: dashboard.getRange('AL10').getValue()
+  };
+}
+
 function updateDashboardSummary_(dashboard) {
   dashboard.getRange('A10:B10').clearContent();
   dashboard.getRange('C4').setFormula(

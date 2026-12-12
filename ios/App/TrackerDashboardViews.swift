@@ -2492,7 +2492,7 @@ struct TrackerSettingsView: View {
                     }
                 }
                 Section {
-                    Text("Your timer sessions are stored in Google Sheets, and the dashboard is built from that data. Changes sync when you use the app and when it refreshes.")
+                    Text("Timer actions sync to Google Sheets when saved. While Truth is open, the active duration refreshes about every minute; while it is closed, Apps Script refreshes the saved duration about every 10 minutes. Changes still waiting on your iPhone sync when you next open Truth.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

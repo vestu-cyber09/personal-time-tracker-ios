@@ -23,6 +23,10 @@ final class TimerStore: ObservableObject {
     private var googleUser: GIDGoogleUser?
     private var liveActivity: Activity<TimerActivityAttributes>?
     private var isSyncing = false
+    private var isActiveDurationSyncing = false
+    private var isAppForeground = false
+    private var foregroundSyncTask: Task<Void, Never>?
+    private var foregroundSyncGeneration = UUID()
 
     init() {
         refreshFromPersistence()
@@ -30,6 +34,37 @@ final class TimerStore: ObservableObject {
     }
 
     var isSignedIn: Bool { googleUser != nil }
+
+    func setAppIsForeground(_ isForeground: Bool) {
+        isAppForeground = isForeground
+        if !isForeground {
+            foregroundSyncGeneration = UUID()
+            foregroundSyncTask?.cancel()
+            foregroundSyncTask = nil
+            return
+        }
+        guard foregroundSyncTask == nil else { return }
+
+        let generation = UUID()
+        foregroundSyncGeneration = generation
+        foregroundSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 60_000_000_000)
+                } catch {
+                    break
+                }
+                guard let self,
+                      self.isAppForeground,
+                      self.foregroundSyncGeneration == generation else {
+                    break
+                }
+                await self.syncActiveSessionDuration()
+            }
+            guard let self, self.foregroundSyncGeneration == generation else { return }
+            self.foregroundSyncTask = nil
+        }
+    }
 
     func signIn() {
         guard let presenter = presentingViewController() else {
@@ -349,6 +384,39 @@ final class TimerStore: ObservableObject {
             return "One-time setup needed: run authorizeTrackerOwnerEmailAccess in Apps Script, then tap Sync now."
         }
         return "Sync is waiting: \(details)"
+    }
+
+    private func syncActiveSessionDuration() async {
+        guard isAppForeground,
+              !isSyncing,
+              !isActiveDurationSyncing,
+              let session = activeSession,
+              !session.isPaused,
+              googleUser != nil else {
+            return
+        }
+
+        isActiveDurationSyncing = true
+        defer { isActiveDurationSyncing = false }
+
+        do {
+            let idToken = try await freshIDToken()
+            let cloudSession: CloudSession = try await syncClient.request(
+                action: "refreshActiveSessionDuration",
+                parameters: [session.id],
+                idToken: idToken
+            )
+            guard cloudSession.id == session.id else {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            if cloudSession.status != "Active" {
+                await synchronize()
+                return
+            }
+            syncMessage = "Synced with your Google Sheet."
+        } catch {
+            syncMessage = syncFailureMessage(for: error)
+        }
     }
 
     private func restoreGoogleSignIn() {

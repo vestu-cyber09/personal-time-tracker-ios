@@ -1,1 +1,10 @@
+**/**
+!appsscript.json
+!**/*.gs
+!**/*.js
+!**/*.html
+.git/**
+.github/**
+BuildArtifacts/**
+ios/**
 tests/**

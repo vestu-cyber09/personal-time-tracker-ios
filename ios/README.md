@@ -15,7 +15,11 @@ VESTU website is not part of this project.
 
 Timer and sleep changes are sent to Apps Script when the action is saved.
 The app also syncs when it returns to the foreground or when you pull to refresh.
-iOS does not keep the app running for continuous background polling.
+While the app is open, it refreshes the active session duration about once a
+minute. iOS does not keep the app running for continuous background polling.
+An Apps Script time-driven trigger can update the already-saved active session
+in the Sheet about every 10 minutes while the app is closed; it cannot upload
+changes that have not yet left the phone.
 
 ## Build and signing limits
 
@@ -40,6 +44,9 @@ Apps Script web app URL in the app configuration, and configure the matching
 OAuth client IDs in `Sync.gs`. Do not publish a build with placeholder values.
 After deploying the Apps Script project, run `authorizeTrackerOwnerEmailAccess`
 once from the Apps Script editor as the owner and approve its requested scopes.
+Run `installActiveSessionRefreshTrigger` once from the Apps Script editor to
+enable the 10-minute active-session refresh, then approve Google's authorization
+prompt.
 
 ## Generate the Xcode project on macOS
 
