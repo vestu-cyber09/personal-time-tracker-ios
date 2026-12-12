@@ -20,7 +20,6 @@ struct TimerView: View {
     @State private var estimateSeconds = 0
     @State private var includesEstimate = false
     @State private var visibleRecentSessionCount = 10
-    @State private var openSwipeRowID: String?
     @State private var isSelectingRecentSessions = false
     @State private var selectedRecentSessionIDs = Set<String>()
     @State private var selectedRecentSession: TrackedSession?
@@ -86,7 +85,6 @@ struct TimerView: View {
             }
         }
         .onChange(of: selectedTab) { tab in
-            openSwipeRowID = nil
             if tab != .session {
                 cancelRecentSessionSelection()
             }
@@ -259,50 +257,46 @@ struct TimerView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(store.sessions.prefix(visibleRecentSessionCount)) { session in
-                            SwipeToDeleteRow(
-                                id: session.id,
-                                openRowID: $openSwipeRowID,
-                                isEnabled: !isSelectingRecentSessions && !isDeletingSessions,
-                                deleteColor: .green,
-                                onDelete: {
-                                    sessionsPendingDeletion = [session.id]
-                                    isDeleteConfirmationPresented = true
+                            HStack(spacing: 12) {
+                                if isSelectingRecentSessions {
+                                    Image(systemName: selectedRecentSessionIDs.contains(session.id)
+                                        ? "checkmark.circle.fill"
+                                        : "circle")
+                                        .foregroundStyle(
+                                            selectedRecentSessionIDs.contains(session.id)
+                                                ? TrackerTheme.accent
+                                                : Color.secondary
+                                        )
                                 }
-                            ) {
-                                HStack(spacing: 12) {
-                                    if isSelectingRecentSessions {
-                                        Image(systemName: selectedRecentSessionIDs.contains(session.id)
-                                            ? "checkmark.circle.fill"
-                                            : "circle")
-                                            .foregroundStyle(
-                                                selectedRecentSessionIDs.contains(session.id)
-                                                    ? TrackerTheme.accent
-                                                    : Color.secondary
-                                            )
-                                    }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(session.activity)
-                                            .font(.headline)
-                                        Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt)) · \(TimerClockFormatter.string(from: session.duration))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(session.activity)
+                                        .font(.headline)
+                                    Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt)) · \(TimerClockFormatter.string(from: session.duration))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                                .contentShape(Rectangle())
-                                .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
-                                .onLongPressGesture {
-                                    guard !isDeletingSessions else { return }
-                                    isSelectingRecentSessions = true
-                                    selectedRecentSessionIDs.insert(session.id)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .contentShape(Rectangle())
+                            .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
+                            .onLongPressGesture {
+                                guard !isDeletingSessions else { return }
+                                isSelectingRecentSessions = true
+                                selectedRecentSessionIDs.insert(session.id)
+                            }
+                            .onTapGesture {
+                                guard !isDeletingSessions else { return }
+                                if isSelectingRecentSessions {
+                                    toggleRecentSessionSelection(session.id)
+                                } else {
+                                    selectedRecentSession = session
                                 }
-                                .onTapGesture {
-                                    guard !isDeletingSessions else { return }
-                                    if isSelectingRecentSessions {
-                                        toggleRecentSessionSelection(session.id)
-                                    } else {
-                                        selectedRecentSession = session
-                                    }
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    deleteRecentSessions([session.id])
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
                                 }
                             }
                         }
@@ -435,6 +429,11 @@ struct TimerView: View {
     private func deletePendingSessions() {
         let sessionIDs = sessionsPendingDeletion
         guard !sessionIDs.isEmpty else { return }
+        deleteRecentSessions(sessionIDs)
+    }
+
+    private func deleteRecentSessions(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty, !isDeletingSessions else { return }
         isDeletingSessions = true
         Task {
             let deleted = await store.deleteSessions(sessionIDs)
