@@ -726,10 +726,9 @@ private extension View {
             end: end,
             minimumSpan: minimumSpan
         )
-        return chartXScale(
-            domain: Date(timeIntervalSinceReferenceDate: visible.lowerBound)...
-                Date(timeIntervalSinceReferenceDate: visible.upperBound)
-        )
+        let lowerBound = Date(timeIntervalSinceReferenceDate: visible.lowerBound)
+        let upperBound = Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        return chartXScale(domain: lowerBound...upperBound)
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 ChartInteractionOverlay(
@@ -1420,8 +1419,9 @@ struct TrackerDashboardView: View {
             end: dailyChartFullRange.end.timeIntervalSinceReferenceDate,
             minimumSpan: 24 * 60 * 60
         )
-        return Date(timeIntervalSinceReferenceDate: visible.lowerBound)...
-            Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        let lowerBound = Date(timeIntervalSinceReferenceDate: visible.lowerBound)
+        let upperBound = Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        return lowerBound...upperBound
     }
 
     private var dailyChartAxisDayStride: Int {
@@ -1462,8 +1462,9 @@ struct TrackerDashboardView: View {
             end: dailyDetailTotal.day.end.timeIntervalSinceReferenceDate,
             minimumSpan: 60
         )
-        return Date(timeIntervalSinceReferenceDate: visible.lowerBound)...
-            Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        let lowerBound = Date(timeIntervalSinceReferenceDate: visible.lowerBound)
+        let upperBound = Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        return lowerBound...upperBound
     }
 
     private var detailedChartVisibleSpan: TimeInterval {
