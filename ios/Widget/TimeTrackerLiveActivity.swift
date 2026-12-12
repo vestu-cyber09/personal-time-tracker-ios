@@ -45,20 +45,15 @@ struct TimeTrackerLiveActivity: Widget {
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(modeLabel(for: context.state))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                        elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                            .font(.system(size: 28, weight: .medium, design: .rounded))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .foregroundStyle(TrackerTheme.accent)
-                    }
-                    .frame(minWidth: 112, alignment: .trailing)
-                    .frame(maxHeight: .infinity, alignment: .center)
-                    .padding(.trailing, 8)
+                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                        .font(.system(size: 32, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(TrackerTheme.accent)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .frame(maxHeight: .infinity, alignment: .center)
+                        .padding(.trailing, 8)
                 }
             } compactLeading: {
                 Image(systemName: modeSymbol(for: context.state))
@@ -134,9 +129,9 @@ struct TimeTrackerLiveActivity: Widget {
                 Button(intent: ToggleTimerPauseIntent(activityID: activityID)) {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
                         .contentTransition(.identity)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(TrackerTheme.accent)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .background(TrackerTheme.accent.opacity(0.18), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -148,9 +143,9 @@ struct TimeTrackerLiveActivity: Widget {
 
                 Button(intent: StopTimerIntent(activityID: activityID)) {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 44, height: 44)
                         .background(Color.primary.opacity(0.12), in: Circle())
                 }
                 .buttonStyle(.plain)
