@@ -61,7 +61,12 @@ struct TimerView: View {
         }
         .tint(TrackerTheme.accent)
         .onOpenURL { url in
-            GIDSignIn.sharedInstance.handle(url)
+            if let mode = TimerWidgetRoute.timerMode(from: url) {
+                selectedTab = .session
+                timerMode = mode
+            } else {
+                GIDSignIn.sharedInstance.handle(url)
+            }
         }
         .alert("Timer error", isPresented: errorPresented) {
             Button("OK", role: .cancel) {

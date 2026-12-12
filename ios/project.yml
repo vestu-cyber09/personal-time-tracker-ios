@@ -16,6 +16,7 @@ targets:
     platform: iOS
     sources:
       - path: App/PersonalTimeTrackerApp.swift
+      - path: App/ChartZoomState.swift
       - path: App/TimerView.swift
       - path: App/TimerStore.swift
       - path: App/TrackerDashboardViews.swift
@@ -43,6 +44,7 @@ targets:
     platform: iOS
     sources:
       - path: Widget/TimeTrackerLiveActivity.swift
+      - path: Widget/TimerHomeWidget.swift
       - path: Shared/TimerSession.swift
       - path: Shared/TimerActivityAttributes.swift
       - path: Shared/TrackerTheme.swift

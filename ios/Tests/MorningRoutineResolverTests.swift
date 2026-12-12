@@ -104,6 +104,49 @@ let invalidResult = MorningRoutineResolver.resolve(
 )
 precondition(invalidResult.firstActivityAt == nil)
 
+let stopwatchRoute = TimerWidgetRoute.url(for: .stopwatch)
+let timerRoute = TimerWidgetRoute.url(for: .timer)
+precondition(TimerWidgetRoute.timerMode(from: stopwatchRoute) == .stopwatch)
+precondition(TimerWidgetRoute.timerMode(from: timerRoute) == .timer)
+precondition(TimerWidgetRoute.timerMode(from: URL(string: "https://timer?mode=timer")!) == nil)
+precondition(TimerWidgetRoute.timerMode(from: URL(string: "truth://timer?mode=unknown")!) == nil)
+
+var chartZoom = ChartZoomState()
+let chartStart = 0.0
+let chartEnd = 24 * 60 * 60.0
+precondition(chartZoom.visibleDomain(
+    start: chartStart,
+    end: chartEnd,
+    minimumSpan: 60
+) == chartStart...chartEnd)
+
+chartZoom.magnify(by: 4, start: chartStart, end: chartEnd, minimumSpan: 60)
+let sixHourView = chartZoom.visibleDomain(start: chartStart, end: chartEnd, minimumSpan: 60)
+precondition(abs((sixHourView.upperBound - sixHourView.lowerBound) - 6 * 60 * 60) < 0.001)
+
+let panOrigin = chartZoom.offset
+chartZoom.pan(
+    by: -100,
+    plotWidth: 200,
+    originOffset: panOrigin,
+    start: chartStart,
+    end: chartEnd,
+    minimumSpan: 60
+)
+precondition(chartZoom.offset > panOrigin)
+
+chartZoom.magnify(by: 1_000_000, start: chartStart, end: chartEnd, minimumSpan: 60)
+let minimumZoomView = chartZoom.visibleDomain(start: chartStart, end: chartEnd, minimumSpan: 60)
+precondition(abs((minimumZoomView.upperBound - minimumZoomView.lowerBound) - 60) < 0.001)
+
+chartZoom.reset()
+precondition(!chartZoom.isZoomed)
+precondition(chartZoom.visibleDomain(
+    start: chartStart,
+    end: chartEnd,
+    minimumSpan: 60
+) == chartStart...chartEnd)
+
 let overnightSleep = SleepIntervalResolver.validInterval(
     start: testDate("2026-12-11T23:30:00+05:30"),
     end: testDate("2026-12-12T07:30:00+05:30")
@@ -116,4 +159,4 @@ precondition(SleepIntervalResolver.validInterval(
     end: wake.addingTimeInterval(24 * 60 * 60 + 1)
 ) == nil)
 
-print("Morning routine resolver tests passed.")
+print("Timer routing and morning routine tests passed.")

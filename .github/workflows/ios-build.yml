@@ -25,10 +25,10 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Test morning routine matching
+      - name: Test timer routing, chart zoom, and morning routines
         run: |
           cp ios/Tests/MorningRoutineResolverTests.swift "$RUNNER_TEMP/main.swift"
-          swiftc ios/Shared/TimerSession.swift "$RUNNER_TEMP/main.swift" \
+          swiftc ios/Shared/TimerSession.swift ios/App/ChartZoomState.swift "$RUNNER_TEMP/main.swift" \
             -o "$RUNNER_TEMP/morning-routine-tests"
           "$RUNNER_TEMP/morning-routine-tests"
 

@@ -573,6 +573,216 @@ private struct HourCategoryTotal: Identifiable {
     var id: String { "\(hour.timeIntervalSince1970)-\(category)" }
 }
 
+private struct CategoryBarItem: Identifiable {
+    let category: String
+    let seconds: TimeInterval
+    let index: Int
+
+    var id: String { category }
+}
+
+private struct ChartInteractionOverlay: View {
+    let proxy: ChartProxy
+    let plotFrame: CGRect
+    @Binding var zoom: ChartZoomState
+    let domainStart: Double
+    let domainEnd: Double
+    let minimumSpan: Double
+    let onDateTap: ((Date) -> Void)?
+    let onNumericTap: ((Double) -> Void)?
+    @State private var lastMagnification: CGFloat = 1
+    @State private var panOriginOffset: Double?
+
+    var body: some View {
+        Rectangle()
+            .fill(.clear)
+            .contentShape(Rectangle())
+            .gesture(
+                SpatialTapGesture().onEnded { value in
+                    let plotX = value.location.x - plotFrame.minX
+                    guard plotFrame.width > 0,
+                          plotX >= 0,
+                          plotX <= plotFrame.width else { return }
+                    if let onDateTap,
+                       let date = proxy.value(atX: plotX, as: Date.self) {
+                        onDateTap(date)
+                    } else if let onNumericTap,
+                              let index = proxy.value(atX: plotX, as: Double.self) {
+                        onNumericTap(index)
+                    }
+                }
+            )
+            .simultaneousGesture(
+                MagnificationGesture()
+                    .onChanged { magnification in
+                        let factor = Double(magnification / lastMagnification)
+                        zoom.magnify(
+                            by: factor,
+                            start: domainStart,
+                            end: domainEnd,
+                            minimumSpan: minimumSpan
+                        )
+                        lastMagnification = magnification
+                    }
+                    .onEnded { _ in
+                        lastMagnification = 1
+                    }
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        guard zoom.scale > 1.001,
+                              abs(value.translation.width) > abs(value.translation.height),
+                              plotFrame.width > 0 else { return }
+                        if panOriginOffset == nil {
+                            panOriginOffset = zoom.offset
+                        }
+                        zoom.pan(
+                            by: Double(value.translation.width),
+                            plotWidth: Double(plotFrame.width),
+                            originOffset: panOriginOffset ?? zoom.offset,
+                            start: domainStart,
+                            end: domainEnd,
+                            minimumSpan: minimumSpan
+                        )
+                    }
+                    .onEnded { _ in
+                        panOriginOffset = nil
+                    }
+            )
+    }
+}
+
+private struct ChartZoomResetButton: View {
+    @Binding var zoom: ChartZoomState
+
+    var body: some View {
+        if zoom.isZoomed {
+            HStack {
+                Spacer()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        zoom.reset()
+                    }
+                } label: {
+                    Label("Reset view", systemImage: "arrow.uturn.backward")
+                        .font(.caption.weight(.semibold))
+                }
+                .accessibilityLabel("Reset chart zoom")
+            }
+        }
+    }
+}
+
+private enum TimeChartResolution {
+    case sixHours
+    case oneHour
+    case fifteenMinutes
+    case oneMinute
+
+    var bucketSeconds: TimeInterval {
+        switch self {
+        case .sixHours, .oneHour: return 60 * 60
+        case .fifteenMinutes: return 15 * 60
+        case .oneMinute: return 60
+        }
+    }
+
+    var axisComponent: Calendar.Component {
+        switch self {
+        case .sixHours, .oneHour: return .hour
+        case .fifteenMinutes, .oneMinute: return .minute
+        }
+    }
+
+    func axisCount(for visibleSpan: TimeInterval) -> Int {
+        switch self {
+        case .sixHours: return 6
+        case .oneHour: return 1
+        case .fifteenMinutes: return 15
+        case .oneMinute: return visibleSpan > 5 * 60 ? 5 : 1
+        }
+    }
+
+    static func forVisibleSpan(_ span: TimeInterval) -> Self {
+        if span > 6 * 60 * 60 { return .sixHours }
+        if span >= 60 * 60 { return .oneHour }
+        if span >= 15 * 60 { return .fifteenMinutes }
+        return .oneMinute
+    }
+}
+
+private extension View {
+    func zoomableDateChart(
+        zoom: Binding<ChartZoomState>,
+        fullRange: DateInterval,
+        minimumSpan: TimeInterval,
+        onTap: @escaping (Date) -> Void
+    ) -> some View {
+        let start = fullRange.start.timeIntervalSinceReferenceDate
+        let end = fullRange.end.timeIntervalSinceReferenceDate
+        let visible = zoom.wrappedValue.visibleDomain(
+            start: start,
+            end: end,
+            minimumSpan: minimumSpan
+        )
+        return chartXScale(
+            domain: Date(timeIntervalSinceReferenceDate: visible.lowerBound)...
+                Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        )
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                ChartInteractionOverlay(
+                    proxy: proxy,
+                    plotFrame: chartPlotFrame(proxy: proxy, geometry: geometry),
+                    zoom: zoom,
+                    domainStart: start,
+                    domainEnd: end,
+                    minimumSpan: minimumSpan,
+                    onDateTap: onTap,
+                    onNumericTap: nil
+                )
+            }
+        }
+    }
+
+    func zoomableNumericChart(
+        zoom: Binding<ChartZoomState>,
+        domain: ClosedRange<Double>,
+        minimumSpan: Double,
+        onTap: @escaping (Double) -> Void
+    ) -> some View {
+        let visible = zoom.wrappedValue.visibleDomain(
+            start: domain.lowerBound,
+            end: domain.upperBound,
+            minimumSpan: minimumSpan
+        )
+        return chartXScale(domain: visible)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    ChartInteractionOverlay(
+                        proxy: proxy,
+                        plotFrame: chartPlotFrame(proxy: proxy, geometry: geometry),
+                        zoom: zoom,
+                        domainStart: domain.lowerBound,
+                        domainEnd: domain.upperBound,
+                        minimumSpan: minimumSpan,
+                        onDateTap: nil,
+                        onNumericTap: onTap
+                    )
+                }
+            }
+    }
+}
+
+private func chartPlotFrame(proxy: ChartProxy, geometry: GeometryProxy) -> CGRect {
+    if #available(iOS 17.0, *) {
+        guard let plotFrame = proxy.plotFrame else { return .zero }
+        return geometry[plotFrame]
+    }
+    return geometry[proxy.plotAreaFrame]
+}
+
 private struct SleepEntry: Identifiable {
     let id: String
     let sleepStart: Date
@@ -621,6 +831,15 @@ private struct TimelineItem: Identifiable {
     let interval: DateInterval
 
     var id: String { "\(session.id)-\(interval.start.timeIntervalSince1970)" }
+}
+
+private struct TimeBinActivity: Identifiable {
+    let session: TrackedSession
+    let start: Date
+    let end: Date
+
+    var id: String { "\(session.id)-\(start.timeIntervalSince1970)" }
+    var duration: TimeInterval { end.timeIntervalSince(start) }
 }
 
 private struct DashboardSheet: Identifiable {
@@ -810,6 +1029,8 @@ private struct DailyActivitySheet: View {
     @State private var pendingDeletionIDs = Set<String>()
     @State private var isDeletingSessions = false
     @State private var isDeleteConfirmationPresented = false
+    @State private var categoryChartZoom = ChartZoomState()
+    @State private var selectedChartCategoryID: String?
 
     private var items: [TimelineItem] {
         sessions
@@ -831,8 +1052,27 @@ private struct DailyActivitySheet: View {
             .sorted { $0.seconds > $1.seconds }
     }
 
+    private var categoryChartItems: [CategoryBarItem] {
+        categoryTotals.enumerated().map { index, item in
+            CategoryBarItem(category: item.category, seconds: item.seconds, index: index)
+        }
+    }
+
+    private var selectedChartCategory: CategoryTotal? {
+        categoryTotals.first { $0.category == selectedChartCategoryID }
+    }
+
+    private var selectedChartCategoryItems: [TimelineItem] {
+        guard let selectedChartCategoryID else { return [] }
+        return items.filter { $0.session.category == selectedChartCategoryID }
+    }
+
     private var totalSeconds: TimeInterval {
         items.reduce(0) { $0 + $1.interval.duration }
+    }
+
+    private var shortCategoryBarThreshold: TimeInterval {
+        max(1, (categoryTotals.map(\.seconds).max() ?? 0) * 0.02)
     }
 
     var body: some View {
@@ -847,15 +1087,77 @@ private struct DailyActivitySheet: View {
                             .monospacedDigit()
                     }
                     if !categoryTotals.isEmpty {
-                        Chart(categoryTotals) { item in
+                        Chart(categoryChartItems) { item in
+                            let color = TrackerPalette.categoryColor(item.category)
+                                .opacity(
+                                    selectedChartCategoryID == nil ||
+                                        selectedChartCategoryID == item.category ? 1 : 0.35
+                                )
                             BarMark(
-                                x: .value("Category", item.category),
+                                x: .value("Category", Double(item.index)),
                                 y: .value("Duration", item.seconds)
                             )
-                            .foregroundStyle(TrackerPalette.categoryColor(item.category).gradient)
+                            .foregroundStyle(color.gradient)
+                            if item.seconds < shortCategoryBarThreshold {
+                                PointMark(
+                                    x: .value("Category", Double(item.index)),
+                                    y: .value("Duration", item.seconds)
+                                )
+                                .symbolSize(20)
+                                .foregroundStyle(color)
+                            }
                         }
+                        .chartXAxis {
+                            AxisMarks(values: categoryChartItems.map { Double($0.index) }) { value in
+                                AxisValueLabel {
+                                    if let index = value.as(Double.self) {
+                                        let itemIndex = Int(index.rounded())
+                                        if categoryChartItems.indices.contains(itemIndex) {
+                                            Text(categoryChartItems[itemIndex].category)
+                                                .font(.caption2)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .zoomableNumericChart(
+                            zoom: $categoryChartZoom,
+                            domain: (-0.5)...(Double(categoryChartItems.count) - 0.5),
+                            minimumSpan: 1,
+                            onTap: selectCategory(at:)
+                        )
                         .frame(height: 180)
                         .chartYAxis { TrackerCalendar.durationAxis() }
+                        ChartZoomResetButton(zoom: $categoryChartZoom)
+                        if let selectedChartCategory {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(selectedChartCategory.category)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(
+                                            TrackerPalette.categoryColor(selectedChartCategory.category)
+                                        )
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(selectedChartCategory.seconds))
+                                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                                }
+                                ForEach(selectedChartCategoryItems) { item in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.session.activity)
+                                            .font(.subheadline)
+                                        HStack {
+                                            Text("\(TrackerCalendar.formatClock(item.interval.start)) – \(TrackerCalendar.formatClock(item.interval.end))")
+                                            Spacer()
+                                            Text(TrackerCalendar.formatDuration(item.interval.duration))
+                                                .monospacedDigit()
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .padding(.top, 4)
+                        }
                     }
                 }
 
@@ -957,10 +1259,23 @@ private struct DailyActivitySheet: View {
             } message: {
                 Text("This permanently deletes \(pendingDeletionIDs.count) \(pendingDeletionIDs.count == 1 ? "session" : "sessions") from your Google Sheet.")
             }
+            .onChange(of: categoryChartItems.map(\.id)) { categoryIDs in
+                categoryChartZoom.reset()
+                if let selectedChartCategoryID, !categoryIDs.contains(selectedChartCategoryID) {
+                    self.selectedChartCategoryID = nil
+                }
+            }
             .onDisappear {
                 cancelSelection()
             }
         }
+    }
+
+    private func selectCategory(at value: Double) {
+        let index = Int(value.rounded())
+        guard categoryChartItems.indices.contains(index) else { return }
+        let category = categoryChartItems[index].category
+        selectedChartCategoryID = selectedChartCategoryID == category ? nil : category
     }
 
     private func toggleSessionSelection(_ sessionID: String) {
@@ -1034,6 +1349,9 @@ struct TrackerDashboardView: View {
     @State private var now = Date()
     @State private var selectedCategoryID: String?
     @State private var selectedDailyChartDate: Date?
+    @State private var dailyChartZoom = ChartZoomState()
+    @State private var detailedChartZoom = ChartZoomState()
+    @State private var selectedDetailedBinStart: Date?
     @State private var activeSheet: DashboardSheet?
     @State private var openTimelineSwipeRowID: String?
     @State private var isSelectingTimelineSessions = false
@@ -1086,6 +1404,33 @@ struct TrackerDashboardView: View {
         dailyTotals.filter { $0.seconds > 0 }
     }
 
+    private var dailyChartShortBarThreshold: TimeInterval {
+        max(1, (dailyActivityTotals.map(\.seconds).max() ?? 0) * 0.02)
+    }
+
+    private var dailyChartFullRange: DateInterval? {
+        guard let firstDay = selectedDays.first, let lastDay = selectedDays.last else { return nil }
+        return DateInterval(start: firstDay.start, end: lastDay.end)
+    }
+
+    private var dailyChartVisibleRange: ClosedRange<Date>? {
+        guard let dailyChartFullRange else { return nil }
+        let visible = dailyChartZoom.visibleDomain(
+            start: dailyChartFullRange.start.timeIntervalSinceReferenceDate,
+            end: dailyChartFullRange.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 24 * 60 * 60
+        )
+        return Date(timeIntervalSinceReferenceDate: visible.lowerBound)...
+            Date(timeIntervalSinceReferenceDate: visible.upperBound)
+    }
+
+    private var dailyChartAxisDayStride: Int {
+        guard let dailyChartVisibleRange else { return 1 }
+        let visibleDays = dailyChartVisibleRange.upperBound
+            .timeIntervalSince(dailyChartVisibleRange.lowerBound) / (24 * 60 * 60)
+        return max(1, Int(ceil(visibleDays / 6)))
+    }
+
     private var selectedDailyTotal: DayTotal? {
         guard let selectedDailyChartDate else { return nil }
         return dailyActivityTotals.first {
@@ -1100,30 +1445,88 @@ struct TrackerDashboardView: View {
         return dailyActivityTotals.count == 1 ? dailyActivityTotals.first : nil
     }
 
+    private var detailedChartResolution: TimeChartResolution {
+        guard let dailyDetailTotal else { return .sixHours }
+        let visible = detailedChartZoom.visibleDomain(
+            start: dailyDetailTotal.day.start.timeIntervalSinceReferenceDate,
+            end: dailyDetailTotal.day.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 60
+        )
+        return .forVisibleSpan(visible.upperBound - visible.lowerBound)
+    }
+
+    private var detailedChartVisibleRange: ClosedRange<Date>? {
+        guard let dailyDetailTotal else { return nil }
+        let visible = detailedChartZoom.visibleDomain(
+            start: dailyDetailTotal.day.start.timeIntervalSinceReferenceDate,
+            end: dailyDetailTotal.day.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 60
+        )
+        return Date(timeIntervalSinceReferenceDate: visible.lowerBound)...
+            Date(timeIntervalSinceReferenceDate: visible.upperBound)
+    }
+
+    private var detailedChartVisibleSpan: TimeInterval {
+        guard let detailedChartVisibleRange else {
+            return dailyDetailTotal?.day.duration ?? 0
+        }
+        return detailedChartVisibleRange.upperBound
+            .timeIntervalSince(detailedChartVisibleRange.lowerBound)
+    }
+
     private var hourlyCategoryTotals: [HourCategoryTotal] {
         guard let dailyDetailTotal else { return [] }
         var totals: [String: TimeInterval] = [:]
-        var hourStarts: [String: Date] = [:]
+        var bucketStarts: [String: Date] = [:]
+        let bucketSeconds = detailedChartResolution.bucketSeconds
         for item in timelineItems(for: dailyDetailTotal.day) {
             var cursor = item.interval.start
-            while cursor < item.interval.end,
-                  let hour = TrackerCalendar.calendar.dateInterval(of: .hour, for: cursor) {
-                let segmentEnd = min(hour.end, item.interval.end)
+            while cursor < item.interval.end {
+                let elapsed = cursor.timeIntervalSince(dailyDetailTotal.day.start)
+                let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+                let bucketStart = dailyDetailTotal.day.start.addingTimeInterval(bucketOffset)
+                let bucketEnd = min(
+                    bucketStart.addingTimeInterval(bucketSeconds),
+                    dailyDetailTotal.day.end
+                )
+                let segmentEnd = min(bucketEnd, item.interval.end)
                 guard segmentEnd > cursor else { break }
-                let key = "\(hour.start.timeIntervalSince1970)-\(item.session.category)"
+                let key = "\(bucketStart.timeIntervalSince1970)|\(item.session.category)"
                 totals[key, default: 0] += segmentEnd.timeIntervalSince(cursor)
-                hourStarts[key] = hour.start
+                bucketStarts[key] = bucketStart
                 cursor = segmentEnd
             }
         }
         return totals.compactMap { key, seconds in
-            guard let separator = key.firstIndex(of: "-"),
-                  let hour = hourStarts[key] else { return nil }
+            guard let separator = key.firstIndex(of: "|"),
+                  let hour = bucketStarts[key] else { return nil }
             let category = String(key[key.index(after: separator)...])
             return HourCategoryTotal(hour: hour, category: category, seconds: seconds)
         }
         .sorted {
             $0.hour == $1.hour ? $0.category < $1.category : $0.hour < $1.hour
+        }
+    }
+
+    private var selectedDetailedBinRange: DateInterval? {
+        guard let dailyDetailTotal, let selectedDetailedBinStart else { return nil }
+        let bucketSeconds = detailedChartResolution.bucketSeconds
+        let elapsed = max(0, selectedDetailedBinStart.timeIntervalSince(dailyDetailTotal.day.start))
+        let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+        let start = dailyDetailTotal.day.start.addingTimeInterval(bucketOffset)
+        return DateInterval(
+            start: start,
+            end: min(start.addingTimeInterval(bucketSeconds), dailyDetailTotal.day.end)
+        )
+    }
+
+    private var selectedDetailedBinActivities: [TimeBinActivity] {
+        guard let dailyDetailTotal, let selectedDetailedBinRange else { return [] }
+        return timelineItems(for: dailyDetailTotal.day).compactMap { item in
+            let start = max(item.interval.start, selectedDetailedBinRange.start)
+            let end = min(item.interval.end, selectedDetailedBinRange.end)
+            guard end > start else { return nil }
+            return TimeBinActivity(session: item.session, start: start, end: end)
         }
     }
 
@@ -1221,7 +1624,7 @@ struct TrackerDashboardView: View {
 
                 if dailyActivityTotals.count >= 2 {
                     Section("Daily time") {
-                        if #available(iOS 17.0, *) {
+                        if let dailyChartFullRange {
                             Chart(dailyActivityTotals) { item in
                                 BarMark(
                                     x: .value("Day", item.day.start, unit: .day),
@@ -1230,55 +1633,39 @@ struct TrackerDashboardView: View {
                                 .foregroundStyle(
                                     selectedDailyTotal?.id == item.id
                                         ? TrackerTheme.accent
-                                        : TrackerTheme.accent.opacity(selectedDailyChartDate == nil ? 1 : 0.35)
-                                )
-                            }
-                            .chartOverlay { proxy in
-                                GeometryReader { geometry in
-                                    Rectangle()
-                                        .fill(.clear)
-                                        .contentShape(Rectangle())
-                                        .gesture(
-                                            SpatialTapGesture().onEnded { value in
-                                                guard let plotFrame = proxy.plotFrame,
-                                                      let date = proxy.value(
-                                                        atX: value.location.x - geometry[plotFrame].minX,
-                                                        as: Date.self
-                                                      ) else { return }
-                                                toggleDailyChartSelection(on: date)
-                                            }
+                                        : TrackerTheme.accent.opacity(
+                                            selectedDailyChartDate == nil ? 1 : 0.35
                                         )
-                                }
-                            }
-                            .frame(height: 210)
-                            .chartYAxis { TrackerCalendar.durationAxis() }
-                        } else {
-                            Chart(dailyActivityTotals) { item in
-                                BarMark(
-                                    x: .value("Day", item.day.start, unit: .day),
-                                    y: .value("Tracked duration", item.seconds)
                                 )
-                                .foregroundStyle(TrackerTheme.accent.gradient)
+                                if item.seconds < dailyChartShortBarThreshold {
+                                    PointMark(
+                                        x: .value("Day", item.day.start, unit: .day),
+                                        y: .value("Tracked duration", item.seconds)
+                                    )
+                                    .symbolSize(20)
+                                    .foregroundStyle(
+                                        selectedDailyTotal?.id == item.id
+                                            ? TrackerTheme.accent
+                                            : TrackerTheme.accent.opacity(
+                                                selectedDailyChartDate == nil ? 1 : 0.35
+                                            )
+                                    )
+                                }
                             }
+                            .zoomableDateChart(
+                                zoom: $dailyChartZoom,
+                                fullRange: dailyChartFullRange,
+                                minimumSpan: 24 * 60 * 60,
+                                onTap: toggleDailyChartSelection(on:)
+                            )
                             .frame(height: 210)
                             .chartYAxis { TrackerCalendar.durationAxis() }
-                            ForEach(dailyActivityTotals) { item in
-                                Button {
-                                    toggleDailyChartSelection(on: item.day.start)
-                                } label: {
-                                    HStack {
-                                        Text(TrackerCalendar.formatDay(item.day.start))
-                                        Spacer()
-                                        Text(TrackerCalendar.formatDuration(item.seconds))
-                                            .monospacedDigit()
-                                        if selectedDailyTotal?.id == item.id {
-                                            Image(systemName: "checkmark")
-                                                .foregroundStyle(TrackerTheme.accent)
-                                        }
-                                    }
+                            .chartXAxis {
+                                AxisMarks(values: .stride(by: .day, count: dailyChartAxisDayStride)) { _ in
+                                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
                                 }
-                                .buttonStyle(.plain)
                             }
+                            ChartZoomResetButton(zoom: $dailyChartZoom)
                         }
                         if let selectedDailyTotal {
                             dailyActivityDetails(for: selectedDailyTotal, showsClearButton: true)
@@ -1370,18 +1757,27 @@ struct TrackerDashboardView: View {
                 openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
+                dailyChartZoom.reset()
+                detailedChartZoom.reset()
+                selectedDetailedBinStart = nil
                 cancelTimelineSelection()
             }
             .onChange(of: customStart) { _ in
                 openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
+                dailyChartZoom.reset()
+                detailedChartZoom.reset()
+                selectedDetailedBinStart = nil
                 cancelTimelineSelection()
             }
             .onChange(of: customEnd) { _ in
                 openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
+                dailyChartZoom.reset()
+                detailedChartZoom.reset()
+                selectedDetailedBinStart = nil
                 cancelTimelineSelection()
             }
             .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
@@ -1464,6 +1860,8 @@ struct TrackerDashboardView: View {
                 if showsClearButton {
                     Button {
                         selectedDailyChartDate = nil
+                        detailedChartZoom.reset()
+                        selectedDetailedBinStart = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -1481,28 +1879,88 @@ struct TrackerDashboardView: View {
                     .foregroundStyle(.secondary)
             } else {
                 Chart(hourlyCategoryTotals) { item in
+                    let isSelected = selectedDetailedBinRange.map {
+                        item.hour >= $0.start && item.hour < $0.end
+                    } ?? true
                     BarMark(
-                        x: .value("Hour", item.hour, unit: .hour),
+                        x: .value("Time", item.hour),
                         y: .value("Tracked duration", item.seconds)
                     )
                     .foregroundStyle(by: .value("Category", item.category))
+                    .opacity(isSelected ? 1 : 0.35)
+                    if item.seconds < detailedChartResolution.bucketSeconds * 0.02 {
+                        PointMark(
+                            x: .value("Time", item.hour),
+                            y: .value("Tracked duration", item.seconds)
+                        )
+                        .symbolSize(20)
+                        .foregroundStyle(by: .value("Category", item.category))
+                        .opacity(isSelected ? 1 : 0.35)
+                    }
                 }
-                .chartXScale(domain: dailyTotal.day.start...dailyTotal.day.end)
-                .chartYScale(domain: 0...3600)
+                .zoomableDateChart(
+                    zoom: $detailedChartZoom,
+                    fullRange: dailyTotal.day,
+                    minimumSpan: 60,
+                    onTap: selectDetailedBin(on:)
+                )
+                .chartYScale(
+                    domain: 0...max(
+                        detailedChartResolution.bucketSeconds,
+                        hourlyCategoryTotals.map(\.seconds).max() ?? 0
+                    )
+                )
                 .chartForegroundStyleScale(
                     domain: Array(Set(hourlyCategoryTotals.map(\.category))).sorted(),
                     range: Array(Set(hourlyCategoryTotals.map(\.category))).sorted()
                         .map { TrackerPalette.categoryColor($0) }
                 )
                 .chartXAxis {
-                    AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                    AxisMarks(values: .stride(
+                        by: detailedChartResolution.axisComponent,
+                        count: detailedChartResolution.axisCount(for: detailedChartVisibleSpan)
+                    )) { _ in
                         AxisValueLabel(
-                            format: .dateTime.hour(.defaultDigits(amPM: .abbreviated))
+                            format: .dateTime.hour(.defaultDigits(amPM: .abbreviated)).minute()
                         )
                     }
                 }
                 .chartYAxis { TrackerCalendar.durationAxis() }
                 .frame(height: 170)
+
+                ChartZoomResetButton(zoom: $detailedChartZoom)
+
+                if let selectedDetailedBinRange {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(
+                            "\(TrackerCalendar.formatClock(selectedDetailedBinRange.start)) – " +
+                                TrackerCalendar.formatClock(selectedDetailedBinRange.end)
+                        )
+                        .font(.caption.weight(.semibold))
+                        ForEach(selectedDetailedBinActivities) { item in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(item.session.activity)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(item.duration))
+                                        .monospacedDigit()
+                                }
+                                HStack {
+                                    Text(item.session.category)
+                                    Spacer()
+                                    Text(
+                                        "\(TrackerCalendar.formatClock(item.start)) – " +
+                                            TrackerCalendar.formatClock(item.end)
+                                    )
+                                }
+                                .foregroundStyle(.secondary)
+                            }
+                            .font(.caption)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
             }
         }
         .padding(.top, 8)
@@ -1531,6 +1989,16 @@ struct TrackerDashboardView: View {
         selectedDailyChartDate = selectedDailyChartDate.map {
             TrackerCalendar.calendar.isDate($0, inSameDayAs: day.day.start)
         } == true ? nil : day.day.start
+        detailedChartZoom.reset()
+        selectedDetailedBinStart = nil
+    }
+
+    private func selectDetailedBin(on date: Date) {
+        guard let dailyDetailTotal else { return }
+        let bucketSeconds = detailedChartResolution.bucketSeconds
+        let elapsed = max(0, date.timeIntervalSince(dailyDetailTotal.day.start))
+        let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+        selectedDetailedBinStart = dailyDetailTotal.day.start.addingTimeInterval(bucketOffset)
     }
 
     private func metricRow(_ title: String, value: String) -> some View {
@@ -2128,6 +2596,7 @@ struct SleepTrackerView: View {
     @State private var selectedPage = AnalyticsDashboardPage.sleep
     @State private var now = Date()
     @State private var selectedSleepEntryID: String?
+    @State private var sleepChartZoom = ChartZoomState()
     @State private var activeSleepDetail: SleepDetail?
     @State private var openSleepSwipeRowID: String?
     @State private var isSelectingSleepSessions = false
@@ -2154,6 +2623,26 @@ struct SleepTrackerView: View {
                 through: max(customStart, customEnd)
             )
         }
+    }
+
+    private var sleepChartFullRange: DateInterval? {
+        guard let firstDay = selectedDays.first, let lastDay = selectedDays.last else { return nil }
+        return DateInterval(start: firstDay.start, end: lastDay.end)
+    }
+
+    private var sleepChartAxisDayStride: Int {
+        guard let sleepChartFullRange else { return 1 }
+        let visible = sleepChartZoom.visibleDomain(
+            start: sleepChartFullRange.start.timeIntervalSinceReferenceDate,
+            end: sleepChartFullRange.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 24 * 60 * 60
+        )
+        let visibleDays = (visible.upperBound - visible.lowerBound) / (24 * 60 * 60)
+        return max(1, Int(ceil(visibleDays / 6)))
+    }
+
+    private var sleepChartShortBarThreshold: TimeInterval {
+        max(1, (sleepDays.map(\.duration).max() ?? 0) * 0.02)
     }
 
     private var allSessions: [TrackedSession] {
@@ -2303,16 +2792,19 @@ struct SleepTrackerView: View {
             .onChange(of: period) { _ in
                 openSleepSwipeRowID = nil
                 clearSleepSelection()
+                sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: customStart) { _ in
                 openSleepSwipeRowID = nil
                 clearSleepSelection()
+                sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: customEnd) { _ in
                 openSleepSwipeRowID = nil
                 clearSleepSelection()
+                sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: sleepHistoryEntries.map(\.id)) { entryIDs in
@@ -2381,6 +2873,7 @@ struct SleepTrackerView: View {
                         )
                     } else {
                         sleepHistoryChart
+                        ChartZoomResetButton(zoom: $sleepChartZoom)
                         if selectedSleepEntryID != nil {
                             Button("Clear selection", action: clearSleepSelection)
                                 .font(.caption)
@@ -2496,89 +2989,44 @@ struct SleepTrackerView: View {
 
     @ViewBuilder
     private var sleepHistoryChart: some View {
-        if #available(iOS 17.0, *) {
+        if let sleepChartFullRange {
             Chart(sleepDays) { day in
+                let color = TrackerPalette.categoryColor("Sleep")
+                let barColor = selectedSleepDayID == nil || selectedSleepDayID == day.id
+                    ? color
+                    : color.opacity(0.35)
                 BarMark(
                     x: .value("Day", day.date, unit: .day),
                     y: .value("Sleep duration", day.duration)
                 )
-                .foregroundStyle(
-                    selectedSleepDayID == nil || selectedSleepDayID == day.id
-                        ? TrackerPalette.categoryColor("Sleep")
-                        : TrackerPalette.categoryColor("Sleep").opacity(0.35)
-                )
-            }
-            .chartOverlay { proxy in
-                GeometryReader { geometry in
-                    Rectangle()
-                        .fill(.clear)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            SpatialTapGesture().onEnded { value in
-                                guard let plotFrame = proxy.plotFrame,
-                                      let date = proxy.value(
-                                        atX: value.location.x - geometry[plotFrame].minX,
-                                        as: Date.self
-                                      ) else { return }
-                                selectSleepDay(on: date)
-                            }
-                        )
+                .foregroundStyle(barColor)
+                if day.duration < sleepChartShortBarThreshold {
+                    PointMark(
+                        x: .value("Day", day.date, unit: .day),
+                        y: .value("Sleep duration", day.duration)
+                    )
+                    .symbolSize(20)
+                    .foregroundStyle(barColor)
                 }
             }
+            .zoomableDateChart(
+                zoom: $sleepChartZoom,
+                fullRange: sleepChartFullRange,
+                minimumSpan: 24 * 60 * 60,
+                onTap: selectSleepDay(on:)
+            )
             .frame(height: 200)
             .chartYAxis { TrackerCalendar.durationAxis() }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
+                AxisMarks(values: .stride(by: .day, count: sleepChartAxisDayStride)) { _ in
                     AxisValueLabel(format: .dateTime.month(.abbreviated).day())
                 }
-            }
-        } else {
-            Chart(sleepDays) { day in
-                BarMark(
-                    x: .value("Day", day.date, unit: .day),
-                    y: .value("Sleep duration", day.duration)
-                )
-                .foregroundStyle(
-                    selectedSleepDayID == nil || selectedSleepDayID == day.id
-                        ? TrackerPalette.categoryColor("Sleep")
-                        : TrackerPalette.categoryColor("Sleep").opacity(0.35)
-                )
-            }
-            .frame(height: 200)
-            .chartYAxis { TrackerCalendar.durationAxis() }
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .day)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                }
-            }
-            ForEach(sleepDays) { day in
-                sleepDaySelectionButton(day)
             }
         }
     }
 
     private func morningRoutine(after wakeUp: Date) -> MorningRoutineSummary {
         MorningRoutineResolver.resolve(after: wakeUp, sessions: allSessions, now: Date())
-    }
-
-    private func sleepDaySelectionButton(_ day: SleepDay) -> some View {
-        Button {
-            selectSleepDay(on: day.date)
-        } label: {
-            HStack {
-                Text(TrackerCalendar.formatDay(day.date))
-                Spacer()
-                Text(TrackerCalendar.formatDuration(day.duration))
-                    .monospacedDigit()
-                if selectedSleepDayID == day.id {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(TrackerTheme.accent)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func selectSleepDay(on date: Date) {

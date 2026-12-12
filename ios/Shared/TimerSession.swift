@@ -17,6 +17,22 @@ enum SessionTimerMode: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 }
 
+enum TimerWidgetRoute {
+    static func url(for mode: SessionTimerMode) -> URL {
+        URL(string: "truth://timer?mode=\(mode.rawValue)")!
+    }
+
+    static func timerMode(from url: URL) -> SessionTimerMode? {
+        guard url.scheme == "truth",
+              url.host == "timer",
+              let modeValue = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "mode" })?.value else {
+            return nil
+        }
+        return SessionTimerMode(rawValue: modeValue)
+    }
+}
+
 enum ActivityClassification: String, CaseIterable, Identifiable {
     case productive = "Productive"
     case unproductive = "Unproductive"

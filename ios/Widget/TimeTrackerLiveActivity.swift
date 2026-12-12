@@ -147,5 +147,6 @@ struct TimeTrackerLiveActivity: Widget {
 struct TimeTrackerWidgetBundle: WidgetBundle {
     var body: some Widget {
         TimeTrackerLiveActivity()
+        TimerHomeWidget()
     }
 }
