@@ -121,7 +121,7 @@ struct TimerView: View {
                                     Text(TimerClockFormatter.string(from: elapsed))
                                         .font(.system(size: 36, weight: .semibold, design: .rounded))
                                         .monospacedDigit()
-                                        .accessibilityLabel("Elapsed time")
+                                        .accessibilityLabel("Duration")
                                 }
                             }
                             Text("Paused time is recorded as interruption.")

@@ -5,9 +5,18 @@ const vm = require('node:vm');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 
-function createHarness(records, segments) {
+function createHarness(records, segments, sleepRows = []) {
   const deletedRows = [];
+  const deletedSleepRows = [];
   const lockCalls = [];
+  const sleepSheet = {
+    getLastRow() { return sleepRows.length + 1; },
+    getRange(row, column, rowCount, columnCount) {
+      assert.deepEqual([row, column, rowCount, columnCount], [2, 1, sleepRows.length, 11]);
+      return { getValues() { return sleepRows; } };
+    },
+    deleteRow(row) { deletedSleepRows.push(row); }
+  };
   const context = {
     LockService: {
       getScriptLock() {
@@ -17,7 +26,12 @@ function createHarness(records, segments) {
         };
       }
     },
-    SpreadsheetApp: { flush() {} }
+    SpreadsheetApp: {
+      flush() {},
+      openById() {
+        return { getSheetByName() { return sleepSheet; } };
+      }
+    }
   };
   vm.createContext(context);
   vm.runInContext(script, context);
@@ -31,7 +45,39 @@ function createHarness(records, segments) {
   context.readSessionRecords_ = () => records;
   context.readSessionSegments_ = () => segments;
 
-  return { context, deletedRows, lockCalls };
+  return { context, deletedRows, deletedSleepRows, lockCalls };
+}
+
+function createSessionSheet(headerRow) {
+  const writtenHeaders = [];
+  const deletedColumns = [];
+  const sheet = {
+    getLastColumn() { return headerRow.length; },
+    getRange(row, column, rowCount, columnCount) {
+      return {
+        getValues() {
+          const values = headerRow.concat(
+            Array(Math.max(0, column - 1 + columnCount - headerRow.length)).fill('')
+          );
+          return [values.slice(column - 1, column - 1 + columnCount)];
+        },
+        setValues(values) {
+          writtenHeaders.push(values);
+          headerRow.splice(column - 1, columnCount, ...values[0]);
+        },
+        setFontWeight() {},
+        setBackground() {},
+        setNumberFormat() {}
+      };
+    },
+    deleteColumn(column) {
+      deletedColumns.push(column);
+      headerRow.splice(column - 1, 1);
+    },
+    getLastRow() { return 1; },
+    setColumnWidth() {}
+  };
+  return { sheet, writtenHeaders, deletedColumns };
 }
 
 {
@@ -56,6 +102,21 @@ function createHarness(records, segments) {
     ['session', 3]
   ]);
   assert.deepEqual(lockCalls, [['wait', 10000], ['release']]);
+}
+
+{
+  const { context, deletedSleepRows } = createHarness(
+    [{ id: 'sleep-one', status: 'Completed', category: 'Sleep', rowNumber: 3 }],
+    [],
+    [
+      ['2026-12-10', new Date(), new Date(), 480, '', 'sleep-one', '', '', '', '', ''],
+      ['2026-12-11', new Date(), new Date(), 420, '', 'keep-this', '', '', '', '', '']
+    ]
+  );
+
+  const result = context.deleteCompletedSessions_(['sleep-one']);
+  assert.equal(result.deletedCount, 1);
+  assert.deepEqual(deletedSleepRows, [2]);
 }
 
 {
@@ -95,25 +156,7 @@ function createHarness(records, segments) {
     'Timer Mode',
     ''
   ];
-  const writtenHeaders = [];
-  const sessionSheet = {
-    getRange(row, column, rowCount, columnCount) {
-      return {
-        getValues() {
-          assert.deepEqual([row, column, rowCount, columnCount], [1, 1, 1, 11]);
-          return [headerRow];
-        },
-        setValues(values) {
-          writtenHeaders.push(values);
-        },
-        setFontWeight() {},
-        setBackground() {},
-        setNumberFormat() {}
-      };
-    },
-    getLastRow() { return 1; },
-    setColumnWidth() {}
-  };
+  const { sheet: sessionSheet, writtenHeaders, deletedColumns } = createSessionSheet(headerRow);
   const context = {
     SpreadsheetApp: {
       openById() {
@@ -128,8 +171,19 @@ function createHarness(records, segments) {
   assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
     ['Estimated Duration in Seconds']
   ]]);
-  assert.equal(headerRow[0], 'Session ID');
-  assert.equal(headerRow[7], 'Status');
+  assert.deepEqual(deletedColumns, [8]);
+  assert.deepEqual(headerRow, [
+    'Session ID',
+    'Activity',
+    'Category',
+    'Start Time',
+    'End Time',
+    'Duration in Minutes',
+    'Date',
+    'Estimated Duration in Minutes',
+    'Timer Mode',
+    'Estimated Duration in Seconds'
+  ]);
 }
 
 {
@@ -143,23 +197,7 @@ function createHarness(records, segments) {
     'Date',
     'Status'
   ];
-  const writtenHeaders = [];
-  const sessionSheet = {
-    getRange(row, column, rowCount, columnCount) {
-      return {
-        getValues() {
-          assert.deepEqual([row, column, rowCount, columnCount], [1, 1, 1, 11]);
-          return [headerRow.concat(Array(3).fill(''))];
-        },
-        setValues(values) { writtenHeaders.push(values); },
-        setFontWeight() {},
-        setBackground() {},
-        setNumberFormat() {}
-      };
-    },
-    getLastRow() { return 1; },
-    setColumnWidth() {}
-  };
+  const { sheet: sessionSheet, writtenHeaders, deletedColumns } = createSessionSheet(headerRow);
   const context = {
     SpreadsheetApp: {
       openById() {
@@ -174,6 +212,22 @@ function createHarness(records, segments) {
   assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
     ['Estimated Duration in Minutes', 'Timer Mode', 'Estimated Duration in Seconds']
   ]]);
+  assert.deepEqual(deletedColumns, [8]);
+  assert.deepEqual(headerRow.slice(7), [
+    'Estimated Duration in Minutes',
+    'Timer Mode',
+    'Estimated Duration in Seconds'
+  ]);
+}
+
+{
+  const { context } = createHarness([], []);
+  const sessionStatusFrom = context.sessionStatusFrom_;
+
+  assert.equal(sessionStatusFrom({ endTime: new Date(), durationMinutes: 1 }, []), 'Completed');
+  assert.equal(sessionStatusFrom({ endTime: '', durationMinutes: '' }, [{ endTime: null }]), 'Active');
+  assert.equal(sessionStatusFrom({ endTime: '', durationMinutes: 10 }, [{ endTime: new Date() }]), 'Paused');
+  assert.equal(sessionStatusFrom({ endTime: '', durationMinutes: 10 }, []), 'Paused');
 }
 
 {

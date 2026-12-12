@@ -209,6 +209,9 @@ function makeSleepSheet(headers, existingRow = []) {
   const headers = [];
   const charts = [];
   const builtCharts = [];
+  const oldSectionValues = Array.from({ length: 13 }, () => Array(8).fill(''));
+  oldSectionValues[0][0] = 'Productivity classification (selected period)';
+  oldSectionValues[10][0] = 'Morning routine analysis (selected period)';
   const dashboard = {
     getRange(first, second, _rowCount, _columnCount) {
       const key = typeof second === 'number' ? `R${first}C${second}` : first;
@@ -220,6 +223,16 @@ function makeSleepSheet(headers, existingRow = []) {
           }
           if (key === 'AG10:AL377') {
             return Array.from({ length: 368 }, () => Array(6).fill(''));
+          }
+          if (key === 'A75:H87') {
+            return ['productivity-analytics-v1', 'productivity-analytics-v2',
+              'productivity-analytics-v3', 'productivity-analytics-v4']
+              .includes(values.get('AL10'))
+              ? oldSectionValues
+              : Array.from({ length: 13 }, () => Array(8).fill(''));
+          }
+          if (key === 'A55:H67') {
+            return Array.from({ length: 13 }, () => Array(8).fill(''));
           }
           return [[]];
         },
@@ -240,6 +253,9 @@ function makeSleepSheet(headers, existingRow = []) {
           return this;
         },
         merge() { return this; },
+        breakApart() { return this; },
+        clearContent() { return this; },
+        clearFormat() { return this; },
         setBackground() { return this; },
         setFontWeight() { return this; },
         setFontColor() { return this; },
@@ -295,82 +311,52 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.initializeDashboardProductivitySection_(dashboard);
 
-  assert.equal(values.get('AL10'), 'productivity-analytics-v4');
-  assert.equal(charts.length, 1);
-  assert.equal(charts[0].getContainerInfo().getAnchorRow(), 76);
-  assert.equal(charts[0].getContainerInfo().getAnchorColumn(), 7);
-  assert.deepEqual(
-    Array.from(builtCharts[0].config.options.colors),
-    ['#33b86e', '#fa8c33', '#8b949e']
-  );
-  assert.equal(context.dashboardCategoryColor_('Business'), '#33b86e');
-  assert.equal(context.dashboardCategoryColor_('Studies'), '#339eed');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v5');
+  assert.equal(charts.length, 0);
+  assert.equal(builtCharts.length, 0);
+  assert.equal(values.get('A55:H55'), 'Productivity classification (selected period)');
+  assert.equal(context.dashboardCategoryColor_('Business'), '#22C55E');
+  assert.equal(context.dashboardCategoryColor_('Studies'), '#F28C28');
+  assert.equal(context.dashboardCategoryColor_('Family'), '#2563EB');
+  assert.equal(context.dashboardCategoryColor_('Personal'), '#9400D3');
+  assert.equal(context.dashboardCategoryColor_('Entertainment'), '#E53935');
+  assert.equal(context.dashboardCategoryColor_('Sleep'), '#D000A8');
+  assert.equal(context.dashboardCategoryColor_('Morning Routine'), '#E6C229');
   assert.match(formulas.get('R12C33'), /"Business"/);
   assert.match(formulas.get('R12C34'), /"Entertainment"/);
   assert.match(formulas.get('R12C35'), /"Older custom category"/);
-  assert.match(formulas.get('A87'), /'Sleep Log'!\$G\$2:\$G\$5000/);
-  assert.match(formulas.get('AK75'), /'Sleep Log'!\$B\$2:\$B\$5000/);
+  assert.match(formulas.get('A67'), /'Sleep Log'!\$G\$2:\$G\$5000/);
+  assert.match(formulas.get('AK55'), /'Sleep Log'!\$B\$2:\$B\$5000/);
 
-  values.set('AL10', 'productivity-analytics-v3');
+  values.set('AL10', 'productivity-analytics-v4');
   context.initializeDashboardProductivitySection_(dashboard);
-  assert.equal(values.get('AL10'), 'productivity-analytics-v4');
-  assert.equal(charts.length, 1);
-
-  charts.splice(0, charts.length, {
-    getContainerInfo() {
-      return {
-        getAnchorRow() { return 75; },
-        getAnchorColumn() { return 7; }
-      };
-    }
-  });
-  values.set('AL10', 'productivity-analytics-v3');
-  context.initializeDashboardProductivitySection_(dashboard);
-  assert.equal(values.get('AL10'), 'productivity-analytics-v4');
-  assert.equal(charts.length, 1);
-  assert.equal(charts[0].getContainerInfo().getAnchorRow(), 76);
+  assert.equal(values.get('AL10'), 'productivity-analytics-v5');
+  assert.equal(charts.length, 0);
 }
 
 {
-  const charts = [];
-  const context = makeContext({
-    Charts: {
-      ChartType: { COLUMN: 'COLUMN' },
-      ChartHiddenDimensionStrategy: { SHOW_BOTH: 'SHOW_BOTH' }
-    }
-  });
-  const sheet = {
-    getCharts() { return charts.slice(); },
-    getRange(range) { return range; },
-    newChart() {
-      const config = { options: {}, ranges: [] };
-      return {
-        setChartType(type) { config.type = type; return this; },
-        addRange(range) { config.ranges.push(range); return this; },
-        setHiddenDimensionStrategy(strategy) { config.strategy = strategy; return this; },
-        setOption(name, value) { config.options[name] = value; return this; },
-        setPosition(row, column) { config.position = [row, column]; return this; },
-        build() {
-          return {
-            config,
-            getContainerInfo() {
-              return {
-                getAnchorRow() { return config.position[0]; },
-                getAnchorColumn() { return config.position[1]; }
-              };
-            }
-          };
+  const context = makeContext();
+  const firstChart = {};
+  const secondChart = {};
+  const removedCharts = [];
+  const spreadsheet = {
+    getSheets() {
+      return [
+        {
+          getCharts() { return [firstChart]; },
+          removeChart(chart) { removedCharts.push(chart); }
+        },
+        {
+          getCharts() { return [secondChart]; },
+          removeChart(chart) { removedCharts.push(chart); }
         }
-      };
-    },
-    insertChart(chart) { charts.push(chart); }
+      ];
+    }
   };
 
-  context.ensureSleepHistoryChart_(sheet);
-  context.ensureSleepHistoryChart_(sheet);
-  assert.equal(charts.length, 1);
-  assert.deepEqual(charts[0].config.ranges, ['A1:A5000', 'D1:D5000']);
-  assert.equal(charts[0].config.options.title, 'Sleep duration history');
+  const removedCount = context.removeSpreadsheetCharts_(spreadsheet);
+  assert.equal(removedCount, 2);
+  assert.deepEqual(removedCharts, [firstChart, secondChart]);
 }
 
 console.log('Sleep analytics tests passed.');

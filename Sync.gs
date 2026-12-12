@@ -174,11 +174,12 @@ function getTimerAppData_() {
   lock.waitLock(10000);
 
   try {
+    removeSpreadsheetCharts_();
     const sessionsSheet = getSessionsSheet_();
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
     const segmentRecords = readSessionSegments_(segmentsSheet);
-    const sessions = readSessionRecords_(sessionsSheet).map(function (record) {
+    const sessions = readSessionRecords_(sessionsSheet, segmentRecords).map(function (record) {
       return toSessionObject_(record, sessionSegmentsFor_(segmentRecords, record.id));
     }).sort(function (a, b) {
       return b.startTime.localeCompare(a.startTime);
@@ -188,7 +189,7 @@ function getTimerAppData_() {
     if (!dashboard) {
       throw new Error('The Dashboard sheet was not found.');
     }
-    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v4') {
+    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v5') {
       initializeDashboardProductivitySection_(dashboard);
     }
     const activeSessions = sessions.filter(function (session) {
@@ -223,14 +224,15 @@ function pauseSession_(sessionId, requestedPauseTime) {
     const sessionsSheet = getSessionsSheet_();
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
-    const records = readSessionRecords_(sessionsSheet);
+    const segmentRecords = readSessionSegments_(segmentsSheet);
+    const records = readSessionRecords_(sessionsSheet, segmentRecords);
     const record = records.find(function (item) { return item.id === sessionId; });
 
     if (!record) {
       throw new Error('The requested session was not found.');
     }
     if (record.status === 'Paused') {
-      return toSessionObject_(record, sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId));
+      return toSessionObject_(record, sessionSegmentsFor_(segmentRecords, sessionId));
     }
     if (record.status !== 'Active') {
       throw new Error('The requested session is not active.');
@@ -245,7 +247,6 @@ function pauseSession_(sessionId, requestedPauseTime) {
     const elapsedMilliseconds = sessionElapsedMilliseconds_(segments, pauseTime);
     sessionsSheet.getRange(record.rowNumber, 6).setValue(elapsedMilliseconds / 60000);
     sessionsSheet.getRange(record.rowNumber, 6).setNumberFormat('0.00');
-    sessionsSheet.getRange(record.rowNumber, 8).setValue('Paused');
     SpreadsheetApp.flush();
 
     return toSessionObject_(Object.assign({}, record, {
@@ -266,7 +267,8 @@ function resumeSession_(sessionId, requestedResumeTime) {
     const sessionsSheet = getSessionsSheet_();
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
-    const record = readSessionRecords_(sessionsSheet).find(function (item) {
+    const segmentRecords = readSessionSegments_(segmentsSheet);
+    const record = readSessionRecords_(sessionsSheet, segmentRecords).find(function (item) {
       return item.id === sessionId;
     });
 
@@ -274,7 +276,7 @@ function resumeSession_(sessionId, requestedResumeTime) {
       throw new Error('The requested session was not found.');
     }
     if (record.status === 'Active') {
-      return toSessionObject_(record, sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId));
+      return toSessionObject_(record, sessionSegmentsFor_(segmentRecords, sessionId));
     }
     if (record.status !== 'Paused') {
       throw new Error('The requested session is not paused.');
@@ -284,7 +286,7 @@ function resumeSession_(sessionId, requestedResumeTime) {
       ? new Date()
       : parseClientTimestamp_(requestedResumeTime, 'resume time');
     validateClientTimestampNotInFuture_(resumeTime, 'resume time');
-    const previousSegments = sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId);
+    const previousSegments = sessionSegmentsFor_(segmentRecords, sessionId);
     const previousEndTime = previousSegments.length > 0
       ? previousSegments[previousSegments.length - 1].endTime
       : null;
@@ -294,7 +296,7 @@ function resumeSession_(sessionId, requestedResumeTime) {
     segmentsSheet.appendRow([sessionId, record.category, resumeTime, '']);
     const segmentRow = segmentsSheet.getLastRow();
     segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
-    sessionsSheet.getRange(record.rowNumber, 5, 1, 4).setValues([['', '', record.date, 'Active']]);
+    sessionsSheet.getRange(record.rowNumber, 5, 1, 3).setValues([['', '', record.date]]);
     SpreadsheetApp.flush();
 
     const resumedRecord = Object.assign({}, record, {
@@ -347,7 +349,8 @@ function importCompletedSession_(payload) {
     const sessionsSheet = getSessionsSheet_();
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
-    const records = readSessionRecords_(sessionsSheet);
+    const segmentRecords = readSessionSegments_(segmentsSheet);
+    const records = readSessionRecords_(sessionsSheet, segmentRecords);
     const existing = records.find(function (record) { return record.id === sessionId; });
     if (existing) {
       if (existing.activity !== sessionInput.activity ||
@@ -372,7 +375,6 @@ function importCompletedSession_(payload) {
       endTime,
       durationMinutes,
       sessionDate,
-      'Completed',
       sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
       sessionInput.timerMode,
       sessionInput.estimatedDurationSeconds === null ? '' : sessionInput.estimatedDurationSeconds
@@ -498,8 +500,8 @@ function getSessionSegmentsSheet_() {
 }
 
 function backfillSessionSegments_(sessionsSheet, segmentsSheet) {
-  const sessions = readSessionRecords_(sessionsSheet);
   const segments = readSessionSegments_(segmentsSheet);
+  const sessions = readSessionRecords_(sessionsSheet, segments);
   const existingSessionIds = new Set(segments.map(function (segment) {
     return segment.sessionId;
   }));
@@ -511,7 +513,9 @@ function backfillSessionSegments_(sessionsSheet, segmentsSheet) {
     }
     const segmentEnd = session.status === 'Completed'
       ? toValidDate_(session.endTime, 'end time for session ' + session.id)
-      : '';
+      : session.status === 'Paused'
+        ? new Date(session.startTime.getTime() + Number(session.durationMinutes) * 60000)
+        : '';
     return [session.id, session.category, session.startTime, segmentEnd];
   });
 

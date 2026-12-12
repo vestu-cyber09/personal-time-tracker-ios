@@ -247,13 +247,17 @@ enum TrackerCalendar {
     }
 
     static func formatDuration(_ seconds: TimeInterval) -> String {
-        let totalSeconds = max(0, Int(seconds.rounded(.down)))
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-        let remainingSeconds = totalSeconds % 60
-        return hours > 0
-            ? "\(hours)h \(minutes)m \(remainingSeconds)s"
-            : "\(minutes)m \(remainingSeconds)s"
+        TimerClockFormatter.string(from: seconds)
+    }
+
+    static func durationAxis() -> some AxisContent {
+        AxisMarks { value in
+            AxisValueLabel {
+                if let seconds = value.as(Double.self) {
+                    Text(formatDuration(seconds))
+                }
+            }
+        }
     }
 }
 
@@ -406,7 +410,7 @@ struct SessionSummarySheet: View {
                             value: summaryDuration(session.interruption(at: summaryDate))
                         )
                         SessionMetricCard(
-                            title: "Total elapsed",
+                            title: "Total duration",
                             value: summaryDuration(session.totalElapsed(at: summaryDate))
                         )
                     }
@@ -445,9 +449,6 @@ struct SessionSummarySheet: View {
     }
 
     private func summaryDuration(_ seconds: TimeInterval) -> String {
-        if seconds > 0 && seconds < 60 {
-            return "\(Int(seconds.rounded()))s"
-        }
         return TrackerCalendar.formatDuration(seconds)
     }
 }
@@ -502,12 +503,12 @@ private struct DailyActivitySheet: View {
                         Chart(categoryTotals) { item in
                             BarMark(
                                 x: .value("Category", item.category),
-                                y: .value("Hours", item.seconds / 3600)
+                                y: .value("Duration", item.seconds)
                             )
                             .foregroundStyle(TrackerPalette.categoryColor(item.category).gradient)
                         }
                         .frame(height: 180)
-                        .chartYAxisLabel("Hours")
+                        .chartYAxis { TrackerCalendar.durationAxis() }
                     }
                 }
 
@@ -731,6 +732,10 @@ struct TrackerDashboardView: View {
         }
     }
 
+    private var dailyActivityTotals: [DayTotal] {
+        dailyTotals.filter { $0.seconds > 0 }
+    }
+
     private var selectedDailyTotal: DayTotal? {
         guard let selectedDailyChartDate else { return nil }
         return dailyTotals.first {
@@ -857,15 +862,13 @@ struct TrackerDashboardView: View {
                     }
                 }
 
-                Section("Daily time") {
-                    if totalSeconds == 0 {
-                        TrackerEmptyState(title: "No tracked time", symbol: "chart.bar", description: "Choose another date range or track an activity.")
-                    } else {
+                if dailyActivityTotals.count >= 2 {
+                    Section("Daily time") {
                         if #available(iOS 17.0, *) {
-                            Chart(dailyTotals) { item in
+                            Chart(dailyActivityTotals) { item in
                                 BarMark(
                                     x: .value("Day", item.day.start, unit: .day),
-                                    y: .value("Tracked hours", item.seconds / 3600)
+                                    y: .value("Tracked duration", item.seconds)
                                 )
                                 .foregroundStyle(
                                     selectedDailyTotal?.id == item.id
@@ -891,18 +894,18 @@ struct TrackerDashboardView: View {
                                 }
                             }
                             .frame(height: 210)
-                            .chartYAxisLabel("Hours")
+                            .chartYAxis { TrackerCalendar.durationAxis() }
                         } else {
-                            Chart(dailyTotals) { item in
+                            Chart(dailyActivityTotals) { item in
                                 BarMark(
                                     x: .value("Day", item.day.start, unit: .day),
-                                    y: .value("Tracked hours", item.seconds / 3600)
+                                    y: .value("Tracked duration", item.seconds)
                                 )
                                 .foregroundStyle(TrackerTheme.accent.gradient)
                             }
                             .frame(height: 210)
-                            .chartYAxisLabel("Hours")
-                            ForEach(dailyTotals) { item in
+                            .chartYAxis { TrackerCalendar.durationAxis() }
+                            ForEach(dailyActivityTotals) { item in
                                 Button {
                                     toggleDailyChartSelection(on: item.day.start)
                                 } label: {
@@ -946,14 +949,14 @@ struct TrackerDashboardView: View {
                                     Chart(hourlyCategoryTotals) { item in
                                         BarMark(
                                             x: .value("Hour", item.hour, unit: .hour),
-                                            y: .value("Tracked minutes", item.seconds / 60)
+                                            y: .value("Tracked duration", item.seconds)
                                         )
                                         .foregroundStyle(by: .value("Category", item.category))
                                     }
                                     .chartXScale(
                                         domain: selectedDailyTotal.day.start...selectedDailyTotal.day.end
                                     )
-                                    .chartYScale(domain: 0...60)
+                                    .chartYScale(domain: 0...3600)
                                     .chartForegroundStyleScale(
                                         domain: Array(Set(hourlyCategoryTotals.map(\.category))).sorted(),
                                         range: Array(Set(hourlyCategoryTotals.map(\.category))).sorted()
@@ -966,12 +969,19 @@ struct TrackerDashboardView: View {
                                             )
                                         }
                                     }
-                                    .chartYAxisLabel("Minutes")
+                                    .chartYAxis { TrackerCalendar.durationAxis() }
                                     .frame(height: 170)
                                 }
                             }
                             .padding(.top, 8)
                         }
+                    }
+                } else if let dailyTotal = dailyActivityTotals.first {
+                    Section {
+                        metricRow(
+                            "Total tracked",
+                            value: TrackerCalendar.formatDuration(dailyTotal.seconds)
+                        )
                     }
                 }
 
@@ -1160,12 +1170,12 @@ struct TrackerDashboardView: View {
         Chart(categoryTotals) { item in
             BarMark(
                 x: .value("Category", item.category),
-                y: .value("Tracked hours", item.seconds / 3600)
+                y: .value("Tracked duration", item.seconds)
             )
             .foregroundStyle(TrackerPalette.categoryColor(item.category).gradient)
         }
         .chartLegend(.hidden)
-        .chartYAxisLabel("Hours")
+        .chartYAxis { TrackerCalendar.durationAxis() }
     }
 
     private func selectedCategoryDetails(_ item: CategoryTotal) -> some View {
@@ -1828,13 +1838,24 @@ struct SleepTrackerView: View {
         sleepDays.count
     }
 
-    private var totalSleepSeconds: TimeInterval {
-        sleepDays.reduce(0) { $0 + $1.duration }
+    private var completedSleepEntries: [SleepEntry] {
+        sleepDays.flatMap(\.entries)
     }
 
     private var averageSleepSeconds: TimeInterval? {
-        guard eligibleSleepDayCount > 0 else { return nil }
-        return totalSleepSeconds / Double(eligibleSleepDayCount)
+        let durations = completedSleepEntries.map(\.duration)
+        guard !durations.isEmpty else { return nil }
+        return durations.reduce(0, +) / Double(durations.count)
+    }
+
+    private var longestSleepSeconds: TimeInterval? {
+        guard eligibleSleepDayCount >= 2 else { return nil }
+        return completedSleepEntries.map(\.duration).max()
+    }
+
+    private var shortestSleepSeconds: TimeInterval? {
+        guard eligibleSleepDayCount >= 2 else { return nil }
+        return completedSleepEntries.map(\.duration).min()
     }
 
     private var bands: [SleepBand] {
@@ -1946,15 +1967,19 @@ struct SleepTrackerView: View {
                 }
 
                 Section("SLEEP OVERVIEW") {
-                    if let averageSleepSeconds {
-                        metricRow("Average sleep", value: TrackerCalendar.formatDuration(averageSleepSeconds))
-                        metricRow("Longest sleep", value: TrackerCalendar.formatDuration(sleepDays.map(\.duration).max() ?? 0))
-                        metricRow("Shortest sleep", value: TrackerCalendar.formatDuration(sleepDays.map(\.duration).min() ?? 0))
-                        metricRow("Logged sleep days", value: "\(eligibleSleepDayCount)")
-                    } else {
-                        Text("Your saved sleep history will appear here.")
-                        .foregroundStyle(.secondary)
-                    }
+                    metricRow(
+                        "Average sleep",
+                        value: averageSleepSeconds.map(TrackerCalendar.formatDuration) ?? "—"
+                    )
+                    metricRow(
+                        "Longest sleep",
+                        value: longestSleepSeconds.map(TrackerCalendar.formatDuration) ?? "—"
+                    )
+                    metricRow(
+                        "Shortest sleep",
+                        value: shortestSleepSeconds.map(TrackerCalendar.formatDuration) ?? "—"
+                    )
+                    metricRow("Logged sleep days", value: "\(eligibleSleepDayCount)")
                     if let activeSleepSession {
                         Label {
                         VStack(alignment: .leading, spacing: 3) {
@@ -2163,7 +2188,7 @@ struct SleepTrackerView: View {
             Chart(sleepDays) { day in
                 BarMark(
                     x: .value("Date", day.date, unit: .day),
-                    y: .value("Sleep hours", day.duration / 3600)
+                    y: .value("Sleep duration", day.duration)
                 )
                 .foregroundStyle(
                     selectedSleepDayID == nil || selectedSleepDayID == day.id
@@ -2189,18 +2214,18 @@ struct SleepTrackerView: View {
                 }
             }
             .frame(height: 200)
-            .chartYAxisLabel("Hours")
+            .chartYAxis { TrackerCalendar.durationAxis() }
             .chartXAxisLabel("Wake-up date")
         } else {
             Chart(sleepDays) { day in
                 BarMark(
                     x: .value("Date", day.date, unit: .day),
-                    y: .value("Sleep hours", day.duration / 3600)
+                    y: .value("Sleep duration", day.duration)
                 )
                 .foregroundStyle(TrackerPalette.categoryColor("Sleep").gradient)
             }
             .frame(height: 200)
-            .chartYAxisLabel("Hours")
+            .chartYAxis { TrackerCalendar.durationAxis() }
             ForEach(sleepDays) { day in
                 sleepDaySelectionButton(day)
             }
@@ -2213,14 +2238,14 @@ struct SleepTrackerView: View {
             Chart(productiveComparisons) { point in
                 BarMark(
                     x: .value("Date", point.day.date, unit: .day),
-                    y: .value("Hours", point.day.duration / 3600)
+                    y: .value("Duration", point.day.duration)
                 )
                 .position(by: .value("Measure", "Sleep"))
                 .foregroundStyle(by: .value("Measure", "Sleep"))
                 .opacity(selectedSleepDayID == nil || selectedSleepDayID == point.day.id ? 1 : 0.3)
                 BarMark(
                     x: .value("Date", point.day.date, unit: .day),
-                    y: .value("Hours", point.productiveSeconds / 3600)
+                    y: .value("Duration", point.productiveSeconds)
                 )
                 .position(by: .value("Measure", "Productive"))
                 .foregroundStyle(by: .value("Measure", "Productive"))
@@ -2251,25 +2276,25 @@ struct SleepTrackerView: View {
                 }
             }
             .frame(height: 220)
-            .chartYAxisLabel("Hours")
+            .chartYAxis { TrackerCalendar.durationAxis() }
             .chartXAxisLabel("Wake-up date")
         } else {
             Chart(productiveComparisons) { point in
                 BarMark(
                     x: .value("Date", point.day.date, unit: .day),
-                    y: .value("Sleep hours", point.day.duration / 3600)
+                    y: .value("Sleep duration", point.day.duration)
                 )
                 .foregroundStyle(TrackerPalette.categoryColor("Sleep"))
                 .opacity(selectedSleepDayID == nil || selectedSleepDayID == point.day.id ? 1 : 0.3)
                 BarMark(
                     x: .value("Date", point.day.date, unit: .day),
-                    y: .value("Productive hours", point.productiveSeconds / 3600)
+                    y: .value("Productive duration", point.productiveSeconds)
                 )
                 .foregroundStyle(TrackerTheme.accent)
                 .opacity(selectedSleepDayID == nil || selectedSleepDayID == point.day.id ? 1 : 0.3)
             }
             .frame(height: 220)
-            .chartYAxisLabel("Hours")
+            .chartYAxis { TrackerCalendar.durationAxis() }
             ForEach(productiveComparisons) { point in
                 sleepDaySelectionButton(point.day)
             }
@@ -2287,7 +2312,7 @@ struct SleepTrackerView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            metricRow("Morning routine elapsed", value: TrackerCalendar.formatDuration(summary.elapsedSeconds))
+            metricRow("Morning routine duration", value: TrackerCalendar.formatDuration(summary.elapsedSeconds))
 
             if summary.categoryTotals.isEmpty {
                 Text("No morning routine activities recorded.")
