@@ -45,6 +45,44 @@ enum TrackerPalette {
     static var untrackedColor: Color { color(hex: 0x4B5563) }
 }
 
+struct SwipeToDeleteRow<Content: View>: View {
+    let id: String
+    @Binding var openRowID: String?
+    let isEnabled: Bool
+    let onDelete: () -> Void
+    let content: Content
+
+    init(
+        id: String,
+        openRowID: Binding<String?>,
+        isEnabled: Bool = true,
+        deleteColor: Color = .red,
+        onDelete: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.id = id
+        self._openRowID = openRowID
+        self.isEnabled = isEnabled
+        self.onDelete = onDelete
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) {
+                    openRowID = nil
+                    onDelete()
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(!isEnabled)
+            }
+    }
+}
+
 struct SessionSelectionBar: View {
     let selectedCount: Int
     let isDeleting: Bool
@@ -886,6 +924,7 @@ private struct DailyActivitySheet: View {
     let sessions: [TrackedSession]
     let day: DateInterval
     let now: Date
+    @State private var openSwipeRowID: String?
     @State private var isSelectingSessions = false
     @State private var selectedSessionIDs = Set<String>()
     @State private var pendingDeletionIDs = Set<String>()
@@ -1032,6 +1071,16 @@ private struct DailyActivitySheet: View {
                         )
                     } else {
                         ForEach(items) { item in
+                            SwipeToDeleteRow(
+                                id: item.id,
+                                openRowID: $openSwipeRowID,
+                                isEnabled: item.session.endedAt != nil &&
+                                    !isSelectingSessions &&
+                                    !isDeletingSessions,
+                                onDelete: {
+                                    deleteSessions([item.session.id])
+                                }
+                            ) {
                                 HStack(alignment: .top, spacing: 12) {
                                     if isSelectingSessions {
                                         Image(systemName: selectedSessionIDs.contains(item.session.id)
@@ -1071,14 +1120,6 @@ private struct DailyActivitySheet: View {
                                     guard item.session.endedAt != nil, !isDeletingSessions else { return }
                                     isSelectingSessions = true
                                     selectedSessionIDs.insert(item.session.id)
-                                }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        deleteSessions([item.session.id])
-                                    } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                    .disabled(item.session.endedAt == nil)
                                 }
                                 .accessibilityElement(children: .combine)
                                 .accessibilityHint("Touch and hold to select for deletion.")
@@ -1213,6 +1254,7 @@ struct TrackerDashboardView: View {
     @State private var detailedChartZoom = ChartZoomState()
     @State private var selectedDetailedBinStart: Date?
     @State private var activeSheet: DashboardSheet?
+    @State private var openTimelineSwipeRowID: String?
     @State private var isSelectingTimelineSessions = false
     @State private var selectedTimelineSessionIDs = Set<String>()
     @State private var timelineSessionsPendingDeletion = Set<String>()
@@ -1615,6 +1657,7 @@ struct TrackerDashboardView: View {
                 Text("This permanently deletes \(timelineSessionsPendingDeletion.count) \(timelineSessionsPendingDeletion.count == 1 ? "session" : "sessions") from your Google Sheet.")
             }
             .onChange(of: period) { _ in
+                openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
@@ -1623,6 +1666,7 @@ struct TrackerDashboardView: View {
                 cancelTimelineSelection()
             }
             .onChange(of: customStart) { _ in
+                openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
@@ -1631,6 +1675,7 @@ struct TrackerDashboardView: View {
                 cancelTimelineSelection()
             }
             .onChange(of: customEnd) { _ in
+                openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
@@ -1880,7 +1925,17 @@ struct TrackerDashboardView: View {
     }
 
     private func timelineRow(_ item: TimelineItem) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        SwipeToDeleteRow(
+            id: item.id,
+            openRowID: $openTimelineSwipeRowID,
+            isEnabled: item.session.endedAt != nil &&
+                !isSelectingTimelineSessions &&
+                !isDeletingTimelineSessions,
+            onDelete: {
+                deleteTimelineSessionImmediately(item.session.id)
+            }
+        ) {
+            HStack(alignment: .top, spacing: 12) {
                 if isSelectingTimelineSessions {
                     Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
                         ? "checkmark.circle.fill"
@@ -1924,14 +1979,6 @@ struct TrackerDashboardView: View {
                 isSelectingTimelineSessions = true
                 selectedTimelineSessionIDs.insert(item.session.id)
             }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(role: .destructive) {
-                    deleteTimelineSessions([item.session.id])
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-                .disabled(item.session.endedAt == nil)
-            }
             .accessibilityElement(children: .combine)
             .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
         }
@@ -1956,6 +2003,10 @@ struct TrackerDashboardView: View {
 
     private func deletePendingTimelineSessions() {
         deleteTimelineSessions(timelineSessionsPendingDeletion)
+    }
+
+    private func deleteTimelineSessionImmediately(_ sessionID: String) {
+        deleteTimelineSessions([sessionID])
     }
 
     private func deleteTimelineSessions(_ sessionIDs: Set<String>) {
@@ -2450,6 +2501,7 @@ struct SleepTrackerView: View {
     @State private var selectedSleepEntryID: String?
     @State private var sleepChartZoom = ChartZoomState()
     @State private var activeSleepDetail: SleepDetail?
+    @State private var openSleepSwipeRowID: String?
     @State private var isSelectingSleepSessions = false
     @State private var selectedSleepSessionIDs = Set<String>()
     @State private var pendingSleepDeletionIDs = Set<String>()
@@ -2637,19 +2689,23 @@ struct SleepTrackerView: View {
                 Text("This permanently deletes \(pendingSleepDeletionIDs.count) \(pendingSleepDeletionIDs.count == 1 ? "sleep session" : "sleep sessions") from your Google Sheet.")
             }
             .onChange(of: selectedPage) { _ in
+                openSleepSwipeRowID = nil
                 cancelSleepSessionSelection()
             }
             .onChange(of: period) { _ in
+                openSleepSwipeRowID = nil
                 clearSleepSelection()
                 sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: customStart) { _ in
+                openSleepSwipeRowID = nil
                 clearSleepSelection()
                 sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: customEnd) { _ in
+                openSleepSwipeRowID = nil
                 clearSleepSelection()
                 sleepChartZoom.reset()
                 cancelSleepSessionSelection()
@@ -2744,7 +2800,17 @@ struct SleepTrackerView: View {
     private func sleepRecordRow(_ entry: SleepEntry) -> some View {
         let sessionIDs = deletableSleepSessionIDs(for: entry)
         let isSelectedForDeletion = !sessionIDs.isDisjoint(with: selectedSleepSessionIDs)
-        return HStack {
+        return SwipeToDeleteRow(
+            id: entry.id,
+            openRowID: $openSleepSwipeRowID,
+            isEnabled: !sessionIDs.isEmpty &&
+                !isSelectingSleepSessions &&
+                !isDeletingSleepSessions,
+            onDelete: {
+                deleteSleepSessions(sessionIDs)
+            }
+        ) {
+            HStack {
                 if isSelectingSleepSessions {
                     Image(systemName: isSelectedForDeletion ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(isSelectedForDeletion ? TrackerTheme.accent : Color.secondary)
@@ -2777,14 +2843,6 @@ struct SleepTrackerView: View {
                 guard !sessionIDs.isEmpty, !isDeletingSleepSessions else { return }
                 isSelectingSleepSessions = true
                 selectedSleepSessionIDs.formUnion(sessionIDs)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(role: .destructive) {
-                    deleteSleepSessions(sessionIDs)
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
-                .disabled(sessionIDs.isEmpty)
             }
             .accessibilityElement(children: .combine)
             .accessibilityHint("Tap to inspect. Touch and hold to select for deletion.")
