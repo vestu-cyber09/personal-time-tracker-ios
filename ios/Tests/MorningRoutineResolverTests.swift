@@ -1,0 +1,119 @@
+import Foundation
+
+func testDate(_ value: String) -> Date {
+    let formatter = ISO8601DateFormatter()
+    formatter.formatOptions = [.withInternetDateTime]
+    guard let date = formatter.date(from: value) else {
+        fatalError("Invalid test date: \(value)")
+    }
+    return date
+}
+
+func testSession(
+    id: String,
+    category: String,
+    start: Date,
+    end: Date?
+) -> TrackedSession {
+    TrackedSession(
+        id: id,
+        activity: id,
+        category: category,
+        startedAt: start,
+        endedAt: end
+    )
+}
+
+let wake = testDate("2026-12-11T08:00:00+05:30")
+let now = testDate("2026-12-12T12:00:00+05:30")
+
+let shortWait = testSession(
+    id: "short-wait",
+    category: "Business",
+    start: wake.addingTimeInterval(15 * 60),
+    end: wake.addingTimeInterval(45 * 60)
+)
+let shortWaitResult = MorningRoutineResolver.resolve(after: wake, sessions: [shortWait], now: now)
+precondition(shortWaitResult.firstActivityAt == shortWait.startedAt)
+precondition(shortWaitResult.duration == 15 * 60)
+
+let entertainment = testSession(
+    id: "entertainment",
+    category: "Entertainment",
+    start: wake.addingTimeInterval(5 * 60),
+    end: wake.addingTimeInterval(10 * 60)
+)
+let laterBusiness = testSession(
+    id: "later-business",
+    category: "Business",
+    start: wake.addingTimeInterval(20 * 60),
+    end: wake.addingTimeInterval(50 * 60)
+)
+let laterPersonal = testSession(
+    id: "later-personal",
+    category: "Personal",
+    start: wake.addingTimeInterval(30 * 60),
+    end: wake.addingTimeInterval(40 * 60)
+)
+let entertainmentResult = MorningRoutineResolver.resolve(
+    after: wake,
+    sessions: [laterPersonal, entertainment, laterBusiness],
+    now: now
+)
+precondition(entertainmentResult.firstActivityAt == laterBusiness.startedAt)
+precondition(entertainmentResult.duration == 20 * 60)
+
+let noActivity = MorningRoutineResolver.resolve(
+    after: wake,
+    sessions: [entertainment],
+    now: now
+)
+precondition(noActivity.firstActivityAt == nil)
+precondition(noActivity.duration == nil)
+
+let previousActivity = testSession(
+    id: "previous",
+    category: "Business",
+    start: wake.addingTimeInterval(-60 * 60),
+    end: wake.addingTimeInterval(-30 * 60)
+)
+let nextDayActivity = testSession(
+    id: "next-day",
+    category: "Studies",
+    start: testDate("2026-12-12T00:10:00+05:30"),
+    end: testDate("2026-12-12T00:40:00+05:30")
+)
+let olderRecordResult = MorningRoutineResolver.resolve(
+    after: wake,
+    sessions: [previousActivity, nextDayActivity],
+    now: now
+)
+precondition(olderRecordResult.firstActivityAt == nextDayActivity.startedAt)
+precondition(olderRecordResult.duration == 16 * 60 * 60 + 10 * 60)
+
+let invalidSession = testSession(
+    id: "invalid",
+    category: "Business",
+    start: wake.addingTimeInterval(60 * 60),
+    end: wake.addingTimeInterval(60 * 60)
+)
+let invalidResult = MorningRoutineResolver.resolve(
+    after: wake,
+    sessions: [invalidSession],
+    now: now
+)
+precondition(invalidResult.firstActivityAt == nil)
+
+let overnightSleep = SleepIntervalResolver.validInterval(
+    start: testDate("2026-12-11T23:30:00+05:30"),
+    end: testDate("2026-12-12T07:30:00+05:30")
+)
+precondition(overnightSleep?.duration == 8 * 60 * 60)
+precondition(SleepIntervalResolver.validInterval(start: wake, end: nil) == nil)
+precondition(SleepIntervalResolver.validInterval(start: wake, end: wake) == nil)
+precondition(SleepIntervalResolver.validInterval(
+    start: wake,
+    end: wake.addingTimeInterval(24 * 60 * 60 + 1)
+) == nil)
+
+print("Morning routine resolver tests passed.")

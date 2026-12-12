@@ -22,6 +22,7 @@ struct TimerView: View {
     @State private var visibleRecentSessionCount = 10
     @State private var isSelectingRecentSessions = false
     @State private var selectedRecentSessionIDs = Set<String>()
+    @State private var selectedRecentSession: TrackedSession?
     @State private var sessionsPendingDeletion = Set<String>()
     @State private var isDeletingSessions = false
     @State private var isDeleteConfirmationPresented = false
@@ -272,21 +273,28 @@ struct TimerView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .contentShape(Rectangle())
+                            .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
                             .onLongPressGesture {
                                 guard !isDeletingSessions else { return }
                                 isSelectingRecentSessions = true
                                 selectedRecentSessionIDs.insert(session.id)
                             }
                             .onTapGesture {
-                                guard isSelectingRecentSessions, !isDeletingSessions else { return }
-                                toggleRecentSessionSelection(session.id)
+                                guard !isDeletingSessions else { return }
+                                if isSelectingRecentSessions {
+                                    toggleRecentSessionSelection(session.id)
+                                } else {
+                                    selectedRecentSession = session
+                                }
                             }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    deleteRecentSessionImmediately(session.id)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button {
+                                    sessionsPendingDeletion = [session.id]
+                                    isDeleteConfirmationPresented = true
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
+                                .tint(.green)
                                 .disabled(isSelectingRecentSessions || isDeletingSessions)
                             }
                         }
@@ -327,6 +335,10 @@ struct TimerView: View {
             }
             .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
             .refreshable { await store.synchronize() }
+            .sheet(item: $selectedRecentSession) { session in
+                SessionSummarySheet(session: session)
+                    .presentationDetents([.medium, .large])
+            }
         }
         .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
             Button("Delete", role: .destructive) {
@@ -425,17 +437,6 @@ struct TimerView: View {
                 if selectedRecentSessionIDs.isEmpty {
                     isSelectingRecentSessions = false
                 }
-            }
-            isDeletingSessions = false
-        }
-    }
-
-    private func deleteRecentSessionImmediately(_ sessionID: String) {
-        guard !isDeletingSessions else { return }
-        isDeletingSessions = true
-        Task {
-            if await store.deleteSessions([sessionID]) {
-                visibleRecentSessionCount = min(visibleRecentSessionCount, store.sessions.count)
             }
             isDeletingSessions = false
         }

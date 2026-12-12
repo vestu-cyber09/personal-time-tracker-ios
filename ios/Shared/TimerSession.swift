@@ -161,6 +161,49 @@ struct TrackedSession: Codable, Identifiable {
     }
 }
 
+struct MorningRoutineSummary {
+    let wakeUp: Date
+    let firstActivityAt: Date?
+
+    var duration: TimeInterval? {
+        firstActivityAt.map { max(0, $0.timeIntervalSince(wakeUp)) }
+    }
+}
+
+enum MorningRoutineResolver {
+    static func resolve(
+        after wakeUp: Date,
+        sessions: [TrackedSession],
+        now: Date
+    ) -> MorningRoutineSummary {
+        let firstActivityAt = sessions
+            .filter { session in
+                let category = session.category.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !category.isEmpty,
+                      category.caseInsensitiveCompare("Sleep") != .orderedSame,
+                      category.caseInsensitiveCompare("Entertainment") != .orderedSame,
+                      session.startedAt >= wakeUp,
+                      session.startedAt <= now else {
+                    return false
+                }
+                return session.elapsed(at: min(now, session.endedAt ?? now)) > 0
+            }
+            .map(\.startedAt)
+            .min()
+
+        return MorningRoutineSummary(wakeUp: wakeUp, firstActivityAt: firstActivityAt)
+    }
+}
+
+enum SleepIntervalResolver {
+    static func validInterval(start: Date?, end: Date?) -> DateInterval? {
+        guard let start, let end else { return nil }
+        let duration = end.timeIntervalSince(start)
+        guard duration > 0, duration <= 24 * 60 * 60 else { return nil }
+        return DateInterval(start: start, end: end)
+    }
+}
+
 struct TrackedSegment: Codable {
     let startedAt: Date
     var endedAt: Date?

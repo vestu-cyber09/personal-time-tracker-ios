@@ -25,6 +25,12 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Test morning routine matching
+        run: |
+          swiftc ios/Shared/TimerSession.swift ios/Tests/MorningRoutineResolverTests.swift \
+            -o "$RUNNER_TEMP/morning-routine-tests"
+          "$RUNNER_TEMP/morning-routine-tests"
+
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml --project ios
 
