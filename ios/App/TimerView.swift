@@ -1,6 +1,14 @@
 import GoogleSignIn
 import SwiftUI
 
+private struct ActivityFieldFramePreferenceKey: PreferenceKey {
+    static var defaultValue = CGRect.zero
+
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
+    }
+}
+
 struct TimerView: View {
     private enum MainTab: Hashable {
         case session
@@ -30,6 +38,8 @@ struct TimerView: View {
     @State private var dashboardPeriod = DashboardPeriod.today
     @State private var dashboardCustomStart = Date()
     @State private var dashboardCustomEnd = Date()
+    @FocusState private var isActivityFieldFocused: Bool
+    @State private var activityFieldFrame = CGRect.zero
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -87,6 +97,7 @@ struct TimerView: View {
         }
         .onChange(of: selectedTab) { tab in
             openSwipeRowID = nil
+            isActivityFieldFocused = false
             if tab != .session {
                 cancelRecentSessionSelection()
             }
@@ -186,6 +197,15 @@ struct TimerView: View {
                         } else {
                             TextField("What are you doing?", text: $activity)
                                 .textInputAutocapitalization(.sentences)
+                                .focused($isActivityFieldFocused)
+                                .background {
+                                    GeometryReader { geometry in
+                                        Color.clear.preference(
+                                            key: ActivityFieldFramePreferenceKey.self,
+                                            value: geometry.frame(in: .named("timerTabList"))
+                                        )
+                                    }
+                                }
                         }
 
                         Picker("Category", selection: $category) {
@@ -196,6 +216,7 @@ struct TimerView: View {
                         .onChange(of: category) { selectedCategory in
                             if selectedCategory == ActivityCategory.sleep.rawValue {
                                 activity = ""
+                                isActivityFieldFocused = false
                             }
                         }
 
@@ -230,6 +251,7 @@ struct TimerView: View {
                         }
 
                         Button {
+                            isActivityFieldFocused = false
                             store.start(
                                 activity: activity,
                                 category: category,
@@ -318,6 +340,20 @@ struct TimerView: View {
                     }
                 }
             }
+            .coordinateSpace(name: "timerTabList")
+            .scrollDismissesKeyboard(.interactively)
+            .onPreferenceChange(ActivityFieldFramePreferenceKey.self) { frame in
+                activityFieldFrame = frame
+            }
+            .simultaneousGesture(
+                SpatialTapGesture().onEnded { tap in
+                    guard isActivityFieldFocused,
+                          !activityFieldFrame.contains(tap.location) else {
+                        return
+                    }
+                    isActivityFieldFocused = false
+                }
+            )
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isSelectingRecentSessions {
                     SessionSelectionBar(
