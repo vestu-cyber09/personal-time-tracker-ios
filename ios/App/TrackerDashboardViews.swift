@@ -499,7 +499,7 @@ private struct ChartInteractionOverlay: View {
         Rectangle()
             .fill(.clear)
             .contentShape(Rectangle())
-            .gesture(
+            .simultaneousGesture(
                 SpatialTapGesture().onEnded { value in
                     let plotX = value.location.x - plotFrame.minX
                     guard plotFrame.width > 0,
@@ -515,7 +515,7 @@ private struct ChartInteractionOverlay: View {
                 }
             )
             .simultaneousGesture(
-                MagnificationGesture()
+                MagnificationGesture(minimumScaleDelta: 0.005)
                     .onChanged { magnification in
                         let factor = Double(magnification / lastMagnification)
                         zoom.magnify(
@@ -528,7 +528,8 @@ private struct ChartInteractionOverlay: View {
                     }
                     .onEnded { _ in
                         lastMagnification = 1
-                    }
+                    },
+                including: .all
             )
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
