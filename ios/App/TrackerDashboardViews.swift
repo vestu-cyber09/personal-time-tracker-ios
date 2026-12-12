@@ -2402,9 +2402,9 @@ struct SleepTrackerView: View {
             Chart(sleepHistoryEntries) { entry in
                 BarMark(
                     x: .value("Wake-up", entry.wakeUp),
-                    y: .value("Sleep duration", entry.duration)
+                    y: .value("Sleep duration", entry.duration),
+                    width: .fixed(14)
                 )
-                .width(.fixed(14))
                 .foregroundStyle(
                     selectedSleepEntryID == nil || selectedSleepEntryID == entry.id
                         ? TrackerPalette.categoryColor("Sleep")
@@ -2440,9 +2440,9 @@ struct SleepTrackerView: View {
             Chart(sleepHistoryEntries) { entry in
                 BarMark(
                     x: .value("Wake-up", entry.wakeUp),
-                    y: .value("Sleep duration", entry.duration)
+                    y: .value("Sleep duration", entry.duration),
+                    width: .fixed(14)
                 )
-                .width(.fixed(14))
                 .foregroundStyle(
                     selectedSleepEntryID == nil || selectedSleepEntryID == entry.id
                         ? TrackerPalette.categoryColor("Sleep")
