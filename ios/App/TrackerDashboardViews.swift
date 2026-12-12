@@ -2393,16 +2393,11 @@ private struct ProductivityDashboardView: View {
                     .fill(item.color)
                     .frame(width: 8, height: 8)
                 Text(item.name)
-                    .fontWeight(.medium)
-                    .foregroundStyle(item.color)
                 Spacer()
                 Text(TrackerCalendar.formatDuration(item.seconds))
+                    .fontWeight(.semibold)
                     .monospacedDigit()
                     .foregroundStyle(item.color)
-                Text(distributionPercentage(item.seconds, of: distributionDenominator))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(item.color)
-                    .frame(minWidth: 55, alignment: .trailing)
                 if selectedSliceID == item.id {
                     Image(systemName: "checkmark")
                         .font(.caption.weight(.bold))
@@ -2410,18 +2405,6 @@ private struct ProductivityDashboardView: View {
                 }
             }
             .padding(.vertical, 4)
-            .padding(.horizontal, 8)
-            .background(
-                selectedSliceID == item.id ? item.color.opacity(0.13) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 10)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(
-                        selectedSliceID == item.id ? TrackerTheme.accent : Color.clear,
-                        lineWidth: 1
-                    )
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
