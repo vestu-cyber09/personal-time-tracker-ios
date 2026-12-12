@@ -41,6 +41,22 @@ iOS versions still show the timer without those controls. Free Apple ID signing
 may impose limits on app extensions; that compatibility must be tested before
 relying on the Live Activity on the phone.
 
+## Download the latest IPA for a commit
+
+Push iOS changes to `main` and GitHub Actions will build the simulator app and
+unsigned device IPA automatically. From the repository root, run:
+
+```powershell
+.\get-ios-ipa.ps1
+```
+
+The script waits for the Actions run for the current `main` commit, stops with
+an error if that build fails or times out, and downloads the IPA into a unique
+`BuildArtifacts\ios-build-<commit>-run-<id>` folder. It requires GitHub CLI
+(`gh`) to be installed and authenticated once with `gh auth login`. After
+reconnecting the iPhone, load the downloaded IPA in iPASide and complete
+Apple's signing/install prompts there.
+
 Before using Google sync, configure the iOS and web OAuth client IDs and the
 Apps Script web app URL in the app configuration, and configure the matching
 OAuth client IDs in `Sync.gs`. Do not publish a build with placeholder values.
