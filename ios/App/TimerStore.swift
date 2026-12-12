@@ -663,8 +663,19 @@ final class TimerStore: ObservableObject {
     }
 
     private func startLiveActivity(for session: TrackedSession) {
-        guard let sessionUUID = UUID(uuidString: session.id),
-              ActivityAuthorizationInfo().areActivitiesEnabled else {
+        guard let sessionUUID = UUID(uuidString: session.id) else {
+            errorMessage = "The timer started, but its Live Activity could not start because the session ID is invalid."
+            return
+        }
+        guard let plugInsURL = Bundle.main.builtInPlugInsURL,
+              FileManager.default.fileExists(
+                atPath: plugInsURL.appendingPathComponent("TimeTrackerLiveActivity.appex").path
+              ) else {
+            errorMessage = "The timer started, but the installed app is missing its Live Activity extension. Reinstall with a signing method that keeps app extensions."
+            return
+        }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            errorMessage = "The timer started, but Live Activities are disabled for Truth. Enable them in iPhone Settings to show the timer on the Lock Screen and Dynamic Island."
             return
         }
         guard activeLiveActivity == nil else {

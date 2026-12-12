@@ -14,14 +14,19 @@ struct TimeTrackerLiveActivity: Widget {
                     expandsWidth: false
                 )
                 Spacer(minLength: 8)
-                elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                    .font(.system(size: 32, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .foregroundStyle(TrackerTheme.accent)
-                    .frame(minWidth: 112, alignment: .trailing)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(modeLabel(for: context.state))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                        .font(.system(size: 32, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .foregroundStyle(TrackerTheme.accent)
+                }
+                .frame(minWidth: 112, alignment: .trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .center)
             .padding(.horizontal, 16)
@@ -40,18 +45,23 @@ struct TimeTrackerLiveActivity: Widget {
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.system(size: 28, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(minWidth: 112, alignment: .trailing)
-                        .foregroundStyle(TrackerTheme.accent)
-                        .frame(maxHeight: .infinity, alignment: .center)
-                        .padding(.trailing, 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(modeLabel(for: context.state))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                            .font(.system(size: 28, weight: .medium, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(TrackerTheme.accent)
+                    }
+                    .frame(minWidth: 112, alignment: .trailing)
+                    .frame(maxHeight: .infinity, alignment: .center)
+                    .padding(.trailing, 8)
                 }
             } compactLeading: {
-                Image(systemName: "timer")
+                Image(systemName: modeSymbol(for: context.state))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(TrackerTheme.accent)
             } compactTrailing: {
@@ -63,12 +73,20 @@ struct TimeTrackerLiveActivity: Widget {
                     .frame(width: 52, alignment: .trailing)
                     .foregroundStyle(TrackerTheme.accent)
             } minimal: {
-                Image(systemName: "timer")
+                Image(systemName: modeSymbol(for: context.state))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(TrackerTheme.accent)
             }
             .keylineTint(TrackerTheme.accent)
         }
+    }
+
+    private func modeLabel(for state: TimerActivityAttributes.ContentState) -> String {
+        state.timerDurationSeconds == nil ? "Stopwatch" : "Timer"
+    }
+
+    private func modeSymbol(for state: TimerActivityAttributes.ContentState) -> String {
+        state.timerDurationSeconds == nil ? "stopwatch" : "hourglass"
     }
 
     @ViewBuilder

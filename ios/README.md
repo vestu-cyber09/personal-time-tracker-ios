@@ -37,9 +37,11 @@ The deployment minimum is iOS 16.2 because this starter uses Apple's
 `ActivityContent` API. The bundle IDs in `project.yml` use `com.skariyan2` as a unique project prefix.
 They can be changed before device signing if Apple reports an App ID conflict.
 Interactive Live Activity controls require iOS 17 or later; earlier supported
-iOS versions still show the timer without those controls. Free Apple ID signing
-may impose limits on app extensions; that compatibility must be tested before
-relying on the Live Activity on the phone.
+iOS versions still show the timer without those controls. The signer must keep
+the `TimeTrackerLiveActivity.appex` extension in the installed app; if it is
+removed, neither Stopwatch nor Timer can appear on the Lock Screen or Dynamic
+Island. Free Apple ID signing may impose limits on app extensions, so confirm
+the extension remains installed before relying on Live Activities.
 
 ## Download the latest IPA for a commit
 
