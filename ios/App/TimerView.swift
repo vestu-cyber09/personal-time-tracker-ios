@@ -2,8 +2,16 @@ import GoogleSignIn
 import SwiftUI
 
 struct TimerView: View {
+    private enum MainTab: Hashable {
+        case session
+        case time
+        case sleep
+        case settings
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TimerStore()
+    @State private var selectedTab = MainTab.session
     @State private var activity = ""
     @State private var category = ActivityCategory.business.rawValue
     @State private var timerMode = SessionTimerMode.stopwatch
@@ -22,9 +30,10 @@ struct TimerView: View {
     @State private var dashboardCustomEnd = Date()
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             timerTab
                 .tabItem { Label("Session", systemImage: "timer") }
+                .tag(MainTab.session)
 
             TrackerDashboardView(
                 store: store,
@@ -33,6 +42,7 @@ struct TimerView: View {
                 customEnd: $dashboardCustomEnd
             )
                 .tabItem { Label("Time", systemImage: "chart.bar.xaxis") }
+                .tag(MainTab.time)
 
             SleepTrackerView(
                 store: store,
@@ -41,9 +51,11 @@ struct TimerView: View {
                 customEnd: $dashboardCustomEnd
             )
                 .tabItem { Label("Sleep", systemImage: "bed.double") }
+                .tag(MainTab.sleep)
 
             TrackerSettingsView(store: store)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tag(MainTab.settings)
         }
         .tint(TrackerTheme.accent)
         .onOpenURL { url in
@@ -60,6 +72,11 @@ struct TimerView: View {
             if phase == .active {
                 store.refreshFromPersistence()
                 Task { await store.synchronize() }
+            }
+        }
+        .onChange(of: selectedTab) { tab in
+            if tab != .session {
+                cancelRecentSessionSelection()
             }
         }
         .onChange(of: store.categories) { categories in
@@ -79,7 +96,7 @@ struct TimerView: View {
                                 .font(.headline)
                             Text(activeSession.category)
                                 .font(.subheadline)
-                                .foregroundStyle(TrackerPalette.categoryColor(activeSession.category))
+                                .foregroundStyle(.secondary)
                             Text(activeSession.timerMode == .timer ? "TIMER" : "STOPWATCH")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -246,7 +263,7 @@ struct TimerView: View {
                                         .font(.headline)
                                     Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt)) · \(TimerClockFormatter.string(from: session.duration))")
                                         .font(.caption)
-                                        .foregroundStyle(TrackerPalette.categoryColor(session.category))
+                                        .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -284,7 +301,13 @@ struct TimerView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isSelectingRecentSessions {
-                    recentSessionSelectionBar
+                    SessionSelectionBar(
+                        selectedCount: selectedRecentSessionIDs.count,
+                        isDeleting: isDeletingSessions
+                    ) {
+                        sessionsPendingDeletion = selectedRecentSessionIDs
+                        isDeleteConfirmationPresented = true
+                    }
                 }
             }
             .navigationTitle("Timer")
@@ -295,14 +318,10 @@ struct TimerView: View {
                             cancelRecentSessionSelection()
                         }
                         .disabled(isDeletingSessions)
-                    } else {
-                        Button("Select") {
-                            isSelectingRecentSessions = true
-                        }
-                        .disabled(store.sessions.isEmpty)
                     }
                 }
             }
+            .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
             .refreshable { await store.synchronize() }
         }
         .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
@@ -321,39 +340,6 @@ struct TimerView: View {
         guard timerMode == .timer || includesEstimate else { return nil }
         let duration = estimateHours * 60 * 60 + estimateMinutes * 60 + estimateSeconds
         return duration > 0 && duration <= 24 * 60 * 60 ? duration : nil
-    }
-
-    private var recentSessionSelectionBar: some View {
-        HStack {
-            Button {
-                sessionsPendingDeletion = selectedRecentSessionIDs
-                isDeleteConfirmationPresented = true
-            } label: {
-                Image(systemName: "trash")
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .frame(width: 48, height: 48)
-                    .contentShape(Rectangle())
-            }
-            .disabled(selectedRecentSessionIDs.isEmpty || isDeletingSessions)
-            .accessibilityLabel("Delete selected sessions")
-
-            Spacer()
-
-            Text("\(selectedRecentSessionIDs.count) Selected")
-                .font(.headline)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-        }
-        .padding(.horizontal, 18)
-        .frame(height: 64)
-        .background(Color.secondary.opacity(0.18), in: Capsule())
-        .overlay {
-            Capsule()
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     private func toggleRecentSessionSelection(_ sessionID: String) {

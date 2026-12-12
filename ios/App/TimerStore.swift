@@ -163,6 +163,10 @@ final class TimerStore: ObservableObject {
             let remainingSessions = sessions.filter { !sessionIDs.contains($0.id) }
             try TimerPersistence.save(sessions: remainingSessions, activeSession: activeSession)
             sessions = remainingSessions
+            sleepRecords.removeAll { record in
+                guard let sessionID = record.sessionId else { return false }
+                return sessionIDs.contains(sessionID)
+            }
             for action in try TimerPersistence.loadPendingActions()
             where sessionIDs.contains(action.sessionID) {
                 try TimerPersistence.removePendingAction(id: action.id)

@@ -2,20 +2,30 @@ import Charts
 import SwiftUI
 
 enum TrackerPalette {
+    private static func color(hex: UInt32) -> Color {
+        Color(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
+    }
+
     static func categoryColor(_ category: String) -> Color {
         switch category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "business":
-            return Color(red: 0.20, green: 0.72, blue: 0.43)
+            return color(hex: 0x22C55E)
         case "studies":
-            return Color(red: 0.20, green: 0.62, blue: 0.95)
+            return color(hex: 0xF28C28)
         case "entertainment":
-            return Color(red: 0.98, green: 0.55, blue: 0.20)
+            return color(hex: 0xE53935)
         case "personal":
-            return Color(red: 0.62, green: 0.48, blue: 0.88)
+            return color(hex: 0x9400D3)
         case "family":
-            return Color(red: 0.16, green: 0.73, blue: 0.70)
+            return color(hex: 0x2563EB)
         case "sleep":
-            return Color(red: 0.45, green: 0.48, blue: 0.82)
+            return color(hex: 0xD000A8)
+        case "morning routine":
+            return color(hex: 0xE6C229)
         default:
             return .gray
         }
@@ -30,6 +40,42 @@ enum TrackerPalette {
         case .personal:
             return .gray
         }
+    }
+}
+
+struct SessionSelectionBar: View {
+    let selectedCount: Int
+    let isDeleting: Bool
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack {
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .disabled(selectedCount == 0 || isDeleting)
+            .accessibilityLabel("Delete selected sessions")
+
+            Spacer()
+
+            Text("\(selectedCount) Selected")
+                .font(.headline)
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 64)
+        .background(.regularMaterial, in: Capsule())
+        .overlay {
+            Capsule()
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 }
 
@@ -341,7 +387,7 @@ struct SessionSummarySheet: View {
                             .font(.title2.weight(.bold))
                         Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt))")
                             .font(.subheadline)
-                            .foregroundStyle(TrackerPalette.categoryColor(session.category))
+                            .foregroundStyle(.secondary)
                     }
 
                     LazyVGrid(columns: columns, spacing: 12) {
@@ -407,9 +453,15 @@ struct SessionSummarySheet: View {
 }
 
 private struct DailyActivitySheet: View {
+    @ObservedObject var store: TimerStore
     let sessions: [TrackedSession]
     let day: DateInterval
     let now: Date
+    @State private var isSelectingSessions = false
+    @State private var selectedSessionIDs = Set<String>()
+    @State private var pendingDeletionIDs = Set<String>()
+    @State private var isDeletingSessions = false
+    @State private var isDeleteConfirmationPresented = false
 
     private var items: [TimelineItem] {
         sessions
@@ -469,6 +521,16 @@ private struct DailyActivitySheet: View {
                     } else {
                         ForEach(items) { item in
                             HStack(alignment: .top, spacing: 12) {
+                                if isSelectingSessions {
+                                    Image(systemName: selectedSessionIDs.contains(item.session.id)
+                                        ? "checkmark.circle.fill"
+                                        : "circle")
+                                        .foregroundStyle(
+                                            selectedSessionIDs.contains(item.session.id)
+                                                ? TrackerTheme.accent
+                                                : Color.secondary
+                                        )
+                                }
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(TrackerCalendar.formatClock(item.interval.start))
                                     Text(TrackerCalendar.formatClock(item.interval.end))
@@ -480,19 +542,105 @@ private struct DailyActivitySheet: View {
                                         .font(.headline)
                                     Text(item.session.category)
                                         .font(.caption)
-                                        .foregroundStyle(TrackerPalette.categoryColor(item.session.category))
+                                        .foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
                                 Text(TrackerCalendar.formatDuration(item.interval.duration))
                                     .font(.caption.monospacedDigit())
                             }
                             .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if isSelectingSessions, item.session.endedAt != nil {
+                                    toggleSessionSelection(item.session.id)
+                                }
+                            }
+                            .onLongPressGesture {
+                                guard item.session.endedAt != nil, !isDeletingSessions else { return }
+                                isSelectingSessions = true
+                                selectedSessionIDs.insert(item.session.id)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityHint("Touch and hold to select for deletion.")
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    deleteSessions([item.session.id])
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                .disabled(isSelectingSessions || isDeletingSessions || item.session.endedAt == nil)
+                            }
                         }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelectingSessions {
+                    SessionSelectionBar(
+                        selectedCount: selectedSessionIDs.count,
+                        isDeleting: isDeletingSessions
+                    ) {
+                        pendingDeletionIDs = selectedSessionIDs
+                        isDeleteConfirmationPresented = true
                     }
                 }
             }
             .navigationTitle(TrackerCalendar.formatDay(day.start))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isSelectingSessions {
+                        Button("Cancel", action: cancelSelection)
+                            .disabled(isDeletingSessions)
+                    }
+                }
+            }
+            .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
+            .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
+                Button("Delete", role: .destructive) {
+                    deleteSessions(pendingDeletionIDs)
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingDeletionIDs.removeAll()
+                }
+            } message: {
+                Text("This permanently deletes \(pendingDeletionIDs.count) \(pendingDeletionIDs.count == 1 ? "session" : "sessions") from your Google Sheet.")
+            }
+            .onDisappear {
+                cancelSelection()
+            }
+        }
+    }
+
+    private func toggleSessionSelection(_ sessionID: String) {
+        if selectedSessionIDs.contains(sessionID) {
+            selectedSessionIDs.remove(sessionID)
+            if selectedSessionIDs.isEmpty {
+                isSelectingSessions = false
+            }
+        } else {
+            selectedSessionIDs.insert(sessionID)
+        }
+    }
+
+    private func cancelSelection() {
+        selectedSessionIDs.removeAll()
+        pendingDeletionIDs.removeAll()
+        isSelectingSessions = false
+    }
+
+    private func deleteSessions(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty, !isDeletingSessions else { return }
+        isDeletingSessions = true
+        Task {
+            if await store.deleteSessions(sessionIDs) {
+                selectedSessionIDs.subtract(sessionIDs)
+                pendingDeletionIDs.removeAll()
+                if selectedSessionIDs.isEmpty {
+                    isSelectingSessions = false
+                }
+            }
+            isDeletingSessions = false
         }
     }
 }
@@ -537,6 +685,11 @@ struct TrackerDashboardView: View {
     @State private var selectedAngle: Double?
     @State private var selectedDailyChartDate: Date?
     @State private var activeSheet: DashboardSheet?
+    @State private var isSelectingTimelineSessions = false
+    @State private var selectedTimelineSessionIDs = Set<String>()
+    @State private var timelineSessionsPendingDeletion = Set<String>()
+    @State private var isDeletingTimelineSessions = false
+    @State private var isTimelineDeleteConfirmationPresented = false
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -635,8 +788,13 @@ struct TrackerDashboardView: View {
     }
 
     private var periodSeconds: TimeInterval {
-        selectedDays.reduce(0) { total, day in
-            total + max(0, min(day.end, now).timeIntervalSince(day.start))
+        switch period {
+        case .custom:
+            return selectedDays.reduce(0) { $0 + $1.duration }
+        case .today, .yesterday, .week:
+            return selectedDays.reduce(0) { total, day in
+                total + max(0, min(day.end, now).timeIntervalSince(day.start))
+            }
         }
     }
 
@@ -665,12 +823,6 @@ struct TrackerDashboardView: View {
                     metricRow("Tracked in period", value: TrackerCalendar.formatDuration(totalSeconds))
                     metricRow("Total time in period", value: TrackerCalendar.formatDuration(periodSeconds))
                     metricRow("Sessions in range", value: "\(filteredSessions.count)")
-                    metricRow(
-                        "Average session",
-                        value: filteredSessions.isEmpty
-                            ? "—"
-                            : TrackerCalendar.formatDuration(totalSeconds / Double(filteredSessions.count))
-                    )
                 }
 
                 Section("Time by category") {
@@ -852,8 +1004,28 @@ struct TrackerDashboardView: View {
                 }
 
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isSelectingTimelineSessions {
+                    SessionSelectionBar(
+                        selectedCount: selectedTimelineSessionIDs.count,
+                        isDeleting: isDeletingTimelineSessions
+                    ) {
+                        timelineSessionsPendingDeletion = selectedTimelineSessionIDs
+                        isTimelineDeleteConfirmationPresented = true
+                    }
+                }
+            }
             .navigationTitle("Time")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isSelectingTimelineSessions {
+                        Button("Cancel", action: cancelTimelineSelection)
+                            .disabled(isDeletingTimelineSessions)
+                    }
+                }
+            }
             .refreshable { await store.synchronize() }
+            .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
             }
@@ -867,30 +1039,50 @@ struct TrackerDashboardView: View {
                     SessionSummarySheet(session: session)
                         .presentationDetents([.medium, .large])
                 case .day(let day):
-                    DailyActivitySheet(sessions: allSessions, day: day, now: now)
+                    DailyActivitySheet(store: store, sessions: allSessions, day: day, now: now)
                         .presentationDetents([.large])
                 }
+            }
+            .alert("Delete sessions?", isPresented: $isTimelineDeleteConfirmationPresented) {
+                Button("Delete", role: .destructive, action: deletePendingTimelineSessions)
+                Button("Cancel", role: .cancel) {
+                    timelineSessionsPendingDeletion.removeAll()
+                }
+            } message: {
+                Text("This permanently deletes \(timelineSessionsPendingDeletion.count) \(timelineSessionsPendingDeletion.count == 1 ? "session" : "sessions") from your Google Sheet.")
             }
             .onChange(of: period) { _ in
                 selectedCategoryID = nil
                 selectedAngle = nil
                 selectedDailyChartDate = nil
+                cancelTimelineSelection()
             }
             .onChange(of: customStart) { _ in
                 selectedCategoryID = nil
                 selectedAngle = nil
                 selectedDailyChartDate = nil
+                cancelTimelineSelection()
             }
             .onChange(of: customEnd) { _ in
                 selectedCategoryID = nil
                 selectedAngle = nil
                 selectedDailyChartDate = nil
+                cancelTimelineSelection()
             }
             .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
                 if let selectedCategoryID, !categoryIDs.contains(selectedCategoryID) {
                     self.selectedCategoryID = nil
                     selectedAngle = nil
                 }
+            }
+            .onChange(of: store.sessions.map(\.id)) { sessionIDs in
+                selectedTimelineSessionIDs.formIntersection(sessionIDs)
+                if selectedTimelineSessionIDs.isEmpty {
+                    isSelectingTimelineSessions = false
+                }
+            }
+            .onDisappear {
+                cancelTimelineSelection()
             }
         }
     }
@@ -1062,31 +1254,104 @@ struct TrackerDashboardView: View {
     }
 
     private func timelineRow(_ item: TimelineItem) -> some View {
-        Button {
-            activeSheet = .session(item.session)
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(spacing: 3) {
-                    Text(TrackerCalendar.formatClock(item.interval.start))
-                    Text(TrackerCalendar.formatClock(item.interval.end))
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.session.activity)
-                        .font(.headline)
-                    Text(item.session.category)
-                        .font(.caption)
-                        .foregroundStyle(TrackerPalette.categoryColor(item.session.category))
-                }
-                Spacer(minLength: 0)
-                Text(TrackerCalendar.formatDuration(item.interval.duration))
-                    .font(.caption.monospacedDigit())
+        HStack(alignment: .top, spacing: 12) {
+            if isSelectingTimelineSessions {
+                Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
+                    ? "checkmark.circle.fill"
+                    : "circle")
+                    .foregroundStyle(
+                        selectedTimelineSessionIDs.contains(item.session.id)
+                            ? TrackerTheme.accent
+                            : Color.secondary
+                    )
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            VStack(spacing: 3) {
+                Text(TrackerCalendar.formatClock(item.interval.start))
+                Text(TrackerCalendar.formatClock(item.interval.end))
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.session.activity)
+                    .font(.headline)
+                Text(item.session.category)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Text(TrackerCalendar.formatDuration(item.interval.duration))
+                .font(.caption.monospacedDigit())
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isSelectingTimelineSessions {
+                if item.session.endedAt != nil {
+                    toggleTimelineSessionSelection(item.session.id)
+                }
+            } else {
+                activeSheet = .session(item.session)
+            }
+        }
+        .onLongPressGesture {
+            guard item.session.endedAt != nil, !isDeletingTimelineSessions else { return }
+            isSelectingTimelineSessions = true
+            selectedTimelineSessionIDs.insert(item.session.id)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                deleteTimelineSessionImmediately(item.session.id)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .disabled(
+                isSelectingTimelineSessions ||
+                    isDeletingTimelineSessions ||
+                    item.session.endedAt == nil
+            )
+        }
+    }
+
+    private func toggleTimelineSessionSelection(_ sessionID: String) {
+        if selectedTimelineSessionIDs.contains(sessionID) {
+            selectedTimelineSessionIDs.remove(sessionID)
+            if selectedTimelineSessionIDs.isEmpty {
+                isSelectingTimelineSessions = false
+            }
+        } else {
+            selectedTimelineSessionIDs.insert(sessionID)
+        }
+    }
+
+    private func cancelTimelineSelection() {
+        selectedTimelineSessionIDs.removeAll()
+        timelineSessionsPendingDeletion.removeAll()
+        isSelectingTimelineSessions = false
+    }
+
+    private func deletePendingTimelineSessions() {
+        deleteTimelineSessions(timelineSessionsPendingDeletion)
+    }
+
+    private func deleteTimelineSessionImmediately(_ sessionID: String) {
+        deleteTimelineSessions([sessionID])
+    }
+
+    private func deleteTimelineSessions(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty, !isDeletingTimelineSessions else { return }
+        isDeletingTimelineSessions = true
+        Task {
+            if await store.deleteSessions(sessionIDs) {
+                selectedTimelineSessionIDs.subtract(sessionIDs)
+                timelineSessionsPendingDeletion.removeAll()
+                if selectedTimelineSessionIDs.isEmpty {
+                    isSelectingTimelineSessions = false
+                }
+            }
+            isDeletingTimelineSessions = false
+        }
     }
 
     private func updateClockWhileTimerRuns() async {
@@ -1330,7 +1595,7 @@ private struct ProductivityDashboardView: View {
                             ForEach(selectedClassificationTotal.categories) { item in
                                 HStack {
                                     Text(item.category)
-                                        .foregroundStyle(TrackerPalette.categoryColor(item.category))
+                                        .foregroundStyle(.secondary)
                                     Spacer()
                                     Text(TrackerCalendar.formatDuration(item.seconds))
                                         .monospacedDigit()
@@ -1467,6 +1732,11 @@ struct SleepTrackerView: View {
     @State private var selectedPage = AnalyticsDashboardPage.sleep
     @State private var now = Date()
     @State private var selectedSleepDayID: String?
+    @State private var isSelectingSleepSessions = false
+    @State private var selectedSleepSessionIDs = Set<String>()
+    @State private var pendingSleepDeletionIDs = Set<String>()
+    @State private var isDeletingSleepSessions = false
+    @State private var isSleepDeleteConfirmationPresented = false
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -1591,15 +1861,31 @@ struct SleepTrackerView: View {
                 }
             }
             .navigationTitle(selectedPage.rawValue)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if selectedPage == .sleep && isSelectingSleepSessions {
+                    SessionSelectionBar(
+                        selectedCount: selectedSleepSessionIDs.count,
+                        isDeleting: isDeletingSleepSessions
+                    ) {
+                        pendingSleepDeletionIDs = selectedSleepSessionIDs
+                        isSleepDeleteConfirmationPresented = true
+                    }
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Picker("Analytics page", selection: $selectedPage) {
-                        ForEach(AnalyticsDashboardPage.allCases) { page in
-                            Text(page.rawValue).tag(page)
+                    if isSelectingSleepSessions {
+                        Button("Cancel", action: cancelSleepSessionSelection)
+                            .disabled(isDeletingSleepSessions)
+                    } else {
+                        Picker("Analytics page", selection: $selectedPage) {
+                            ForEach(AnalyticsDashboardPage.allCases) { page in
+                                Text(page.rawValue).tag(page)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .frame(width: 210)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 210)
                 }
             }
             .refreshable { await store.synchronize() }
@@ -1608,19 +1894,38 @@ struct SleepTrackerView: View {
             .task(id: store.activeSession?.id) {
                 await updateClockWhileTimerRuns()
             }
+            .alert("Delete sleep sessions?", isPresented: $isSleepDeleteConfirmationPresented) {
+                Button("Delete", role: .destructive) {
+                    deleteSleepSessions(pendingSleepDeletionIDs)
+                }
+                Button("Cancel", role: .cancel) {
+                    pendingSleepDeletionIDs.removeAll()
+                }
+            } message: {
+                Text("This permanently deletes \(pendingSleepDeletionIDs.count) \(pendingSleepDeletionIDs.count == 1 ? "sleep session" : "sleep sessions") from your Google Sheet.")
+            }
+            .onChange(of: selectedPage) { _ in
+                cancelSleepSessionSelection()
+            }
             .onChange(of: period) { _ in
                 clearSleepSelection()
+                cancelSleepSessionSelection()
             }
             .onChange(of: customStart) { _ in
                 clearSleepSelection()
+                cancelSleepSessionSelection()
             }
             .onChange(of: customEnd) { _ in
                 clearSleepSelection()
+                cancelSleepSessionSelection()
             }
             .onChange(of: sleepDays.map(\.id)) { sleepDayIDs in
                 if let selectedSleepDayID, !sleepDayIDs.contains(selectedSleepDayID) {
                     clearSleepSelection()
                 }
+            }
+            .onDisappear {
+                cancelSleepSessionSelection()
             }
         }
     }
@@ -1754,32 +2059,101 @@ struct SleepTrackerView: View {
                         .foregroundStyle(.secondary)
                     } else {
                         ForEach(sleepDays.prefix(14)) { day in
-                        Button {
-                            toggleSleepDaySelection(day)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(TrackerCalendar.formatDay(day.date))
-                                        .font(.headline)
-                                    Text("\(TrackerCalendar.formatClock(day.sleepStart)) – \(TrackerCalendar.formatClock(day.wakeUp))")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(TrackerCalendar.formatDuration(day.duration))
-                                    .font(.subheadline.monospacedDigit())
-                                if selectedSleepDayID == day.id {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(TrackerTheme.accent)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                            sleepRecordRow(day)
                         }
                     }
                 }
+        }
+    }
+
+    private func sleepRecordRow(_ day: SleepDay) -> some View {
+        let sessionIDs = deletableSleepSessionIDs(for: day)
+        let isSelectedForDeletion = !sessionIDs.isDisjoint(with: selectedSleepSessionIDs)
+        return HStack {
+            if isSelectingSleepSessions {
+                Image(systemName: isSelectedForDeletion ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelectedForDeletion ? TrackerTheme.accent : Color.secondary)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(TrackerCalendar.formatDay(day.date))
+                    .font(.headline)
+                Text("\(TrackerCalendar.formatClock(day.sleepStart)) – \(TrackerCalendar.formatClock(day.wakeUp))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(TrackerCalendar.formatDuration(day.duration))
+                .font(.subheadline.monospacedDigit())
+            if !isSelectingSleepSessions, selectedSleepDayID == day.id {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(TrackerTheme.accent)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isSelectingSleepSessions {
+                toggleSleepSessionSelection(sessionIDs)
+            } else {
+                toggleSleepDaySelection(day)
+            }
+        }
+        .onLongPressGesture {
+            guard !sessionIDs.isEmpty, !isDeletingSleepSessions else { return }
+            isSelectingSleepSessions = true
+            selectedSleepSessionIDs.formUnion(sessionIDs)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Tap to inspect. Touch and hold to select for deletion.")
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                deleteSleepSessions(sessionIDs)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .disabled(sessionIDs.isEmpty || isSelectingSleepSessions || isDeletingSleepSessions)
+        }
+    }
+
+    private func deletableSleepSessionIDs(for day: SleepDay) -> Set<String> {
+        let entryIDs = Set(day.entries.map(\.id))
+        return Set(store.sessions.compactMap { session in
+            guard entryIDs.contains(session.id), session.endedAt != nil else { return nil }
+            return session.id
+        })
+    }
+
+    private func toggleSleepSessionSelection(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty else { return }
+        if sessionIDs.isSubset(of: selectedSleepSessionIDs) {
+            selectedSleepSessionIDs.subtract(sessionIDs)
+            if selectedSleepSessionIDs.isEmpty {
+                isSelectingSleepSessions = false
+            }
+        } else {
+            selectedSleepSessionIDs.formUnion(sessionIDs)
+        }
+    }
+
+    private func cancelSleepSessionSelection() {
+        selectedSleepSessionIDs.removeAll()
+        pendingSleepDeletionIDs.removeAll()
+        isSelectingSleepSessions = false
+    }
+
+    private func deleteSleepSessions(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty, !isDeletingSleepSessions else { return }
+        isDeletingSleepSessions = true
+        Task {
+            if await store.deleteSessions(sessionIDs) {
+                selectedSleepSessionIDs.subtract(sessionIDs)
+                pendingSleepDeletionIDs.removeAll()
+                clearSleepSelection()
+                if selectedSleepSessionIDs.isEmpty {
+                    isSelectingSleepSessions = false
+                }
+            }
+            isDeletingSleepSessions = false
         }
     }
 
@@ -1793,8 +2167,8 @@ struct SleepTrackerView: View {
                 )
                 .foregroundStyle(
                     selectedSleepDayID == nil || selectedSleepDayID == day.id
-                        ? TrackerTheme.accent
-                        : TrackerTheme.accent.opacity(0.35)
+                        ? TrackerPalette.categoryColor("Sleep")
+                        : TrackerPalette.categoryColor("Sleep").opacity(0.35)
                 )
             }
             .chartOverlay { proxy in
@@ -1823,7 +2197,7 @@ struct SleepTrackerView: View {
                     x: .value("Date", day.date, unit: .day),
                     y: .value("Sleep hours", day.duration / 3600)
                 )
-                .foregroundStyle(TrackerTheme.accent.gradient)
+                .foregroundStyle(TrackerPalette.categoryColor("Sleep").gradient)
             }
             .frame(height: 200)
             .chartYAxisLabel("Hours")
@@ -1854,7 +2228,10 @@ struct SleepTrackerView: View {
             }
             .chartForegroundStyleScale(
                 domain: ["Sleep", "Productive"],
-                range: [Color.purple.opacity(0.8), TrackerTheme.accent]
+                range: [
+                    TrackerPalette.categoryColor("Sleep"),
+                    TrackerPalette.classificationColor(.productive)
+                ]
             )
             .chartOverlay { proxy in
                 GeometryReader { geometry in
@@ -1882,7 +2259,7 @@ struct SleepTrackerView: View {
                     x: .value("Date", point.day.date, unit: .day),
                     y: .value("Sleep hours", point.day.duration / 3600)
                 )
-                .foregroundStyle(Color.purple.opacity(0.8))
+                .foregroundStyle(TrackerPalette.categoryColor("Sleep"))
                 .opacity(selectedSleepDayID == nil || selectedSleepDayID == point.day.id ? 1 : 0.3)
                 BarMark(
                     x: .value("Date", point.day.date, unit: .day),
