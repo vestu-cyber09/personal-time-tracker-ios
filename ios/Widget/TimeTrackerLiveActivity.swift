@@ -235,7 +235,7 @@ struct TimeTrackerLiveActivity: Widget {
     }
 }
 
-private struct CountdownDial: View {
+struct CountdownDial: View {
     let remainingFraction: Double
     let remainingDuration: TimeInterval
     let isRunning: Bool
@@ -283,7 +283,7 @@ private struct CountdownDial: View {
     }
 }
 
-private struct StopwatchDial: View {
+struct StopwatchDial: View {
     let rotation: Double
     let isRunning: Bool
     let accent: Color

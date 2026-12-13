@@ -101,15 +101,17 @@ struct SwipeToDeleteRow<Content: View>: View {
                 openRowID = nil
                 onDelete()
             } label: {
+                let revealProgress = swipeRevealProgress
                 Image(systemName: "trash")
-                    .font(.system(size: 20, weight: .semibold))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 15 + (5 * revealProgress), weight: .semibold))
+                    .frame(
+                        width: max(44, deleteActionWidth * revealProgress),
+                        height: 56
+                    )
+                    .background(deleteColor, in: Capsule())
             }
-            .frame(width: deleteActionWidth)
-            .frame(maxHeight: .infinity)
+            .frame(width: deleteActionWidth, height: 56, alignment: .trailing)
             .foregroundStyle(.white)
-            .background(deleteColor)
             .buttonStyle(.plain)
             .disabled(!isEnabled)
             .accessibilityLabel("Delete")
@@ -171,6 +173,10 @@ struct SwipeToDeleteRow<Content: View>: View {
         let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
         guard isEnabled, isHorizontalSwipe(dragTranslation) else { return startOffset }
         return boundedSwipeOffset(startOffset + dragTranslation.width)
+    }
+
+    private var swipeRevealProgress: CGFloat {
+        min(1, max(0, -currentSwipeOffset / deleteActionWidth))
     }
 
     private func isHorizontalSwipe(_ translation: CGSize) -> Bool {

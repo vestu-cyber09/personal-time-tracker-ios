@@ -150,6 +150,19 @@ struct TimerView: View {
         NavigationStack {
             List {
                 Section("Current activity") {
+                    if store.activeSession == nil && !isSelectingRecentSessions {
+                        Picker("Timer type", selection: $timerMode) {
+                            Text("Stopwatch").tag(SessionTimerMode.stopwatch)
+                            Text("Timer").tag(SessionTimerMode.timer)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: timerMode) { newMode in
+                            if newMode == .timer {
+                                includesEstimate = true
+                            }
+                        }
+                    }
+
                     if let activeSession = store.activeSession {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(activeSession.activity)
@@ -425,19 +438,6 @@ struct TimerView: View {
                             cancelRecentSessionSelection()
                         }
                         .disabled(isDeletingSessions)
-                    } else if store.activeSession == nil {
-                        Picker("Timer type", selection: $timerMode) {
-                            Text("Stopwatch").tag(SessionTimerMode.stopwatch)
-                            Text("Timer").tag(SessionTimerMode.timer)
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.segmented)
-                        .frame(width: 190)
-                        .onChange(of: timerMode) { newMode in
-                            if newMode == .timer {
-                                includesEstimate = true
-                            }
-                        }
                     }
                 }
             }

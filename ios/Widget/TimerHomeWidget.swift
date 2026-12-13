@@ -89,27 +89,22 @@ private struct TimerHomeWidgetRow: View {
 
     var body: some View {
         Link(destination: TimerWidgetRoute.url(for: mode)) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 TimerModeDialIcon(mode: mode)
-                    .frame(width: 38, height: 38)
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.18))
-                    .frame(width: 1, height: 28)
 
                 Text(title)
-                    .font(.system(size: 21, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.85)
 
                 Spacer(minLength: 0)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.5))
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
             .background(rowColor, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
             .overlay {
@@ -127,45 +122,21 @@ private struct TimerHomeWidgetRow: View {
 private struct TimerModeDialIcon: View {
     let mode: SessionTimerMode
 
-    private var accent: Color {
-        mode == .stopwatch
-            ? Color(red: 64.0 / 255.0, green: 224.0 / 255.0, blue: 104.0 / 255.0)
-            : .orange
-    }
-
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(accent.opacity(0.35), lineWidth: 2)
-
-            if mode == .timer {
-                Circle()
-                    .trim(from: 0, to: 0.78)
-                    .stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-
-                Capsule()
-                    .fill(accent)
-                    .frame(width: 2, height: 7)
-                    .offset(y: -14)
-                    .rotationEffect(.degrees(80))
+        Group {
+            if mode == .stopwatch {
+                StopwatchDial(rotation: 0, isRunning: false, accent: .yellow)
+                    .scaleEffect(0.85)
             } else {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(accent)
-                    .frame(width: 7, height: 2.5)
-                    .offset(y: -18)
-
-                Capsule()
-                    .fill(accent)
-                    .frame(width: 2, height: 12)
-                    .offset(y: -5)
+                CountdownDial(
+                    remainingFraction: 0.78,
+                    remainingDuration: 0,
+                    isRunning: false,
+                    accent: .orange
+                )
             }
-
-            Circle()
-                .fill(accent)
-                .frame(width: 3.5, height: 3.5)
         }
-        .padding(3)
+        .frame(width: 18, height: 18)
         .accessibilityHidden(true)
     }
 }
