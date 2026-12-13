@@ -4,6 +4,8 @@ import SwiftUI
 import WidgetKit
 
 struct TimeTrackerLiveActivity: Widget {
+    private let activityAccent = Color.orange
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
             HStack(alignment: .center, spacing: 12) {
@@ -23,7 +25,7 @@ struct TimeTrackerLiveActivity: Widget {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(TrackerTheme.accent)
+                        .foregroundStyle(activityAccent)
                 }
                 .frame(minWidth: 112, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -46,11 +48,11 @@ struct TimeTrackerLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.system(size: 32, weight: .medium, design: .rounded))
+                        .font(.system(size: 34, weight: .medium, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(TrackerTheme.accent)
+                        .minimumScaleFactor(0.65)
+                        .foregroundStyle(activityAccent)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .center)
                         .padding(.trailing, 8)
@@ -58,7 +60,7 @@ struct TimeTrackerLiveActivity: Widget {
             } compactLeading: {
                 Image(systemName: modeSymbol(for: context.state))
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(TrackerTheme.accent)
+                    .foregroundStyle(activityAccent)
             } compactTrailing: {
                 elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -66,13 +68,13 @@ struct TimeTrackerLiveActivity: Widget {
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .frame(width: 52, alignment: .trailing)
-                    .foregroundStyle(TrackerTheme.accent)
+                    .foregroundStyle(activityAccent)
             } minimal: {
                 Image(systemName: modeSymbol(for: context.state))
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(TrackerTheme.accent)
+                    .foregroundStyle(activityAccent)
             }
-            .keylineTint(TrackerTheme.accent)
+            .keylineTint(activityAccent)
         }
     }
 
@@ -130,9 +132,9 @@ struct TimeTrackerLiveActivity: Widget {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
                         .contentTransition(.identity)
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(TrackerTheme.accent)
-                        .frame(width: 44, height: 44)
-                        .background(TrackerTheme.accent.opacity(0.18), in: Circle())
+                        .foregroundStyle(activityAccent)
+                        .frame(width: 40, height: 40)
+                        .background(activityAccent.opacity(0.2), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isPaused ? "Resume timer" : "Pause timer")
@@ -143,10 +145,10 @@ struct TimeTrackerLiveActivity: Widget {
 
                 Button(intent: StopTimerIntent(activityID: activityID)) {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.primary.opacity(0.12), in: Circle())
+                        .frame(width: 40, height: 40)
+                        .background(Color.primary.opacity(0.16), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop timer")
