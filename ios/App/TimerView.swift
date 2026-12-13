@@ -333,6 +333,19 @@ struct TimerView: View {
                                     .pickerStyle(.menu)
                                     .padding(.horizontal, 12)
 
+                                    Button {
+                                        alarmService.previewAlarm(
+                                            style: TimerAlarmStyle(
+                                                rawValue: alarmStyleRawValue
+                                            ) ?? .soft
+                                        )
+                                    } label: {
+                                        Label("Preview alert", systemImage: "speaker.wave.2.fill")
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .padding(.horizontal, 12)
+
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.top, 8)

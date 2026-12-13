@@ -105,6 +105,19 @@ final class TimerAlarmService: ObservableObject {
         playbackError = nil
     }
 
+    func previewAlarm(style: TimerAlarmStyle) {
+        hapticWorkItems.forEach { $0.cancel() }
+        hapticWorkItems.removeAll()
+        player?.stop()
+        player = nil
+
+        if style == .vibration {
+            scheduleHaptics()
+        } else if let soundFileName = style.soundFileName {
+            playAlarmSound(fileName: soundFileName)
+        }
+    }
+
     private func beginForegroundAlert(
         notificationID: String,
         sessionID: String?,
