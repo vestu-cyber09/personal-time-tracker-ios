@@ -26,11 +26,17 @@ struct TimerHomeWidget: Widget {
     private let kind = "TimerHomeWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: TimerHomeWidgetProvider()) { _ in
+        let configuration = StaticConfiguration(kind: kind, provider: TimerHomeWidgetProvider()) { _ in
             TimerHomeWidgetView()
         }
         .configurationDisplayName("Timer")
         .supportedFamilies([.systemSmall])
+
+        if #available(iOS 17.0, *) {
+            configuration.contentMarginsDisabled()
+        } else {
+            configuration
+        }
     }
 }
 
@@ -83,7 +89,7 @@ private struct TimerHomeWidgetRow: View {
 
     var body: some View {
         Link(destination: TimerWidgetRoute.url(for: mode)) {
-            HStack(spacing: 5) {
+            HStack(spacing: 8) {
                 Image(systemName: symbolName)
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(iconColor)
@@ -105,12 +111,13 @@ private struct TimerHomeWidgetRow: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.5))
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
             .background(rowColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(title)
     }
 }
