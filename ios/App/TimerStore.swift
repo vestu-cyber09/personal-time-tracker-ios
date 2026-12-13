@@ -7,7 +7,16 @@ import UIKit
 @MainActor
 final class TimerStore: ObservableObject {
     @Published private(set) var sessions: [TrackedSession] = []
-    @Published private(set) var activeSession: TrackedSession?
+    @Published private(set) var activeSession: TrackedSession? {
+        didSet {
+            if let activeSession {
+                startEstimateMonitor(for: activeSession)
+            } else {
+                estimateMonitorTask?.cancel()
+                estimateMonitorTask = nil
+            }
+        }
+    }
     @Published private(set) var categories = ActivityCategory.allCases.map(\.rawValue)
     @Published private(set) var sleepRecords: [CloudSleepRecord] = []
     @Published private(set) var productiveCategories = ["Business", "Studies"]
@@ -29,6 +38,7 @@ final class TimerStore: ObservableObject {
     private var isAppForeground = false
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
+    private var estimateMonitorTask: Task<Void, Never>?
 
     init() {
         refreshFromPersistence()
@@ -40,14 +50,15 @@ final class TimerStore: ObservableObject {
     func setAppIsForeground(_ isForeground: Bool) {
         isAppForeground = isForeground
         if !isForeground {
+            estimateMonitorTask?.cancel()
+            estimateMonitorTask = nil
             foregroundSyncGeneration = UUID()
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
             return
         }
-        TimerAlarmService.shared.refreshDeliveredAlarmState()
         if let activeSession {
-            scheduleAlarm(for: activeSession, requestAuthorization: false)
+            startEstimateMonitor(for: activeSession)
         }
         guard foregroundSyncTask == nil else { return }
 
@@ -148,7 +159,6 @@ final class TimerStore: ObservableObject {
         saveState()
         enqueue(.start, sessionID: session.id, at: startDate)
         startLiveActivity(for: session)
-        scheduleAlarm(for: session, requestAuthorization: true)
         Task { await synchronize() }
     }
 
@@ -194,7 +204,23 @@ final class TimerStore: ObservableObject {
         isSyncing = true
         defer { finishSyncOperation() }
 
+        let previousSessions = sessions
+        let previousSleepRecords = sleepRecords
+        let remainingSessions = sessions.filter { !sessionIDs.contains($0.id) }
+        let remainingSleepRecords = sleepRecords.filter { record in
+            guard let sessionID = record.sessionId else { return true }
+            return !sessionIDs.contains(sessionID)
+        }
+        var didDeleteRemotely = false
+
         do {
+            try TimerPersistence.save(
+                sessions: remainingSessions,
+                activeSession: activeSession
+            )
+            sessions = remainingSessions
+            sleepRecords = remainingSleepRecords
+
             let idToken = try await freshIDToken()
             let result: DeletedSessionsResult = try await syncClient.request(
                 action: "deleteCompletedSessions",
@@ -204,14 +230,8 @@ final class TimerStore: ObservableObject {
             guard result.deletedCount == sessionIDs.count else {
                 throw GoogleAppsScriptClientError.invalidResponse
             }
+            didDeleteRemotely = true
 
-            let remainingSessions = sessions.filter { !sessionIDs.contains($0.id) }
-            try TimerPersistence.save(sessions: remainingSessions, activeSession: activeSession)
-            sessions = remainingSessions
-            sleepRecords.removeAll { record in
-                guard let sessionID = record.sessionId else { return false }
-                return sessionIDs.contains(sessionID)
-            }
             for action in try TimerPersistence.loadPendingActions()
             where sessionIDs.contains(action.sessionID) {
                 try TimerPersistence.removePendingAction(id: action.id)
@@ -219,6 +239,21 @@ final class TimerStore: ObservableObject {
             syncMessage = "Session\(sessionIDs.count == 1 ? "" : "s") deleted from your Google Sheet."
             return true
         } catch {
+            if didDeleteRemotely {
+                errorMessage = "Sessions were deleted from Google Sheets, but local cleanup failed: \(error.localizedDescription)"
+                return false
+            }
+            do {
+                try TimerPersistence.save(
+                    sessions: previousSessions,
+                    activeSession: activeSession
+                )
+                sessions = previousSessions
+                sleepRecords = previousSleepRecords
+            } catch let restoreError {
+                errorMessage = "Deletion failed and local sessions could not be restored: \(restoreError.localizedDescription)"
+                return false
+            }
             errorMessage = error.localizedDescription
             return false
         }
@@ -744,32 +779,38 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    private func scheduleAlarm(for session: TrackedSession, requestAuthorization: Bool) {
-        guard !session.isPaused,
+    private func startEstimateMonitor(for session: TrackedSession) {
+        estimateMonitorTask?.cancel()
+        guard isAppForeground,
+              !session.isPaused,
               session.estimatedDurationSeconds != nil else {
             return
         }
-        Task { [weak self] in
-            do {
-                if requestAuthorization {
-                    try await TimerAlarmNotifications.requestAuthorizationIfNeeded()
-                }
+
+        estimateMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
                 guard let self,
                       let currentSession = self.activeSession,
                       currentSession.id == session.id,
-                      !currentSession.isPaused else {
+                      !currentSession.isPaused,
+                      let currentEstimate = currentSession.estimatedDurationSeconds else {
                     return
                 }
-                try await TimerAlarmNotifications.schedule(for: session)
-                guard let currentSession = self.activeSession,
-                      currentSession.id == session.id,
-                      !currentSession.isPaused else {
-                    TimerAlarmNotifications.cancel(sessionID: session.id)
+
+                let elapsed = currentSession.elapsed(at: Date())
+                if elapsed >= TimeInterval(currentEstimate) {
+                    TimerAlarmService.shared.triggerCompletionAlert(
+                        sessionID: currentSession.id,
+                        style: TimerAlarmNotifications.selectedStyle
+                    )
                     return
                 }
-            } catch {
-                guard let self, self.activeSession?.id == session.id else { return }
-                self.errorMessage = "The timer is running, but its alarm could not be scheduled: \(error.localizedDescription)"
+
+                do {
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                } catch {
+                    return
+                }
             }
         }
     }

@@ -148,11 +148,11 @@ private struct TimerModeIcon: View {
                     .foregroundStyle(.orange)
             } else {
                 CountdownDial(
-                    remainingFraction: 0.78,
+                    remainingFraction: 1,
                     remainingDuration: 0,
                     isRunning: false,
                     accent: .orange,
-                    strokeScale: 0.9
+                    strokeScale: 0.85
                 )
             }
         }

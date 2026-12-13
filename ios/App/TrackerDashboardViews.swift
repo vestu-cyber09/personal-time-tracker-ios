@@ -168,6 +168,8 @@ struct SwipeToDeleteRow<Content: View>: View {
                         maxDistance: maxSwipeDistance
                     )
                     if -min(finalOffset, projectedOffset) >= fullSwipeThreshold {
+                        openRowID = nil
+                        onDelete()
                         withAnimation(
                             .interactiveSpring(
                                 response: 0.28,
@@ -176,7 +178,6 @@ struct SwipeToDeleteRow<Content: View>: View {
                             )
                         ) {
                             openRowID = nil
-                            onDelete()
                         }
                         return
                     }
@@ -1229,6 +1230,8 @@ private struct DailyActivitySheet: View {
                                 isEnabled: item.session.endedAt != nil &&
                                     !isSelectingSessions &&
                                     !isDeletingSessions,
+                                interactiveSwipe: true,
+                                deleteColor: .green,
                                 onDelete: {
                                     deleteSessions([item.session.id])
                                 }
@@ -2084,6 +2087,8 @@ struct TrackerDashboardView: View {
             isEnabled: item.session.endedAt != nil &&
                 !isSelectingTimelineSessions &&
                 !isDeletingTimelineSessions,
+            interactiveSwipe: true,
+            deleteColor: .green,
             onDelete: {
                 deleteTimelineSessionImmediately(item.session.id)
             }
@@ -3131,37 +3136,136 @@ struct TrackerSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Google Sheets sync") {
-                    if store.isSignedIn {
-                        Label(store.accountEmail ?? "Signed in with Google", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                        Text(store.syncMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button("Sync now") {
-                            Task { await store.synchronize() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    settingsCard {
+                        HStack(alignment: .top, spacing: 14) {
+                            Image(systemName: "tablecells")
+                                .font(.system(size: 26, weight: .semibold))
+                                .foregroundStyle(.green)
+                                .frame(width: 48, height: 48)
+                                .background(Color.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Google Sheets Sync")
+                                    .font(.title3.weight(.bold))
+                                Text("Keep your data backed up and in sync.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                        Button("Sign out", role: .destructive) {
-                            store.signOut()
+
+                        Divider()
+
+                        if store.isSignedIn {
+                            HStack(alignment: .top, spacing: 14) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.green)
+                                    .frame(width: 48, height: 48)
+                                    .background(Color.green.opacity(0.16), in: Circle())
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(store.accountEmail ?? "Signed in with Google")
+                                        .font(.headline)
+                                    Text(store.syncMessage)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+
+                            Divider()
+
+                            settingsAction(
+                                title: "Sync now",
+                                systemImage: "arrow.clockwise",
+                                foreground: .green
+                            ) {
+                                Task { await store.synchronize() }
+                            }
+
+                            Divider()
+
+                            settingsAction(
+                                title: "Sign out",
+                                systemImage: "rectangle.portrait.and.arrow.right",
+                                foreground: .red
+                            ) {
+                                store.signOut()
+                            }
+                        } else {
+                            Text("Sign in with the Google account that owns this tracker.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+
+                            Button("Sign in with Google") {
+                                store.signIn()
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                    } else {
-                        Text("Sign in with the Google account that owns this tracker.")
-                            .foregroundStyle(.secondary)
-                        Button("Sign in with Google") {
-                            store.signIn()
+                    }
+
+                    settingsCard {
+                        HStack(alignment: .top, spacing: 14) {
+                            Image(systemName: "info.circle")
+                                .font(.title2)
+                                .foregroundStyle(.secondary)
+
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("How sync works")
+                                    .font(.title3.weight(.bold))
+                                Text("Timer actions sync to Google Sheets when saved. While Truth is open, the active duration refreshes about every minute; while it is closed, Apps Script refreshes the saved duration about every 10 minutes. Changes still waiting on your iPhone sync when you next open Truth.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
                     }
                 }
-                Section {
-                    Text("Timer actions sync to Google Sheets when saved. While Truth is open, the active duration refreshes about every minute; while it is closed, Apps Script refreshes the saved duration about every 10 minutes. Changes still waiting on your iPhone sync when you next open Truth.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.large)
             .refreshable { await store.synchronize() }
         }
+    }
+
+    @ViewBuilder
+    private func settingsCard<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            content()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func settingsAction(
+        title: String,
+        systemImage: String,
+        foreground: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: systemImage)
+                    .font(.title2)
+                    .foregroundStyle(foreground)
+                    .frame(width: 48, height: 48)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(foreground)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

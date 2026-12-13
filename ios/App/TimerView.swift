@@ -38,6 +38,7 @@ struct TimerView: View {
     @State private var selectedRecentSession: TrackedSession?
     @State private var sessionsPendingDeletion = Set<String>()
     @State private var recentSessionIDsAwaitingDeletion = Set<String>()
+    @State private var isRecentSessionDeletionSnackbarDismissed = false
     @State private var recentSessionDeletionTask: Task<Void, Never>?
     @State private var isDeletingSessions = false
     @State private var isDeleteConfirmationPresented = false
@@ -507,23 +508,45 @@ struct TimerView: View {
                 }
             )
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !recentSessionIDsAwaitingDeletion.isEmpty {
-                    HStack(spacing: 12) {
+                if !recentSessionIDsAwaitingDeletion.isEmpty &&
+                    !isRecentSessionDeletionSnackbarDismissed {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(TrackerTheme.accent)
                         Text(isDeletingSessions
                             ? "Deleting…"
-                            : "\(recentSessionIDsAwaitingDeletion.count) \(recentSessionIDsAwaitingDeletion.count == 1 ? "session" : "sessions") deleted")
-                            .font(.subheadline.weight(.medium))
+                            : "\(recentSessionIDsAwaitingDeletion.count == 1 ? "Session" : "Sessions") deleted")
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
 
-                        Spacer(minLength: 8)
+                        Spacer(minLength: 4)
 
                         Button("Undo", action: undoRecentSessionDeletion)
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(TrackerTheme.accent)
                             .disabled(isDeletingSessions)
+
+                        Button {
+                            dismissRecentSessionDeletionSnackbar()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isDeletingSessions)
                     }
-                    .padding(.horizontal, 18)
-                    .frame(height: 56)
-                    .background(.regularMaterial)
+                    .padding(.horizontal, 14)
+                    .frame(height: 52)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else if isSelectingRecentSessions {
                     SessionSelectionBar(
@@ -713,6 +736,7 @@ struct TimerView: View {
         withAnimation(.easeInOut(duration: 0.18)) {
             recentSessionIDsAwaitingDeletion.formUnion(sessionIDs)
         }
+        isRecentSessionDeletionSnackbarDismissed = false
         selectedRecentSessionIDs.subtract(sessionIDs)
         sessionsPendingDeletion.removeAll()
         if selectedRecentSessionIDs.isEmpty {
@@ -747,8 +771,16 @@ struct TimerView: View {
         guard !isDeletingSessions else { return }
         recentSessionDeletionTask?.cancel()
         recentSessionDeletionTask = nil
+        isRecentSessionDeletionSnackbarDismissed = false
         withAnimation(.easeInOut(duration: 0.18)) {
             recentSessionIDsAwaitingDeletion.removeAll()
+        }
+    }
+
+    private func dismissRecentSessionDeletionSnackbar() {
+        guard !isDeletingSessions else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            isRecentSessionDeletionSnackbarDismissed = true
         }
     }
 
