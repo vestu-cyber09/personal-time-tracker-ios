@@ -11,7 +11,7 @@ VESTU website is not part of this project.
   without ending overtime tracking
 - See a counter-clockwise countdown dial or clockwise stopwatch hand in the
   compact Dynamic Island
-- Open the Session tab in Stopwatch or Timer mode from the small Home Screen widget
+- Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
 - Preserve active timers locally and retry queued changes when syncing
 - View time summaries, category distribution, daily totals, activity timeline,

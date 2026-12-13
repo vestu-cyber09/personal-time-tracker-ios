@@ -34,6 +34,8 @@ struct TimerView: View {
     @State private var selectedRecentSessionIDs = Set<String>()
     @State private var selectedRecentSession: TrackedSession?
     @State private var sessionsPendingDeletion = Set<String>()
+    @State private var recentSessionIDsAwaitingDeletion = Set<String>()
+    @State private var recentSessionDeletionTask: Task<Void, Never>?
     @State private var isDeletingSessions = false
     @State private var isDeleteConfirmationPresented = false
     @State private var dashboardPeriod = DashboardPeriod.today
@@ -311,11 +313,13 @@ struct TimerView: View {
                     }
                 }
                 Section("Recent sessions") {
-                    if store.sessions.isEmpty {
-                        Text("Completed sessions will appear here.")
+                    if recentSessions.isEmpty {
+                        Text(recentSessionIDsAwaitingDeletion.isEmpty
+                            ? "Completed sessions will appear here."
+                            : "Your sessions are queued for deletion.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(store.sessions.prefix(visibleRecentSessionCount)) { session in
+                        ForEach(recentSessions.prefix(visibleRecentSessionCount)) { session in
                             SwipeToDeleteRow(
                                 id: session.id,
                                 openRowID: $openSwipeRowID,
@@ -323,7 +327,7 @@ struct TimerView: View {
                                 interactiveSwipe: true,
                                 deleteColor: .green,
                                 onDelete: {
-                                    deleteRecentSessions([session.id])
+                                    queueRecentSessionDeletion([session.id])
                                 }
                             ) {
                                 HStack(spacing: 12) {
@@ -363,11 +367,11 @@ struct TimerView: View {
                                 }
                             }
                         }
-                        if store.sessions.count > visibleRecentSessionCount {
-                            Button("Show \(min(10, store.sessions.count - visibleRecentSessionCount)) more") {
+                        if recentSessions.count > visibleRecentSessionCount {
+                            Button("Show \(min(10, recentSessions.count - visibleRecentSessionCount)) more") {
                                 visibleRecentSessionCount = min(
                                     visibleRecentSessionCount + 10,
-                                    store.sessions.count
+                                    recentSessions.count
                                 )
                             }
                             .frame(maxWidth: .infinity)
@@ -391,7 +395,25 @@ struct TimerView: View {
                 }
             )
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isSelectingRecentSessions {
+                if !recentSessionIDsAwaitingDeletion.isEmpty {
+                    HStack(spacing: 12) {
+                        Text(isDeletingSessions
+                            ? "Deleting…"
+                            : "\(recentSessionIDsAwaitingDeletion.count) \(recentSessionIDsAwaitingDeletion.count == 1 ? "session" : "sessions") deleted")
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+
+                        Spacer(minLength: 8)
+
+                        Button("Undo", action: undoRecentSessionDeletion)
+                            .font(.subheadline.weight(.semibold))
+                            .disabled(isDeletingSessions)
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 56)
+                    .background(.regularMaterial)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if isSelectingRecentSessions {
                     SessionSelectionBar(
                         selectedCount: selectedRecentSessionIDs.count,
                         isDeleting: isDeletingSessions
@@ -413,6 +435,7 @@ struct TimerView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
+            .animation(.easeInOut(duration: 0.18), value: recentSessionIDsAwaitingDeletion)
             .refreshable { await store.synchronize() }
             .sheet(item: $selectedRecentSession) { session in
                 SessionSummarySheet(session: session)
@@ -427,8 +450,12 @@ struct TimerView: View {
                 sessionsPendingDeletion.removeAll()
             }
         } message: {
-            Text("This permanently deletes \(sessionsPendingDeletion.count) \(sessionsPendingDeletion.count == 1 ? "session" : "sessions") from your Google Sheet.")
+            Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
         }
+    }
+
+    private var recentSessions: [TrackedSession] {
+        store.sessions.filter { !recentSessionIDsAwaitingDeletion.contains($0.id) }
     }
 
     private var configuredEstimateSeconds: Int? {
@@ -506,23 +533,55 @@ struct TimerView: View {
     private func deletePendingSessions() {
         let sessionIDs = sessionsPendingDeletion
         guard !sessionIDs.isEmpty else { return }
-        deleteRecentSessions(sessionIDs)
+        queueRecentSessionDeletion(sessionIDs)
     }
 
-    private func deleteRecentSessions(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty, !isDeletingSessions else { return }
-        isDeletingSessions = true
-        Task {
-            let deleted = await store.deleteSessions(sessionIDs)
+    private func queueRecentSessionDeletion(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty,
+              !isDeletingSessions,
+              !sessionIDs.isDisjoint(with: recentSessionIDsAwaitingDeletion) else {
+            return
+        }
+
+        withAnimation(.easeInOut(duration: 0.18)) {
+            recentSessionIDsAwaitingDeletion.formUnion(sessionIDs)
+        }
+        selectedRecentSessionIDs.subtract(sessionIDs)
+        sessionsPendingDeletion.removeAll()
+        if selectedRecentSessionIDs.isEmpty {
+            isSelectingRecentSessions = false
+        }
+
+        recentSessionDeletionTask?.cancel()
+        recentSessionDeletionTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+            } catch {
+                return
+            }
+
+            let idsToDelete = recentSessionIDsAwaitingDeletion
+            guard !idsToDelete.isEmpty else { return }
+
+            isDeletingSessions = true
+            let deleted = await store.deleteSessions(idsToDelete)
             if deleted {
-                selectedRecentSessionIDs.subtract(sessionIDs)
-                sessionsPendingDeletion.removeAll()
-                visibleRecentSessionCount = min(visibleRecentSessionCount, store.sessions.count)
-                if selectedRecentSessionIDs.isEmpty {
-                    isSelectingRecentSessions = false
-                }
+                recentSessionIDsAwaitingDeletion.subtract(idsToDelete)
+                visibleRecentSessionCount = min(visibleRecentSessionCount, recentSessions.count)
+            } else {
+                recentSessionIDsAwaitingDeletion.subtract(idsToDelete)
             }
             isDeletingSessions = false
+            recentSessionDeletionTask = nil
+        }
+    }
+
+    private func undoRecentSessionDeletion() {
+        guard !isDeletingSessions else { return }
+        recentSessionDeletionTask?.cancel()
+        recentSessionDeletionTask = nil
+        withAnimation(.easeInOut(duration: 0.18)) {
+            recentSessionIDsAwaitingDeletion.removeAll()
         }
     }
 

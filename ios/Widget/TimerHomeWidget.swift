@@ -45,9 +45,9 @@ private struct TimerHomeWidgetView: View {
 
     var body: some View {
         widgetContainer(
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text("Timer")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
@@ -55,9 +55,14 @@ private struct TimerHomeWidgetView: View {
                     TimerHomeWidgetRow(mode: mode)
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .overlay {
+                ContainerRelativeShape()
+                    .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         )
     }
 
@@ -80,44 +85,87 @@ private struct TimerHomeWidgetRow: View {
         mode == .stopwatch ? "Stopwatch" : "Timer"
     }
 
-    private var symbolName: String {
-        mode == .stopwatch ? "stopwatch" : "hourglass"
-    }
-
-    private let iconColor = Color(red: 34.0 / 255.0, green: 197.0 / 255.0, blue: 94.0 / 255.0)
-    private let rowColor = Color(red: 0.11, green: 0.11, blue: 0.12)
+    private let rowColor = Color(red: 0.13, green: 0.13, blue: 0.145)
 
     var body: some View {
         Link(destination: TimerWidgetRoute.url(for: mode)) {
-            HStack(spacing: 8) {
-                Image(systemName: symbolName)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(iconColor)
-                    .frame(width: 24)
+            HStack(spacing: 7) {
+                TimerModeDialIcon(mode: mode)
+                    .frame(width: 38, height: 38)
 
                 Rectangle()
                     .fill(Color.white.opacity(0.18))
-                    .frame(width: 1, height: 24)
+                    .frame(width: 1, height: 28)
 
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.65)
 
                 Spacer(minLength: 0)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.5))
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
-            .background(rowColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 11)
+            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
+            .background(rowColor, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 17, style: .continuous)
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(title)
+    }
+}
+
+private struct TimerModeDialIcon: View {
+    let mode: SessionTimerMode
+
+    private var accent: Color {
+        mode == .stopwatch
+            ? Color(red: 64.0 / 255.0, green: 224.0 / 255.0, blue: 104.0 / 255.0)
+            : .orange
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(accent.opacity(0.35), lineWidth: 2)
+
+            if mode == .timer {
+                Circle()
+                    .trim(from: 0, to: 0.78)
+                    .stroke(accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+
+                Capsule()
+                    .fill(accent)
+                    .frame(width: 2, height: 7)
+                    .offset(y: -14)
+                    .rotationEffect(.degrees(80))
+            } else {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(accent)
+                    .frame(width: 7, height: 2.5)
+                    .offset(y: -18)
+
+                Capsule()
+                    .fill(accent)
+                    .frame(width: 2, height: 12)
+                    .offset(y: -5)
+            }
+
+            Circle()
+                .fill(accent)
+                .frame(width: 3.5, height: 3.5)
+        }
+        .padding(3)
+        .accessibilityHidden(true)
     }
 }

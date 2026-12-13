@@ -24,6 +24,7 @@ final class TimerStore: ObservableObject {
     private var liveActivity: Activity<TimerActivityAttributes>?
     private var isSyncing = false
     private var syncRequestedWhileSyncing = false
+    private var syncCompletionWaiters: [CheckedContinuation<Void, Never>] = []
     private var isActiveDurationSyncing = false
     private var isAppForeground = false
     private var foregroundSyncTask: Task<Void, Never>?
@@ -178,9 +179,10 @@ final class TimerStore: ObservableObject {
 
     func deleteSessions(_ sessionIDs: Set<String>) async -> Bool {
         guard !sessionIDs.isEmpty else { return true }
-        guard !isSyncing else {
-            errorMessage = "Wait for the current sync to finish before deleting sessions."
-            return false
+        while isSyncing {
+            await withCheckedContinuation { continuation in
+                syncCompletionWaiters.append(continuation)
+            }
         }
         guard sessionIDs.allSatisfy({ id in
             sessions.contains(where: { $0.id == id && $0.endedAt != nil })
@@ -420,6 +422,10 @@ final class TimerStore: ObservableObject {
 
     private func finishSyncOperation() {
         isSyncing = false
+        let waiters = syncCompletionWaiters
+        syncCompletionWaiters.removeAll()
+        waiters.forEach { $0.resume() }
+
         guard syncRequestedWhileSyncing else { return }
 
         syncRequestedWhileSyncing = false

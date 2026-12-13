@@ -101,9 +101,9 @@ struct SwipeToDeleteRow<Content: View>: View {
                 openRowID = nil
                 onDelete()
             } label: {
-                Label("Delete", systemImage: "trash")
-                    .font(.body.weight(.medium))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Image(systemName: "trash")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .contentShape(Rectangle())
             }
             .frame(width: deleteActionWidth)
@@ -112,6 +112,7 @@ struct SwipeToDeleteRow<Content: View>: View {
             .background(deleteColor)
             .buttonStyle(.plain)
             .disabled(!isEnabled)
+            .accessibilityLabel("Delete")
 
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
