@@ -25,7 +25,7 @@ struct TimerView: View {
     @State private var category = ActivityCategory.business.rawValue
     @State private var timerMode = SessionTimerMode.stopwatch
     @State private var estimateHours = 0
-    @State private var estimateMinutes = 25
+    @State private var estimateMinutes = 0
     @State private var estimateSeconds = 0
     @State private var includesEstimate = false
     @State private var isEstimateSheetPresented = false
@@ -157,20 +157,23 @@ struct TimerView: View {
     private var timerTab: some View {
         NavigationStack {
             List {
-                Section("Current activity") {
-                    if store.activeSession == nil && !isSelectingRecentSessions {
+                if store.activeSession == nil && !isSelectingRecentSessions {
+                    Section {
                         Picker("Timer type", selection: $timerMode) {
                             Text("Stopwatch").tag(SessionTimerMode.stopwatch)
                             Text("Timer").tag(SessionTimerMode.timer)
                         }
                         .pickerStyle(.segmented)
+                        .tint(TrackerTheme.accent)
                         .onChange(of: timerMode) { newMode in
                             if newMode == .timer {
                                 includesEstimate = true
                             }
                         }
                     }
+                }
 
+                Section {
                     if let activeSession = store.activeSession {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(activeSession.activity)
@@ -258,17 +261,21 @@ struct TimerView: View {
                             Text("Good night 🌙")
                                 .font(.headline)
                         } else {
-                            TextField("What are you doing?", text: $activity)
-                                .textInputAutocapitalization(.sentences)
-                                .focused($isActivityFieldFocused)
-                                .background {
-                                    GeometryReader { geometry in
-                                        Color.clear.preference(
-                                            key: ActivityFieldFramePreferenceKey.self,
-                                            value: geometry.frame(in: .named("timerTabList"))
-                                        )
+                            HStack(spacing: 10) {
+                                Image(systemName: "pencil")
+                                    .foregroundStyle(.secondary)
+                                TextField("What are you doing?", text: $activity)
+                                    .textInputAutocapitalization(.sentences)
+                                    .focused($isActivityFieldFocused)
+                                    .background {
+                                        GeometryReader { geometry in
+                                            Color.clear.preference(
+                                                key: ActivityFieldFramePreferenceKey.self,
+                                                value: geometry.frame(in: .named("timerTabList"))
+                                            )
+                                        }
                                     }
-                                }
+                            }
                         }
 
                         Picker("Category", selection: $category) {
@@ -311,14 +318,8 @@ struct TimerView: View {
                         .sheet(isPresented: $isEstimateSheetPresented) {
                             NavigationStack {
                                 VStack(spacing: 8) {
-                                    DurationWheel(
-                                        hours: $estimateHours,
-                                        minutes: $estimateMinutes,
-                                        seconds: $estimateSeconds
-                                    )
-
                                     Picker(
-                                        "Alert",
+                                        "Notification sound",
                                         selection: Binding(
                                             get: {
                                                 TimerAlarmStyle(rawValue: alarmStyleRawValue) ?? .soft
@@ -346,32 +347,47 @@ struct TimerView: View {
                                     .buttonStyle(.bordered)
                                     .padding(.horizontal, 12)
 
+                                    DurationWheel(
+                                        hours: $estimateHours,
+                                        minutes: $estimateMinutes,
+                                        seconds: $estimateSeconds
+                                    )
+
+                                    Button {
+                                        finishEstimateSelection()
+                                    } label: {
+                                        Text("Set Estimate")
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .font(.headline)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .padding(.horizontal, 12)
+
+                                    Button {
+                                        clearEstimateSelection()
+                                    } label: {
+                                        Text("Clear")
+                                            .frame(maxWidth: .infinity, minHeight: 44)
+                                            .font(.headline)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .padding(.horizontal, 12)
+
                                     Spacer(minLength: 0)
                                 }
                                 .padding(.top, 8)
                                 .navigationTitle("Estimate")
                                 .navigationBarTitleDisplayMode(.inline)
                                 .toolbar {
-                                    if timerMode == .stopwatch && includesEstimate {
-                                        ToolbarItem(placement: .topBarLeading) {
-                                            Button("Remove") {
-                                                includesEstimate = false
-                                                isEstimateSheetPresented = false
-                                            }
-                                        }
-                                    }
                                     ToolbarItem(placement: .topBarTrailing) {
                                         Button("Done") {
-                                            if timerMode == .stopwatch {
-                                                includesEstimate = true
-                                            }
-                                            isEstimateSheetPresented = false
+                                            finishEstimateSelection()
                                         }
                                         .fontWeight(.semibold)
                                     }
                                 }
                             }
-                            .presentationDetents([.height(390)])
+                            .presentationDetents([.height(560)])
                             .presentationDragIndicator(.visible)
                         }
 
@@ -568,6 +584,21 @@ struct TimerView: View {
                 : "\(estimateMinutes) min"
         }
         return "\(estimateSeconds) sec"
+    }
+
+    private func finishEstimateSelection() {
+        if timerMode == .stopwatch {
+            includesEstimate = configuredEstimateSeconds != nil
+        }
+        isEstimateSheetPresented = false
+    }
+
+    private func clearEstimateSelection() {
+        estimateHours = 0
+        estimateMinutes = 0
+        estimateSeconds = 0
+        includesEstimate = false
+        isEstimateSheetPresented = false
     }
 
     private func toggleRecentSessionSelection(_ sessionID: String) {

@@ -365,9 +365,7 @@ final class TimerStore: ObservableObject {
             let cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
             sessions = cloudSessions
             activeSession = try cloudData.activeSession.map { try makeTrackedSession(from: $0) }
-            categories = cloudData.categories.isEmpty
-                ? ActivityCategory.allCases.map(\.rawValue)
-                : cloudData.categories
+            categories = ActivityCategory.orderedNames(from: cloudData.categories)
             sleepRecords = cloudData.sleepRecords
             productiveCategories = cloudData.productiveCategories.isEmpty
                 ? ["Business", "Studies"]

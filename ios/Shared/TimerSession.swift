@@ -3,11 +3,33 @@ import Foundation
 enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
     case business = "Business"
     case studies = "Studies"
-    case entertainment = "Entertainment"
     case personal = "Personal"
+    case family = "Family"
+    case entertainment = "Entertainment"
     case sleep = "Sleep"
 
     var id: String { rawValue }
+
+    static func orderedNames(from names: [String]) -> [String] {
+        let canonicalNames = allCases.map(\.rawValue)
+        let normalizedNames = names.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var extraNames: [String] = []
+        for name in normalizedNames {
+            guard !name.isEmpty,
+                  !canonicalNames.contains(where: {
+                      $0.caseInsensitiveCompare(name) == .orderedSame
+                  }),
+                  !extraNames.contains(where: {
+                      $0.caseInsensitiveCompare(name) == .orderedSame
+                  }) else {
+                continue
+            }
+            extraNames.append(name)
+        }
+        return canonicalNames + extraNames
+    }
 }
 
 enum SessionTimerMode: String, CaseIterable, Codable, Identifiable {
@@ -44,6 +66,8 @@ enum ActivityClassification: String, CaseIterable, Identifiable {
         switch category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "business", "studies":
             return .productive
+        case "personal", "family":
+            return .personal
         case "entertainment":
             return .unproductive
         case "sleep":

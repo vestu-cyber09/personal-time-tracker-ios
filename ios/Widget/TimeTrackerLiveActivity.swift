@@ -143,18 +143,11 @@ struct TimeTrackerLiveActivity: Widget {
                 .id(countdownEnd)
             }
         } else {
-            if state.isPaused {
-                StopwatchDial(elapsed: state.elapsedBeforePause, accent: accent)
-            } else {
-                let segmentStart = state.segmentStartedAt ?? startedAt
-                let effectiveStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    StopwatchDial(
-                        elapsed: max(0, context.date.timeIntervalSince(effectiveStart)),
-                        accent: accent
-                    )
-                }
-            }
+            Image(systemName: "stopwatch")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(accent)
+                .frame(width: 20, height: 20)
+                .accessibilityLabel("Stopwatch")
         }
     }
 
@@ -201,13 +194,12 @@ struct TimeTrackerLiveActivity: Widget {
         } else {
             let segmentStart = state.segmentStartedAt ?? startedAt
             let effectiveStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let formatted = TimerClockFormatter.compactStopwatch(
-                    from: context.date.timeIntervalSince(effectiveStart)
-                )
-                Text(formatted)
-                    .accessibilityLabel("Elapsed time \(formatted)")
-            }
+            Text(
+                timerInterval: effectiveStart...Date.distantFuture,
+                countsDown: false,
+                showsHours: true
+            )
+            .accessibilityLabel("Elapsed time")
         }
     }
 
@@ -252,13 +244,12 @@ struct TimeTrackerLiveActivity: Widget {
         } else {
             let segmentStart = state.segmentStartedAt ?? startedAt
             let effectiveStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let formatted = TimerClockFormatter.stopwatchSeconds(
-                    from: context.date.timeIntervalSince(effectiveStart)
-                )
-                Text(formatted)
-                    .accessibilityLabel("Elapsed time \(formatted)")
-            }
+            Text(
+                timerInterval: effectiveStart...Date.distantFuture,
+                countsDown: false,
+                showsHours: true
+            )
+            .accessibilityLabel("Elapsed time")
         }
     }
 
@@ -299,42 +290,6 @@ struct TimeTrackerLiveActivity: Widget {
             }
             .frame(maxWidth: expandsWidth ? .infinity : nil)
         }
-    }
-}
-
-private struct StopwatchDial: View {
-    let elapsed: TimeInterval
-    let accent: Color
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(accent, lineWidth: 1.5)
-                .frame(width: 15, height: 15)
-                .offset(y: 1.5)
-            Capsule()
-                .fill(accent)
-                .frame(width: 1.2, height: 5)
-                .offset(y: -2.5)
-                .rotationEffect(.degrees(elapsed * 6))
-                .offset(y: 1.5)
-            Circle()
-                .fill(accent)
-                .frame(width: 2, height: 2)
-                .offset(y: 1.5)
-            Capsule()
-                .fill(accent)
-                .frame(width: 3.2, height: 2)
-                .offset(y: -8)
-            Capsule()
-                .fill(accent)
-                .frame(width: 2.4, height: 1.4)
-                .offset(x: 6.5, y: -6)
-                .rotationEffect(.degrees(45))
-        }
-        .frame(width: 20, height: 20)
-        .animation(.linear(duration: 0.95), value: elapsed)
-        .accessibilityLabel("Stopwatch")
     }
 }
 

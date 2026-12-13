@@ -103,16 +103,18 @@ struct SwipeToDeleteRow<Content: View>: View {
                 onDelete()
             } label: {
                 let revealProgress = swipeRevealProgress
-                ZStack {
+                ZStack(alignment: .trailing) {
                     Capsule()
                         .fill(deleteColor)
+                        .frame(width: deleteActionWidth * revealProgress, height: 56)
+                        .clipped()
                     Image(systemName: "trash")
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(.white)
+                        .padding(.trailing, 24)
                         .opacity(Double(min(1, max(0, (revealProgress - 0.08) / 0.12))))
                 }
-                .frame(width: deleteActionWidth * revealProgress, height: 56)
-                .clipped()
+                .frame(width: deleteActionWidth, height: 56)
             }
             .frame(width: deleteActionWidth, height: 56, alignment: .trailing)
             .buttonStyle(.plain)
@@ -183,7 +185,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                         shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.68) ||
                             projectedOffset < -(deleteActionWidth * 0.68)
                     } else {
-                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.30) ||
+                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.42) ||
                             projectedOffset < -(deleteActionWidth * 0.58)
                     }
 
