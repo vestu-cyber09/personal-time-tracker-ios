@@ -116,6 +116,12 @@ precondition(TimerClockFormatter.stopwatch(from: 65.71) == "01:05.71")
 precondition(TimerClockFormatter.stopwatch(from: 3_600.07) == "01:00:00.07")
 precondition(TimerClockFormatter.stopwatch(from: -1) == "00:00.00")
 precondition(TimerClockFormatter.stopwatch(from: .infinity) == "00:00.00")
+precondition(TimerClockFormatter.compactStopwatch(from: 4.01) == "0:04.01")
+precondition(TimerClockFormatter.compactStopwatch(from: 65.71) == "1:05.71")
+precondition(TimerClockFormatter.compactStopwatch(from: 3_600.07) == "1:00:00.07")
+precondition(TimerClockFormatter.expandedStopwatch(from: 4.88) == "00:04.88")
+precondition(TimerClockFormatter.expandedStopwatch(from: 3_599.99) == "59:59.99")
+precondition(TimerClockFormatter.expandedStopwatch(from: 3_600.07) == "01:00:00")
 
 var chartZoom = ChartZoomState()
 let chartStart = 0.0

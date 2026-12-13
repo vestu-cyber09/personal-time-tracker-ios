@@ -89,33 +89,43 @@ private struct TimerHomeWidgetRow: View {
 
     var body: some View {
         Link(destination: TimerWidgetRoute.url(for: mode)) {
-            HStack(spacing: 6) {
-                TimerModeDialIcon(mode: mode)
-
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.5))
+            ViewThatFits(in: .horizontal) {
+                rowContent(showsChevron: true)
+                rowContent(showsChevron: false)
             }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
-            .background(rowColor, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel(title)
+    }
+
+    private func rowContent(showsChevron: Bool) -> some View {
+        HStack(spacing: 6) {
+            TimerModeDialIcon(mode: mode)
+
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.95)
+                .layoutPriority(1)
+
+            Spacer(minLength: 0)
+
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.5))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 50, maxHeight: 50)
+        .background(rowColor, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
     }
 }
 
@@ -125,8 +135,10 @@ private struct TimerModeDialIcon: View {
     var body: some View {
         Group {
             if mode == .stopwatch {
-                StopwatchDial(rotation: 0, isRunning: false, accent: .yellow)
-                    .scaleEffect(0.85)
+                Image(systemName: "stopwatch")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .frame(width: 18, height: 18)
             } else {
                 CountdownDial(
                     remainingFraction: 0.78,

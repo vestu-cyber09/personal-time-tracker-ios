@@ -71,6 +71,28 @@ enum TimerClockFormatter {
         return String(format: "%02d:%02d.%02d", minutes, seconds, hundredths)
     }
 
+    static func compactStopwatch(from duration: TimeInterval) -> String {
+        let formatted = stopwatch(from: duration)
+        let parts = formatted.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let clock = String(parts.first ?? "00:00")
+        let hundredths = String(parts.last ?? "00")
+        let components = clock.split(separator: ":")
+
+        if components.count == 2, let minutes = Int(components[0]) {
+            return "\(minutes):\(components[1]).\(hundredths)"
+        }
+        if components.count == 3, let hours = Int(components[0]) {
+            return "\(hours):\(components[1]):\(components[2]).\(hundredths)"
+        }
+        return formatted
+    }
+
+    static func expandedStopwatch(from duration: TimeInterval) -> String {
+        let safeDuration = min(max(0, duration.isFinite ? duration : 0), 10_000_000_000)
+        let formatted = stopwatch(from: safeDuration)
+        return safeDuration >= 3_600 ? String(formatted.dropLast(3)) : formatted
+    }
+
     static func string(from duration: TimeInterval) -> String {
         let totalSeconds = max(0, Int(duration.rounded(.down)))
         guard totalSeconds > 0 else { return "0s" }

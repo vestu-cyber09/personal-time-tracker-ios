@@ -54,6 +54,7 @@ struct SwipeToDeleteRow<Content: View>: View {
     let onDelete: () -> Void
     let content: Content
     @State private var dragStartOffset: CGFloat?
+    @State private var rowWidth: CGFloat = 0
     @GestureState private var dragTranslation = CGSize.zero
 
     private let deleteActionWidth: CGFloat = 104
@@ -102,16 +103,18 @@ struct SwipeToDeleteRow<Content: View>: View {
                 onDelete()
             } label: {
                 let revealProgress = swipeRevealProgress
-                Image(systemName: "trash")
-                    .font(.system(size: 15 + (5 * revealProgress), weight: .semibold))
-                    .frame(
-                        width: max(44, deleteActionWidth * revealProgress),
-                        height: 56
-                    )
-                    .background(deleteColor, in: Capsule())
+                ZStack {
+                    Capsule()
+                        .fill(deleteColor)
+                    Image(systemName: "trash")
+                        .font(.system(size: 15 + (5 * revealProgress), weight: .semibold))
+                        .foregroundStyle(.white)
+                        .opacity(Double(revealProgress))
+                }
+                .frame(width: deleteActionWidth * revealProgress, height: 56)
+                .clipped()
             }
             .frame(width: deleteActionWidth, height: 56, alignment: .trailing)
-            .foregroundStyle(.white)
             .buttonStyle(.plain)
             .disabled(!isEnabled)
             .accessibilityLabel("Delete")
@@ -123,6 +126,17 @@ struct SwipeToDeleteRow<Content: View>: View {
         }
         .frame(maxWidth: .infinity)
         .clipped()
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear {
+                        rowWidth = geometry.size.width
+                    }
+                    .onChange(of: geometry.size.width) { newWidth in
+                        rowWidth = newWidth
+                    }
+            }
+        }
         .contentShape(Rectangle())
         .simultaneousGesture(
             DragGesture(minimumDistance: 8)
@@ -143,10 +157,27 @@ struct SwipeToDeleteRow<Content: View>: View {
                     guard isEnabled, isHorizontalSwipe(value.translation) else { return }
 
                     let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
-                    let finalOffset = boundedSwipeOffset(startOffset + value.translation.width)
-                    let projectedOffset = boundedSwipeOffset(
-                        startOffset + value.predictedEndTranslation.width
+                    let finalOffset = boundedSwipeOffset(
+                        startOffset + value.translation.width,
+                        maxDistance: maxSwipeDistance
                     )
+                    let projectedOffset = boundedSwipeOffset(
+                        startOffset + value.predictedEndTranslation.width,
+                        maxDistance: maxSwipeDistance
+                    )
+                    if -min(finalOffset, projectedOffset) >= fullSwipeThreshold {
+                        withAnimation(
+                            .interactiveSpring(
+                                response: 0.28,
+                                dampingFraction: 0.82,
+                                blendDuration: 0
+                            )
+                        ) {
+                            openRowID = nil
+                            onDelete()
+                        }
+                        return
+                    }
                     let shouldRemainOpen: Bool
                     if startOffset < 0 {
                         shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.68) ||
@@ -172,19 +203,30 @@ struct SwipeToDeleteRow<Content: View>: View {
     private var currentSwipeOffset: CGFloat {
         let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
         guard isEnabled, isHorizontalSwipe(dragTranslation) else { return startOffset }
-        return boundedSwipeOffset(startOffset + dragTranslation.width)
+        return boundedSwipeOffset(
+            startOffset + dragTranslation.width,
+            maxDistance: maxSwipeDistance
+        )
     }
 
     private var swipeRevealProgress: CGFloat {
         min(1, max(0, -currentSwipeOffset / deleteActionWidth))
     }
 
+    private var maxSwipeDistance: CGFloat {
+        max(deleteActionWidth, rowWidth)
+    }
+
+    private var fullSwipeThreshold: CGFloat {
+        rowWidth > 0 ? rowWidth * 0.8 : deleteActionWidth * 2
+    }
+
     private func isHorizontalSwipe(_ translation: CGSize) -> Bool {
         abs(translation.width) > abs(translation.height) && abs(translation.width) > 2
     }
 
-    private func boundedSwipeOffset(_ offset: CGFloat) -> CGFloat {
-        min(0, max(-deleteActionWidth, offset))
+    private func boundedSwipeOffset(_ offset: CGFloat, maxDistance: CGFloat) -> CGFloat {
+        min(0, max(-maxDistance, offset))
     }
 }
 
