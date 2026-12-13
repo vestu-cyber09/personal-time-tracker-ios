@@ -25,13 +25,16 @@ changes that have not yet left the phone.
 
 ## Build and signing limits
 
-The GitHub Actions workflow builds both an iOS Simulator app and an unsigned
-device IPA. It does not sign the app or access Apple credentials. iPASide can
-sign and install the unsigned IPA using your Apple ID. The workflow uses the
-`macos-15-intel` runner, which a previous workflow in this repository
-successfully used with Xcode 16.4 and the iOS 18.5 SDK. It prints the versions
-actually used. This CI build does not by itself certify compatibility with
-iOS 27.
+The GitHub Actions workflow runs focused logic tests and builds an unsigned
+device IPA on pushes to `main`. Pull requests also build the iOS Simulator app;
+manual runs can opt into that extra build. The Simulator build is validation
+only and is not required to install the IPA on an iPhone. Superseded runs on
+the same branch are cancelled. The workflow does not sign the app or access
+Apple credentials. iPASide can sign and install the unsigned IPA using your
+Apple ID. The workflow uses the `macos-15-intel` runner, which a previous
+workflow in this repository successfully used with Xcode 16.4 and the iOS
+18.5 SDK. It prints the versions actually used. This CI build does not by
+itself certify compatibility with iOS 27.
 
 The deployment minimum is iOS 16.2 because this starter uses Apple's
 `ActivityContent` API. The bundle IDs in `project.yml` use `com.skariyan2` as a unique project prefix.
@@ -45,8 +48,8 @@ the extension remains installed before relying on Live Activities.
 
 ## Download the latest IPA for a commit
 
-Push iOS changes to `main` and GitHub Actions will build the simulator app and
-unsigned device IPA automatically. From the repository root, run:
+Push iOS changes to `main` and GitHub Actions will build the unsigned device
+IPA automatically. From the repository root, run:
 
 ```powershell
 .\get-ios-ipa.ps1

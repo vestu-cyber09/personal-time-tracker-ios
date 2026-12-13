@@ -11,9 +11,19 @@ on:
       - "ios/**"
       - ".github/workflows/ios-build.yml"
   workflow_dispatch:
+    inputs:
+      build_simulator:
+        description: Also build and upload the Simulator app
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -24,6 +34,8 @@ jobs:
 
       - name: Install XcodeGen
         run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
 
       - name: Test timer routing, chart zoom, and morning routines
         run: |
@@ -36,6 +48,7 @@ jobs:
         run: xcodegen generate --spec ios/project.yml --project ios
 
       - name: Build for iOS Simulator without signing
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_simulator)
         run: |
           xcodebuild -version
           xcrun --sdk iphonesimulator --show-sdk-version
@@ -49,6 +62,7 @@ jobs:
             build
 
       - name: Save simulator app
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.build_simulator)
         uses: actions/upload-artifact@v4
         with:
           name: personal-timer-ios-simulator
