@@ -36,7 +36,7 @@ struct TimeTrackerLiveActivity: Widget {
             .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
             let accent = activityAccent(for: context.state)
-            DynamicIsland {
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     timerControls(
                         activityID: context.activityID,
