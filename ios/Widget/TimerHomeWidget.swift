@@ -33,9 +33,9 @@ struct TimerHomeWidget: Widget {
         .supportedFamilies([.systemSmall])
 
         if #available(iOS 17.0, *) {
-            configuration.contentMarginsDisabled()
+            return configuration.contentMarginsDisabled()
         } else {
-            configuration
+            return configuration
         }
     }
 }
