@@ -27,13 +27,16 @@ An Apps Script time-driven trigger can update the already-saved active session
 in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
 
-Timer mode requests notification permission and schedules an alert for the
-countdown end; the session continues counting overtime until stopped. When
-Truth is open, its soft chime and optional haptics can be silenced separately.
-In the background, iOS delivers the notification and controls its sound and
-vibration behavior. Apps cannot detect a volume-button press, so use the
-notification's Stop action or the in-app Stop sound control to silence the
-alarm without stopping the timer.
+A timer or a stopwatch with an estimate requests notification permission and
+schedules the selected alert for the estimate; the session keeps counting until
+stopped. Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in
+the Estimate sheet. While Truth is open, the selected sound or haptic plays
+without the other. In the background, iOS controls notification delivery and
+vibration according to iPhone notification settings; apps cannot force
+vibration-only notifications or suppress system haptics for sound alerts. Apps
+also cannot detect a volume-button press, so use the notification's Stop action
+or the in-app Stop alert control to silence the alarm without stopping the
+session.
 
 ## Build and signing limits
 

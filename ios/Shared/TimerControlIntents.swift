@@ -3,14 +3,48 @@ import AppIntents
 import Foundation
 import UserNotifications
 
+enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
+    case vibration
+    case soft
+    case clock
+    case sea
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .vibration:
+            return "Vibration only"
+        case .soft:
+            return "Soft sound"
+        case .clock:
+            return "Hard clock sound"
+        case .sea:
+            return "Sea sound"
+        }
+    }
+
+    var soundFileName: String? {
+        switch self {
+        case .vibration:
+            return nil
+        case .soft:
+            return "TimerAlarm.wav"
+        case .clock:
+            return "TimerClockAlarm.wav"
+        case .sea:
+            return "TimerSeaAlarm.wav"
+        }
+    }
+}
+
 enum TimerAlarmNotifications {
     static let categoryIdentifier = "TIMER_ALARM"
     static let stopActionIdentifier = "STOP_TIMER_ALARM"
-    static let soundEnabledKey = "timerAlarmSoundEnabled"
-    static let vibrationEnabledKey = "timerAlarmVibrationEnabled"
-    static let soundFileName = "TimerAlarm.wav"
-    static var soundEnabled: Bool {
-        UserDefaults.standard.object(forKey: soundEnabledKey) as? Bool ?? true
+    static let alarmStyleKey = "timerAlarmStyle"
+    static var selectedStyle: TimerAlarmStyle {
+        UserDefaults.standard.string(forKey: alarmStyleKey)
+            .flatMap(TimerAlarmStyle.init(rawValue:)) ?? .soft
     }
 
     static func requestAuthorizationIfNeeded() async throws {
@@ -29,13 +63,16 @@ enum TimerAlarmNotifications {
         }
     }
 
-    static func schedule(for session: TrackedSession, soundEnabled: Bool? = nil) async throws {
-        guard session.timerMode == .timer,
-              !session.isPaused,
+    static func schedule(
+        for session: TrackedSession,
+        alarmStyle: TimerAlarmStyle? = nil
+    ) async throws {
+        guard !session.isPaused,
               let duration = session.estimatedDurationSeconds else {
             return
         }
 
+        let selectedStyle = alarmStyle ?? self.selectedStyle
         let remaining = TimeInterval(duration) - session.elapsed(at: Date())
         let center = UNUserNotificationCenter.current()
         let notificationIdentifier = identifier(for: session.id)
@@ -56,11 +93,16 @@ enum TimerAlarmNotifications {
         }
 
         let content = UNMutableNotificationContent()
-        content.title = "Timer complete"
-        content.body = "Your timer has reached its duration."
+        content.title = session.timerMode == .timer ? "Timer complete" : "Estimate reached"
+        content.body = session.timerMode == .timer
+            ? "Your timer has reached its duration."
+            : "Your session has reached its estimate."
         content.categoryIdentifier = categoryIdentifier
-        content.userInfo = ["sessionID": session.id]
-        if soundEnabled ?? self.soundEnabled {
+        content.userInfo = [
+            "sessionID": session.id,
+            "alarmStyle": selectedStyle.rawValue
+        ]
+        if let soundFileName = selectedStyle.soundFileName {
             content.sound = UNNotificationSound(
                 named: UNNotificationSoundName(soundFileName)
             )
@@ -128,8 +170,8 @@ enum TimerActivityController {
 
         let now = Date()
         let state: TimerActivityAttributes.ContentState
-        let alarmSoundEnabled = activity?.content.state.alarmSoundEnabled ??
-            TimerAlarmNotifications.soundEnabled
+        let alarmStyle = activity?.content.state.alarmStyle ??
+            TimerAlarmNotifications.selectedStyle
         if session.isPaused {
             if !session.segments.isEmpty {
                 session.segments.append(TrackedSegment(startedAt: now))
@@ -142,7 +184,7 @@ enum TimerActivityController {
                 segmentStartedAt: now,
                 timerDurationSeconds: timerDurationSeconds(for: session),
                 countdownEndDate: countdownEndDate(for: session, resumingAt: now),
-                alarmSoundEnabled: alarmSoundEnabled
+                alarmStyle: alarmStyle
             )
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
@@ -165,7 +207,7 @@ enum TimerActivityController {
                 elapsedBeforePause: session.elapsedBeforePause,
                 segmentStartedAt: now,
                 timerDurationSeconds: timerDurationSeconds(for: session),
-                alarmSoundEnabled: alarmSoundEnabled
+                alarmStyle: alarmStyle
             )
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
@@ -185,7 +227,7 @@ enum TimerActivityController {
         } else {
             try await TimerAlarmNotifications.schedule(
                 for: session,
-                soundEnabled: state.alarmSoundEnabled
+                alarmStyle: state.alarmStyle
             )
         }
         return session

@@ -107,9 +107,9 @@ struct SwipeToDeleteRow<Content: View>: View {
                     Capsule()
                         .fill(deleteColor)
                     Image(systemName: "trash")
-                        .font(.system(size: 15 + (5 * revealProgress), weight: .semibold))
+                        .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(.white)
-                        .opacity(Double(revealProgress))
+                        .opacity(Double(min(1, max(0, (revealProgress - 0.08) / 0.12))))
                 }
                 .frame(width: deleteActionWidth * revealProgress, height: 56)
                 .clipped()
@@ -3126,22 +3126,10 @@ struct SleepTrackerView: View {
 
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
-    @AppStorage(TimerAlarmNotifications.soundEnabledKey) private var timerAlarmSoundEnabled = true
-    @AppStorage(TimerAlarmNotifications.vibrationEnabledKey) private var timerAlarmVibrationEnabled = true
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Timer alarm") {
-                    Toggle("Soft chime", isOn: $timerAlarmSoundEnabled)
-                        .onChange(of: timerAlarmSoundEnabled) { _ in
-                            store.updateAlarmSettings()
-                        }
-                    Toggle("Vibration while app is open", isOn: $timerAlarmVibrationEnabled)
-                    Text("When Truth is in the background, notification sound and vibration follow iPhone notification settings.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
                 Section("Google Sheets sync") {
                     if store.isSignedIn {
                         Label(store.accountEmail ?? "Signed in with Google", systemImage: "checkmark.circle.fill")

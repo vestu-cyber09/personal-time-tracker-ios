@@ -246,32 +246,6 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    func updateAlarmSettings() {
-        guard let activeSession,
-              activeSession.timerMode == .timer,
-              let duration = activeSession.estimatedDurationSeconds,
-              TimeInterval(duration) > activeSession.elapsed(at: Date()) else {
-            return
-        }
-        TimerAlarmNotifications.cancel(sessionID: activeSession.id)
-        if let activity = liveActivity ?? activeLiveActivity {
-            liveActivity = activity
-            let oldState = activity.content.state
-            let updatedState = TimerActivityAttributes.ContentState(
-                isPaused: oldState.isPaused,
-                elapsedBeforePause: oldState.elapsedBeforePause,
-                segmentStartedAt: oldState.segmentStartedAt,
-                timerDurationSeconds: oldState.timerDurationSeconds,
-                countdownEndDate: oldState.countdownEndDate,
-                alarmSoundEnabled: TimerAlarmNotifications.soundEnabled
-            )
-            Task {
-                await activity.update(ActivityContent(state: updatedState, staleDate: nil))
-            }
-        }
-        scheduleAlarm(for: activeSession, requestAuthorization: false)
-    }
-
     func refreshFromPersistence() {
         do {
             sessions = try TimerPersistence.loadSessions()
@@ -759,7 +733,7 @@ final class TimerStore: ObservableObject {
             countdownEndDate: timerDurationSeconds.map {
                 now.addingTimeInterval($0 - session.elapsed(at: now))
             },
-            alarmSoundEnabled: TimerAlarmNotifications.soundEnabled
+            alarmStyle: TimerAlarmNotifications.selectedStyle
         )
         do {
             liveActivity = try Activity.request(
@@ -773,8 +747,7 @@ final class TimerStore: ObservableObject {
     }
 
     private func scheduleAlarm(for session: TrackedSession, requestAuthorization: Bool) {
-        guard session.timerMode == .timer,
-              !session.isPaused,
+        guard !session.isPaused,
               session.estimatedDurationSeconds != nil else {
             return
         }

@@ -121,6 +121,9 @@ precondition(TimerClockFormatter.stopwatchSeconds(from: 65.71) == "01:05")
 precondition(TimerClockFormatter.stopwatchSeconds(from: 3_599.99) == "59:59")
 precondition(TimerClockFormatter.stopwatchSeconds(from: 3_600.07) == "01:00:00")
 precondition(TimerClockFormatter.stopwatchSeconds(from: .infinity) == "00:00")
+precondition(TimerClockFormatter.compactStopwatch(from: 4.88) == "0:04")
+precondition(TimerClockFormatter.compactStopwatch(from: 65.71) == "1:05")
+precondition(TimerClockFormatter.compactStopwatch(from: 3_600.07) == "1:00:00")
 
 var chartZoom = ChartZoomState()
 let chartStart = 0.0

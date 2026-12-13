@@ -29,7 +29,7 @@ struct TimerHomeWidget: Widget {
         let configuration = StaticConfiguration(kind: kind, provider: TimerHomeWidgetProvider()) { _ in
             TimerHomeWidgetView()
         }
-        .configurationDisplayName("Timer")
+        .configurationDisplayName("Session")
         .supportedFamilies([.systemSmall])
 
         if #available(iOS 17.0, *) {
@@ -46,7 +46,7 @@ private struct TimerHomeWidgetView: View {
     var body: some View {
         widgetContainer(
             VStack(alignment: .leading, spacing: 6) {
-                Text("Timer")
+                Text("Session")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -89,9 +89,13 @@ private struct TimerHomeWidgetRow: View {
 
     var body: some View {
         Link(destination: TimerWidgetRoute.url(for: mode)) {
-            ViewThatFits(in: .horizontal) {
-                rowContent(showsChevron: true)
+            if mode == .timer {
                 rowContent(showsChevron: false)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    rowContent(showsChevron: true)
+                    rowContent(showsChevron: false)
+                }
             }
         }
         .buttonStyle(.plain)
@@ -100,15 +104,15 @@ private struct TimerHomeWidgetRow: View {
     }
 
     private func rowContent(showsChevron: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             TimerModeIcon(mode: mode)
 
             Rectangle()
                 .fill(Color.white.opacity(0.28))
-                .frame(width: 1, height: 24)
+                .frame(width: 1, height: 22)
 
             Text(title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.95)
@@ -137,10 +141,22 @@ private struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
     var body: some View {
-        Image(systemName: mode == .stopwatch ? "stopwatch" : "hourglass")
-            .font(.system(size: 20, weight: .regular))
-            .foregroundStyle(.orange)
-            .frame(width: 22, height: 22)
-            .accessibilityHidden(true)
+        Group {
+            if mode == .stopwatch {
+                Image(systemName: "stopwatch")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(.orange)
+            } else {
+                CountdownDial(
+                    remainingFraction: 0.78,
+                    remainingDuration: 0,
+                    isRunning: false,
+                    accent: .orange,
+                    strokeScale: 0.9
+                )
+            }
+        }
+        .frame(width: 18, height: 18)
+        .accessibilityHidden(true)
     }
 }

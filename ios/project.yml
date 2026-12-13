@@ -29,6 +29,10 @@ targets:
       - path: Shared/TimerControlIntents.swift
       - path: App/TimerAlarm.wav
         buildPhase: resources
+      - path: App/TimerClockAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSeaAlarm.wav
+        buildPhase: resources
       - path: App/Assets.xcassets
         buildPhase: resources
     dependencies:
@@ -53,6 +57,10 @@ targets:
       - path: Shared/TrackerTheme.swift
       - path: Shared/TimerControlIntents.swift
       - path: App/TimerAlarm.wav
+        buildPhase: resources
+      - path: App/TimerClockAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSeaAlarm.wav
         buildPhase: resources
     settings:
       base:

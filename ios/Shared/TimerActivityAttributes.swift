@@ -8,7 +8,7 @@ struct TimerActivityAttributes: ActivityAttributes {
         var segmentStartedAt: Date?
         var timerDurationSeconds: TimeInterval?
         var countdownEndDate: Date?
-        var alarmSoundEnabled: Bool
+        var alarmStyle: TimerAlarmStyle
 
         init(
             isPaused: Bool = false,
@@ -16,14 +16,14 @@ struct TimerActivityAttributes: ActivityAttributes {
             segmentStartedAt: Date? = nil,
             timerDurationSeconds: TimeInterval? = nil,
             countdownEndDate: Date? = nil,
-            alarmSoundEnabled: Bool = true
+            alarmStyle: TimerAlarmStyle = .soft
         ) {
             self.isPaused = isPaused
             self.elapsedBeforePause = elapsedBeforePause
             self.segmentStartedAt = segmentStartedAt
             self.timerDurationSeconds = timerDurationSeconds
             self.countdownEndDate = countdownEndDate
-            self.alarmSoundEnabled = alarmSoundEnabled
+            self.alarmStyle = alarmStyle
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -32,6 +32,10 @@ struct TimerActivityAttributes: ActivityAttributes {
             case segmentStartedAt
             case timerDurationSeconds
             case countdownEndDate
+            case alarmStyle
+        }
+
+        private enum LegacyCodingKeys: String, CodingKey {
             case alarmSoundEnabled
         }
 
@@ -42,7 +46,19 @@ struct TimerActivityAttributes: ActivityAttributes {
             segmentStartedAt = try values.decodeIfPresent(Date.self, forKey: .segmentStartedAt)
             timerDurationSeconds = try values.decodeIfPresent(TimeInterval.self, forKey: .timerDurationSeconds)
             countdownEndDate = try values.decodeIfPresent(Date.self, forKey: .countdownEndDate)
-            alarmSoundEnabled = try values.decodeIfPresent(Bool.self, forKey: .alarmSoundEnabled) ?? true
+            if let storedStyle = try values.decodeIfPresent(TimerAlarmStyle.self, forKey: .alarmStyle) {
+                alarmStyle = storedStyle
+            } else {
+                let legacyValues = try decoder.container(keyedBy: LegacyCodingKeys.self)
+                if let legacySoundEnabled = try legacyValues.decodeIfPresent(
+                    Bool.self,
+                    forKey: .alarmSoundEnabled
+                ) {
+                    alarmStyle = legacySoundEnabled ? .soft : .vibration
+                } else {
+                    alarmStyle = .soft
+                }
+            }
         }
     }
 

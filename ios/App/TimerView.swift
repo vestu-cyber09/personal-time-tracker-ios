@@ -28,6 +28,9 @@ struct TimerView: View {
     @State private var estimateMinutes = 25
     @State private var estimateSeconds = 0
     @State private var includesEstimate = false
+    @State private var isEstimateSheetPresented = false
+    @AppStorage(TimerAlarmNotifications.alarmStyleKey)
+    private var alarmStyleRawValue = TimerAlarmStyle.soft.rawValue
     @State private var visibleRecentSessionCount = 10
     @State private var openSwipeRowID: String?
     @State private var isSelectingRecentSessions = false
@@ -78,15 +81,20 @@ struct TimerView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if alarmService.isAlertPlaying {
                         HStack {
-                            Label("Timer complete", systemImage: "bell.badge.fill")
+                            Label(
+                                store.activeSession?.timerMode == .stopwatch
+                                    ? "Estimate reached"
+                                    : "Timer complete",
+                                systemImage: "bell.badge.fill"
+                            )
                                 .font(.headline)
                             Spacer()
-                            Button("Stop sound") {
+                            Button("Stop alert") {
                                 alarmService.stopAlert()
                             }
                             .font(.subheadline.weight(.semibold))
                         }
-                        Text("The timer keeps counting overtime.")
+                        Text("The session keeps counting overtime.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -276,23 +284,82 @@ struct TimerView: View {
                             }
                         }
 
-                        if timerMode == .timer {
-                            Text("Timer duration")
-                                .font(.subheadline.weight(.medium))
-                            DurationWheel(
-                                hours: $estimateHours,
-                                minutes: $estimateMinutes,
-                                seconds: $estimateSeconds
-                            )
-                        } else {
-                            Toggle("Set an estimate", isOn: $includesEstimate)
-                            if includesEstimate {
-                                DurationWheel(
-                                    hours: $estimateHours,
-                                    minutes: $estimateMinutes,
-                                    seconds: $estimateSeconds
-                                )
+                        Button {
+                            isActivityFieldFocused = false
+                            isEstimateSheetPresented = true
+                        } label: {
+                            HStack {
+                                Text("Estimate")
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text(timerMode == .stopwatch && !includesEstimate
+                                    ? "Add"
+                                    : estimateDurationLabel)
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(
+                            timerMode == .stopwatch && !includesEstimate
+                                ? "Not set"
+                                : estimateDurationLabel
+                        )
+                        .sheet(isPresented: $isEstimateSheetPresented) {
+                            NavigationStack {
+                                VStack(spacing: 8) {
+                                    DurationWheel(
+                                        hours: $estimateHours,
+                                        minutes: $estimateMinutes,
+                                        seconds: $estimateSeconds
+                                    )
+
+                                    Picker(
+                                        "Alert",
+                                        selection: Binding(
+                                            get: {
+                                                TimerAlarmStyle(rawValue: alarmStyleRawValue) ?? .soft
+                                            },
+                                            set: { alarmStyleRawValue = $0.rawValue }
+                                        )
+                                    ) {
+                                        ForEach(TimerAlarmStyle.allCases) { style in
+                                            Text(style.title).tag(style)
+                                        }
+                                    }
+                                    .pickerStyle(.menu)
+                                    .padding(.horizontal, 12)
+
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.top, 8)
+                                .navigationTitle("Estimate")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar {
+                                    if timerMode == .stopwatch && includesEstimate {
+                                        ToolbarItem(placement: .topBarLeading) {
+                                            Button("Remove") {
+                                                includesEstimate = false
+                                                isEstimateSheetPresented = false
+                                            }
+                                        }
+                                    }
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        Button("Done") {
+                                            if timerMode == .stopwatch {
+                                                includesEstimate = true
+                                            }
+                                            isEstimateSheetPresented = false
+                                        }
+                                        .fontWeight(.semibold)
+                                    }
+                                }
+                            }
+                            .presentationDetents([.height(390)])
+                            .presentationDragIndicator(.visible)
                         }
 
                         Button {
@@ -307,9 +374,12 @@ struct TimerView: View {
                                 activity = ""
                             }
                         } label: {
-                            Text("Start timer")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .font(.headline)
+                            HStack(spacing: 8) {
+                                Image(systemName: "play.fill")
+                                Text(timerMode == .timer ? "Start Timer" : "Start Stopwatch")
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .font(.headline)
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(
@@ -432,7 +502,7 @@ struct TimerView: View {
                     }
                 }
             }
-            .navigationTitle("Timer")
+            .navigationTitle("Session")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isSelectingRecentSessions {
@@ -473,6 +543,20 @@ struct TimerView: View {
         return duration > 0 && duration <= 24 * 60 * 60 ? duration : nil
     }
 
+    private var estimateDurationLabel: String {
+        if estimateHours > 0 {
+            return estimateMinutes > 0
+                ? "\(estimateHours) hr \(estimateMinutes) min"
+                : "\(estimateHours) hr"
+        }
+        if estimateMinutes > 0 {
+            return estimateSeconds > 0
+                ? "\(estimateMinutes) min \(estimateSeconds) sec"
+                : "\(estimateMinutes) min"
+        }
+        return "\(estimateSeconds) sec"
+    }
+
     private func toggleRecentSessionSelection(_ sessionID: String) {
         if selectedRecentSessionIDs.contains(sessionID) {
             selectedRecentSessionIDs.remove(sessionID)
@@ -493,7 +577,7 @@ struct TimerView: View {
             HStack(spacing: 0) {
                 Picker("Hours", selection: $hours) {
                     ForEach(0...24, id: \.self) { hour in
-                        Text("\(hour) hr").tag(hour)
+                        Text("\(hour) hours").tag(hour)
                     }
                 }
                 .labelsHidden()
@@ -529,7 +613,7 @@ struct TimerView: View {
                 .frame(maxWidth: .infinity)
                 .disabled(hours == 24)
             }
-            .frame(height: 100)
+            .frame(height: 210)
             .clipped()
         }
     }

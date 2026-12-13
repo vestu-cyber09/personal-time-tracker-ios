@@ -19,12 +19,7 @@ final class TimerAlarmService: ObservableObject {
     private var activeSessionID: String?
     private var hapticWorkItems: [DispatchWorkItem] = []
 
-    private init() {
-        UserDefaults.standard.register(defaults: [
-            TimerAlarmNotifications.soundEnabledKey: true,
-            TimerAlarmNotifications.vibrationEnabledKey: true
-        ])
-    }
+    private init() {}
 
     func configure() {
         let stopAction = UNNotificationAction(
@@ -40,8 +35,12 @@ final class TimerAlarmService: ObservableObject {
                 options: []
             )
         ])
-        notificationDelegate.onForegroundAlarm = { [weak self] notificationID, sessionID in
-            self?.beginForegroundAlert(notificationID: notificationID, sessionID: sessionID)
+        notificationDelegate.onForegroundAlarm = { [weak self] notificationID, sessionID, alarmStyle in
+            self?.beginForegroundAlert(
+                notificationID: notificationID,
+                sessionID: sessionID,
+                alarmStyle: alarmStyle
+            )
         }
         notificationDelegate.onStopAlarm = { [weak self] sessionID, notificationID in
             self?.activeSessionID = sessionID
@@ -64,9 +63,15 @@ final class TimerAlarmService: ObservableObject {
                 return
             }
             Task { @MainActor in
-                self?.activeNotificationID = notification.request.identifier
-                self?.activeSessionID = notification.request.content.userInfo["sessionID"] as? String
-                self?.isAlertPlaying = true
+                guard let self else { return }
+                self.activeNotificationID = notification.request.identifier
+                self.activeSessionID = notification.request.content.userInfo["sessionID"] as? String
+                self.isAlertPlaying = true
+                let alarmStyle = (notification.request.content.userInfo["alarmStyle"] as? String)
+                    .flatMap(TimerAlarmStyle.init(rawValue:)) ?? .soft
+                if alarmStyle == .vibration {
+                    self.scheduleHaptics()
+                }
             }
         }
     }
@@ -100,28 +105,32 @@ final class TimerAlarmService: ObservableObject {
         playbackError = nil
     }
 
-    private func beginForegroundAlert(notificationID: String, sessionID: String?) {
+    private func beginForegroundAlert(
+        notificationID: String,
+        sessionID: String?,
+        alarmStyle: TimerAlarmStyle
+    ) {
         activeNotificationID = notificationID
         activeSessionID = sessionID
         isAlertPlaying = true
         playbackError = nil
 
-        let defaults = UserDefaults.standard
-        if defaults.object(forKey: TimerAlarmNotifications.soundEnabledKey) as? Bool ?? true {
-            playAlarmSound()
-        }
-        if defaults.object(forKey: TimerAlarmNotifications.vibrationEnabledKey) as? Bool ?? true {
+        if alarmStyle == .vibration {
             scheduleHaptics()
+        } else if let soundFileName = alarmStyle.soundFileName {
+            playAlarmSound(fileName: soundFileName)
         }
     }
 
-    private func playAlarmSound() {
+    private func playAlarmSound(fileName: String) {
         do {
+            let resourceName = (fileName as NSString).deletingPathExtension
+            let fileExtension = (fileName as NSString).pathExtension
             guard let soundURL = Bundle.main.url(
-                forResource: "TimerAlarm",
-                withExtension: "wav"
+                forResource: resourceName,
+                withExtension: fileExtension
             ) else {
-                throw TimerAlarmPlaybackError.soundFileMissing
+                throw TimerAlarmPlaybackError.soundFileMissing(fileName)
             }
             let audioSession = AVAudioSession.sharedInstance()
             try audioSession.setCategory(.playback, mode: .default, options: [.duckOthers])
@@ -166,13 +175,13 @@ final class TimerAlarmService: ObservableObject {
 }
 
 private enum TimerAlarmPlaybackError: LocalizedError {
-    case soundFileMissing
+    case soundFileMissing(String)
     case couldNotStart
 
     var errorDescription: String? {
         switch self {
-        case .soundFileMissing:
-            return "The alarm sound file is missing from the app."
+        case .soundFileMissing(let fileName):
+            return "The alarm sound file \(fileName) is missing from the app."
         case .couldNotStart:
             return "The alarm audio player could not start."
         }
@@ -180,7 +189,7 @@ private enum TimerAlarmPlaybackError: LocalizedError {
 }
 
 private final class TimerAlarmNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
-    var onForegroundAlarm: (@MainActor (String, String?) -> Void)?
+    var onForegroundAlarm: (@MainActor (String, String?, TimerAlarmStyle) -> Void)?
     var onStopAlarm: (@MainActor (String?, String) -> Void)?
 
     func userNotificationCenter(
@@ -195,8 +204,10 @@ private final class TimerAlarmNotificationDelegate: NSObject, UNUserNotification
         }
         let notificationID = notification.request.identifier
         let sessionID = notification.request.content.userInfo["sessionID"] as? String
+        let alarmStyle = (notification.request.content.userInfo["alarmStyle"] as? String)
+            .flatMap(TimerAlarmStyle.init(rawValue:)) ?? .soft
         Task { @MainActor [weak self] in
-            self?.onForegroundAlarm?(notificationID, sessionID)
+            self?.onForegroundAlarm?(notificationID, sessionID, alarmStyle)
         }
         completionHandler([.banner, .list])
     }
