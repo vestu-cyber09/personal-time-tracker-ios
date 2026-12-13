@@ -189,6 +189,7 @@ struct TimeTrackerLiveActivity: Widget {
         stopwatchTime(state: state, startedAt: startedAt)
     }
 
+    @ViewBuilder
     private func compactStopwatchTime(
         state: TimerActivityAttributes.ContentState,
         startedAt: Date
