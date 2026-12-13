@@ -49,13 +49,20 @@ struct SwipeToDeleteRow<Content: View>: View {
     let id: String
     @Binding var openRowID: String?
     let isEnabled: Bool
+    let interactiveSwipe: Bool
+    let deleteColor: Color
     let onDelete: () -> Void
     let content: Content
+    @State private var dragStartOffset: CGFloat?
+    @GestureState private var dragTranslation = CGSize.zero
+
+    private let deleteActionWidth: CGFloat = 104
 
     init(
         id: String,
         openRowID: Binding<String?>,
         isEnabled: Bool = true,
+        interactiveSwipe: Bool = false,
         deleteColor: Color = .red,
         onDelete: @escaping () -> Void,
         @ViewBuilder content: () -> Content
@@ -63,23 +70,114 @@ struct SwipeToDeleteRow<Content: View>: View {
         self.id = id
         self._openRowID = openRowID
         self.isEnabled = isEnabled
+        self.interactiveSwipe = interactiveSwipe
+        self.deleteColor = deleteColor
         self.onDelete = onDelete
         self.content = content()
     }
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                Button(role: .destructive) {
-                    openRowID = nil
-                    onDelete()
-                } label: {
-                    Label("Delete", systemImage: "trash")
+        if interactiveSwipe {
+            interactiveSwipeRow
+        } else {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        openRowID = nil
+                        onDelete()
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    .disabled(!isEnabled)
                 }
-                .disabled(!isEnabled)
+        }
+    }
+
+    private var interactiveSwipeRow: some View {
+        ZStack(alignment: .trailing) {
+            Button {
+                openRowID = nil
+                onDelete()
+            } label: {
+                Label("Delete", systemImage: "trash")
+                    .font(.body.weight(.medium))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
+            .frame(width: deleteActionWidth)
+            .frame(maxHeight: .infinity)
+            .foregroundStyle(.white)
+            .background(deleteColor)
+            .buttonStyle(.plain)
+            .disabled(!isEnabled)
+
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .offset(x: currentSwipeOffset)
+        }
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8)
+                .updating($dragTranslation) { value, state, _ in
+                    state = value.translation
+                }
+                .onChanged { value in
+                    guard isEnabled, isHorizontalSwipe(value.translation) else { return }
+                    guard dragStartOffset == nil else { return }
+
+                    dragStartOffset = openRowID == id ? -deleteActionWidth : 0
+                    if openRowID != id {
+                        openRowID = nil
+                    }
+                }
+                .onEnded { value in
+                    defer { dragStartOffset = nil }
+                    guard isEnabled, isHorizontalSwipe(value.translation) else { return }
+
+                    let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
+                    let finalOffset = boundedSwipeOffset(startOffset + value.translation.width)
+                    let projectedOffset = boundedSwipeOffset(
+                        startOffset + value.predictedEndTranslation.width
+                    )
+                    let shouldRemainOpen: Bool
+                    if startOffset < 0 {
+                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.68) ||
+                            projectedOffset < -(deleteActionWidth * 0.68)
+                    } else {
+                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.30) ||
+                            projectedOffset < -(deleteActionWidth * 0.58)
+                    }
+
+                    withAnimation(
+                        .interactiveSpring(
+                            response: 0.28,
+                            dampingFraction: 0.82,
+                            blendDuration: 0
+                        )
+                    ) {
+                        openRowID = shouldRemainOpen ? id : nil
+                    }
+                }
+        )
+    }
+
+    private var currentSwipeOffset: CGFloat {
+        let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
+        guard isEnabled, isHorizontalSwipe(dragTranslation) else { return startOffset }
+        return boundedSwipeOffset(startOffset + dragTranslation.width)
+    }
+
+    private func isHorizontalSwipe(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height) && abs(translation.width) > 2
+    }
+
+    private func boundedSwipeOffset(_ offset: CGFloat) -> CGFloat {
+        min(0, max(-deleteActionWidth, offset))
     }
 }
 
@@ -2975,10 +3073,22 @@ struct SleepTrackerView: View {
 
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
+    @AppStorage(TimerAlarmNotifications.soundEnabledKey) private var timerAlarmSoundEnabled = true
+    @AppStorage(TimerAlarmNotifications.vibrationEnabledKey) private var timerAlarmVibrationEnabled = true
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Timer alarm") {
+                    Toggle("Soft chime", isOn: $timerAlarmSoundEnabled)
+                        .onChange(of: timerAlarmSoundEnabled) { _ in
+                            store.updateAlarmSettings()
+                        }
+                    Toggle("Vibration while app is open", isOn: $timerAlarmVibrationEnabled)
+                    Text("When Truth is in the background, notification sound and vibration follow iPhone notification settings.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Section("Google Sheets sync") {
                     if store.isSignedIn {
                         Label(store.accountEmail ?? "Signed in with Google", systemImage: "checkmark.circle.fill")

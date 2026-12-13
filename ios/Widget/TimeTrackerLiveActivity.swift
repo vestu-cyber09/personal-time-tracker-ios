@@ -4,15 +4,15 @@ import SwiftUI
 import WidgetKit
 
 struct TimeTrackerLiveActivity: Widget {
-    private let activityAccent = Color.orange
-
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
+            let accent = activityAccent(for: context.state)
             HStack(alignment: .center, spacing: 12) {
                 timerControls(
                     activityID: context.activityID,
                     isPaused: context.state.isPaused,
                     sessionID: context.attributes.sessionID,
+                    accent: accent,
                     expandsWidth: false
                 )
                 Spacer(minLength: 8)
@@ -25,7 +25,7 @@ struct TimeTrackerLiveActivity: Widget {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(activityAccent)
+                        .foregroundStyle(accent)
                 }
                 .frame(minWidth: 112, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -35,12 +35,14 @@ struct TimeTrackerLiveActivity: Widget {
             .activityBackgroundTint(Color(uiColor: .systemBackground))
             .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
+            let accent = activityAccent(for: context.state)
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     timerControls(
                         activityID: context.activityID,
                         isPaused: context.state.isPaused,
                         sessionID: context.attributes.sessionID,
+                        accent: accent,
                         expandsWidth: false
                     )
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -52,15 +54,17 @@ struct TimeTrackerLiveActivity: Widget {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
-                        .foregroundStyle(activityAccent)
+                        .foregroundStyle(accent)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .center)
                         .padding(.trailing, 8)
                 }
             } compactLeading: {
-                Image(systemName: modeSymbol(for: context.state))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(activityAccent)
+                compactDial(
+                    state: context.state,
+                    startedAt: context.attributes.startedAt,
+                    accent: accent
+                )
             } compactTrailing: {
                 elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -68,22 +72,72 @@ struct TimeTrackerLiveActivity: Widget {
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .frame(width: 52, alignment: .trailing)
-                    .foregroundStyle(activityAccent)
+                    .foregroundStyle(accent)
             } minimal: {
-                Image(systemName: modeSymbol(for: context.state))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(activityAccent)
+                compactDial(
+                    state: context.state,
+                    startedAt: context.attributes.startedAt,
+                    accent: accent
+                )
             }
-            .keylineTint(activityAccent)
+            .keylineTint(accent)
         }
+    }
+
+    private func activityAccent(for state: TimerActivityAttributes.ContentState) -> Color {
+        state.timerDurationSeconds == nil ? .green : .orange
     }
 
     private func modeLabel(for state: TimerActivityAttributes.ContentState) -> String {
         state.timerDurationSeconds == nil ? "Stopwatch" : "Timer"
     }
 
-    private func modeSymbol(for state: TimerActivityAttributes.ContentState) -> String {
-        state.timerDurationSeconds == nil ? "stopwatch" : "hourglass"
+    @ViewBuilder
+    private func compactDial(
+        state: TimerActivityAttributes.ContentState,
+        startedAt: Date,
+        accent: Color
+    ) -> some View {
+        if let duration = state.timerDurationSeconds {
+            let safeDuration = max(1, duration)
+            if state.isPaused {
+                let remaining = max(0, safeDuration - state.elapsedBeforePause)
+                CountdownDial(
+                    remainingFraction: min(1, remaining / safeDuration),
+                    remainingDuration: 0,
+                    isRunning: false,
+                    accent: accent
+                )
+            } else {
+                let segmentStart = state.segmentStartedAt ?? startedAt
+                let countdownEnd = state.countdownEndDate ??
+                    segmentStart.addingTimeInterval(safeDuration - state.elapsedBeforePause)
+                let remaining = max(0, countdownEnd.timeIntervalSinceNow)
+                CountdownDial(
+                    remainingFraction: min(1, remaining / safeDuration),
+                    remainingDuration: remaining,
+                    isRunning: remaining > 0,
+                    accent: accent
+                )
+                .id(countdownEnd)
+            }
+        } else if state.isPaused {
+            StopwatchDial(
+                rotation: (state.elapsedBeforePause.truncatingRemainder(dividingBy: 60) / 60) * 360,
+                isRunning: false,
+                accent: accent
+            )
+            .id(state.elapsedBeforePause)
+        } else {
+            let segmentStart = state.segmentStartedAt ?? startedAt
+            let elapsed = max(0, state.elapsedBeforePause + Date().timeIntervalSince(segmentStart))
+            StopwatchDial(
+                rotation: (elapsed.truncatingRemainder(dividingBy: 60) / 60) * 360,
+                isRunning: true,
+                accent: accent
+            )
+            .id(segmentStart)
+        }
     }
 
     @ViewBuilder
@@ -124,6 +178,7 @@ struct TimeTrackerLiveActivity: Widget {
         activityID: String,
         isPaused: Bool,
         sessionID: UUID?,
+        accent: Color,
         expandsWidth: Bool
     ) -> some View {
         if #available(iOS 17.0, *), sessionID != nil {
@@ -132,9 +187,9 @@ struct TimeTrackerLiveActivity: Widget {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
                         .contentTransition(.identity)
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(activityAccent)
+                        .foregroundStyle(accent)
                         .frame(width: 40, height: 40)
-                        .background(activityAccent.opacity(0.2), in: Circle())
+                        .background(accent.opacity(0.2), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isPaused ? "Resume timer" : "Pause timer")
@@ -155,6 +210,95 @@ struct TimeTrackerLiveActivity: Widget {
             }
             .frame(maxWidth: expandsWidth ? .infinity : nil)
         }
+    }
+}
+
+private struct CountdownDial: View {
+    let remainingFraction: Double
+    let remainingDuration: TimeInterval
+    let isRunning: Bool
+    let accent: Color
+    @State private var displayedProgress: Double
+
+    init(
+        remainingFraction: Double,
+        remainingDuration: TimeInterval,
+        isRunning: Bool,
+        accent: Color
+    ) {
+        self.remainingFraction = remainingFraction
+        self.remainingDuration = remainingDuration
+        self.isRunning = isRunning
+        self.accent = accent
+        _displayedProgress = State(initialValue: remainingFraction)
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(accent.opacity(0.28), lineWidth: 1.5)
+            Circle()
+                .trim(from: 0, to: displayedProgress)
+                .stroke(accent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Capsule()
+                .fill(accent)
+                .frame(width: 1.3, height: 5)
+                .offset(y: -2.5)
+                .rotationEffect(.degrees(-360 * (1 - displayedProgress)))
+            Circle()
+                .fill(accent)
+                .frame(width: 2.4, height: 2.4)
+        }
+        .frame(width: 18, height: 18)
+        .onAppear {
+            guard isRunning, remainingDuration > 0 else { return }
+            withAnimation(.linear(duration: remainingDuration)) {
+                displayedProgress = 0
+            }
+        }
+        .accessibilityLabel("Timer progress")
+    }
+}
+
+private struct StopwatchDial: View {
+    let rotation: Double
+    let isRunning: Bool
+    let accent: Color
+    @State private var handRotation: Double
+
+    init(rotation: Double, isRunning: Bool, accent: Color) {
+        self.rotation = rotation
+        self.isRunning = isRunning
+        self.accent = accent
+        _handRotation = State(initialValue: rotation)
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(accent, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 0.8)
+                .fill(accent)
+                .frame(width: 3.5, height: 2)
+                .offset(y: -9)
+            Capsule()
+                .fill(accent)
+                .frame(width: 1.3, height: 5.5)
+                .offset(y: -2.75)
+                .rotationEffect(.degrees(handRotation))
+            Circle()
+                .fill(accent)
+                .frame(width: 2.4, height: 2.4)
+        }
+        .frame(width: 18, height: 18)
+        .onAppear {
+            guard isRunning else { return }
+            withAnimation(.linear(duration: 60).repeatForever(autoreverses: false)) {
+                handRotation = rotation + 360
+            }
+        }
+        .accessibilityLabel("Stopwatch")
     }
 }
 

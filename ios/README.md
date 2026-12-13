@@ -7,6 +7,10 @@ VESTU website is not part of this project.
 ## App features
 
 - Start, pause, resume, and stop one timer, including from the Live Activity
+- Hear a five-chime timer alarm with an optional in-app vibration; silence it
+  without ending overtime tracking
+- See a counter-clockwise countdown dial or clockwise stopwatch hand in the
+  compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
 - Preserve active timers locally and retry queued changes when syncing
@@ -22,6 +26,14 @@ minute. iOS does not keep the app running for continuous background polling.
 An Apps Script time-driven trigger can update the already-saved active session
 in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
+
+Timer mode requests notification permission and schedules an alert for the
+countdown end; the session continues counting overtime until stopped. When
+Truth is open, its soft chime and optional haptics can be silenced separately.
+In the background, iOS delivers the notification and controls its sound and
+vibration behavior. Apps cannot detect a volume-button press, so use the
+notification's Stop action or the in-app Stop sound control to silence the
+alarm without stopping the timer.
 
 ## Build and signing limits
 

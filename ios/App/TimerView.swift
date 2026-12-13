@@ -19,6 +19,7 @@ struct TimerView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TimerStore()
+    @StateObject private var alarmService = TimerAlarmService.shared
     @State private var selectedTab = MainTab.session
     @State private var activity = ""
     @State private var category = ActivityCategory.business.rawValue
@@ -70,6 +71,40 @@ struct TimerView: View {
                 .tag(MainTab.settings)
         }
         .tint(TrackerTheme.accent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if alarmService.isAlertPlaying || alarmService.playbackError != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    if alarmService.isAlertPlaying {
+                        HStack {
+                            Label("Timer complete", systemImage: "bell.badge.fill")
+                                .font(.headline)
+                            Spacer()
+                            Button("Stop sound") {
+                                alarmService.stopAlert()
+                            }
+                            .font(.subheadline.weight(.semibold))
+                        }
+                        Text("The timer keeps counting overtime.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let playbackError = alarmService.playbackError {
+                        HStack(alignment: .top) {
+                            Text(playbackError)
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Dismiss") {
+                                alarmService.clearPlaybackError()
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial)
+            }
+        }
         .onOpenURL { url in
             if let mode = TimerWidgetRoute.timerMode(from: url) {
                 selectedTab = .session
@@ -285,6 +320,7 @@ struct TimerView: View {
                                 id: session.id,
                                 openRowID: $openSwipeRowID,
                                 isEnabled: !isSelectingRecentSessions && !isDeletingSessions,
+                                interactiveSwipe: true,
                                 deleteColor: .green,
                                 onDelete: {
                                     deleteRecentSessions([session.id])

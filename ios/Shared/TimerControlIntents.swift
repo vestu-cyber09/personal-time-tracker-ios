@@ -1,6 +1,105 @@
 import ActivityKit
 import AppIntents
 import Foundation
+import UserNotifications
+
+enum TimerAlarmNotifications {
+    static let categoryIdentifier = "TIMER_ALARM"
+    static let stopActionIdentifier = "STOP_TIMER_ALARM"
+    static let soundEnabledKey = "timerAlarmSoundEnabled"
+    static let vibrationEnabledKey = "timerAlarmVibrationEnabled"
+    static let soundFileName = "TimerAlarm.wav"
+    static var soundEnabled: Bool {
+        UserDefaults.standard.object(forKey: soundEnabledKey) as? Bool ?? true
+    }
+
+    static func requestAuthorizationIfNeeded() async throws {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .notDetermined:
+            let granted = try await center.requestAuthorization(options: [.alert, .sound])
+            guard granted else { throw TimerAlarmNotificationError.authorizationDenied }
+        case .authorized, .provisional, .ephemeral:
+            break
+        case .denied:
+            throw TimerAlarmNotificationError.authorizationDenied
+        @unknown default:
+            throw TimerAlarmNotificationError.authorizationDenied
+        }
+    }
+
+    static func schedule(for session: TrackedSession, soundEnabled: Bool? = nil) async throws {
+        guard session.timerMode == .timer,
+              !session.isPaused,
+              let duration = session.estimatedDurationSeconds else {
+            return
+        }
+
+        let remaining = TimeInterval(duration) - session.elapsed(at: Date())
+        let center = UNUserNotificationCenter.current()
+        let identifier = identifier(for: session.id)
+        let deliveredNotifications: [UNNotification] = await withCheckedContinuation { continuation in
+            center.getDeliveredNotifications { notifications in
+                continuation.resume(returning: notifications)
+            }
+        }
+        guard !deliveredNotifications.contains(where: {
+            $0.request.identifier == identifier
+        }) else {
+            return
+        }
+
+        let settings = await center.notificationSettings()
+        guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
+            throw TimerAlarmNotificationError.authorizationDenied
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = "Timer complete"
+        content.body = "Your timer has reached its duration."
+        content.categoryIdentifier = categoryIdentifier
+        content.userInfo = ["sessionID": session.id]
+        if soundEnabled ?? self.soundEnabled {
+            content.sound = UNNotificationSound(
+                named: UNNotificationSoundName(soundFileName)
+            )
+        }
+
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, remaining),
+            repeats: false
+        )
+        let request = UNNotificationRequest(
+            identifier: identifier(for: session.id),
+            content: content,
+            trigger: trigger
+        )
+        try await center.add(request)
+    }
+
+    static func cancel(sessionID: String) {
+        let identifier = identifier(for: sessionID)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
+    static func identifier(for sessionID: String) -> String {
+        "timer-alarm-\(sessionID)"
+    }
+}
+
+enum TimerAlarmNotificationError: LocalizedError {
+    case authorizationDenied
+
+    var errorDescription: String? {
+        switch self {
+        case .authorizationDenied:
+            return "Allow notifications for Truth in iPhone Settings to hear timer alarms."
+        }
+    }
+}
 
 enum TimerActivityControlError: LocalizedError {
     case liveActivityNotFound
@@ -29,6 +128,8 @@ enum TimerActivityController {
 
         let now = Date()
         let state: TimerActivityAttributes.ContentState
+        let alarmSoundEnabled = activity?.content.state.alarmSoundEnabled ??
+            TimerAlarmNotifications.soundEnabled
         if session.isPaused {
             if !session.segments.isEmpty {
                 session.segments.append(TrackedSegment(startedAt: now))
@@ -40,7 +141,8 @@ enum TimerActivityController {
                 elapsedBeforePause: session.elapsedBeforePause,
                 segmentStartedAt: now,
                 timerDurationSeconds: timerDurationSeconds(for: session),
-                countdownEndDate: countdownEndDate(for: session, resumingAt: now)
+                countdownEndDate: countdownEndDate(for: session, resumingAt: now),
+                alarmSoundEnabled: alarmSoundEnabled
             )
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
@@ -62,7 +164,8 @@ enum TimerActivityController {
                 isPaused: true,
                 elapsedBeforePause: session.elapsedBeforePause,
                 segmentStartedAt: now,
-                timerDurationSeconds: timerDurationSeconds(for: session)
+                timerDurationSeconds: timerDurationSeconds(for: session),
+                alarmSoundEnabled: alarmSoundEnabled
             )
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
@@ -76,6 +179,14 @@ enum TimerActivityController {
         UserDefaults.standard.set(activeSessionData, forKey: TimerPersistence.activeSessionKey)
         if let activity {
             await activity.update(ActivityContent(state: state, staleDate: nil))
+        }
+        if session.isPaused {
+            TimerAlarmNotifications.cancel(sessionID: session.id)
+        } else {
+            try await TimerAlarmNotifications.schedule(
+                for: session,
+                soundEnabled: state.alarmSoundEnabled
+            )
         }
         return session
     }
@@ -98,6 +209,7 @@ enum TimerActivityController {
                 dismissalPolicy: .immediate
             )
         }
+        TimerAlarmNotifications.cancel(sessionID: completedSession.id)
         return completedSession
     }
 

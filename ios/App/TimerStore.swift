@@ -23,6 +23,7 @@ final class TimerStore: ObservableObject {
     private var googleUser: GIDGoogleUser?
     private var liveActivity: Activity<TimerActivityAttributes>?
     private var isSyncing = false
+    private var syncRequestedWhileSyncing = false
     private var isActiveDurationSyncing = false
     private var isAppForeground = false
     private var foregroundSyncTask: Task<Void, Never>?
@@ -42,6 +43,10 @@ final class TimerStore: ObservableObject {
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
             return
+        }
+        TimerAlarmService.shared.refreshDeliveredAlarmState()
+        if let activeSession {
+            scheduleAlarm(for: activeSession, requestAuthorization: false)
         }
         guard foregroundSyncTask == nil else { return }
 
@@ -142,6 +147,7 @@ final class TimerStore: ObservableObject {
         saveState()
         enqueue(.start, sessionID: session.id, at: startDate)
         startLiveActivity(for: session)
+        scheduleAlarm(for: session, requestAuthorization: true)
         Task { await synchronize() }
     }
 
@@ -160,6 +166,8 @@ final class TimerStore: ObservableObject {
             sessions.insert(completedSession, at: 0)
             activeSession = nil
             liveActivity = nil
+            TimerAlarmNotifications.cancel(sessionID: session.id)
+            TimerAlarmService.shared.stopAlert()
             Task { await synchronize() }
             return completedSession
         } catch {
@@ -182,7 +190,7 @@ final class TimerStore: ObservableObject {
         }
 
         isSyncing = true
-        defer { isSyncing = false }
+        defer { finishSyncOperation() }
 
         do {
             let idToken = try await freshIDToken()
@@ -226,10 +234,40 @@ final class TimerStore: ObservableObject {
                 sessionID: sessionID,
                 activity: liveActivity
             )
+            if activeSession?.isPaused == true {
+                TimerAlarmService.shared.stopAlert()
+            }
             await synchronize()
         } catch {
+            refreshFromPersistence()
             errorMessage = error.localizedDescription
         }
+    }
+
+    func updateAlarmSettings() {
+        guard let activeSession,
+              activeSession.timerMode == .timer,
+              let duration = activeSession.estimatedDurationSeconds,
+              TimeInterval(duration) > activeSession.elapsed(at: Date()) else {
+            return
+        }
+        TimerAlarmNotifications.cancel(sessionID: activeSession.id)
+        if let activity = liveActivity ?? activeLiveActivity {
+            liveActivity = activity
+            let oldState = activity.content.state
+            let updatedState = TimerActivityAttributes.ContentState(
+                isPaused: oldState.isPaused,
+                elapsedBeforePause: oldState.elapsedBeforePause,
+                segmentStartedAt: oldState.segmentStartedAt,
+                timerDurationSeconds: oldState.timerDurationSeconds,
+                countdownEndDate: oldState.countdownEndDate,
+                alarmSoundEnabled: TimerAlarmNotifications.soundEnabled
+            )
+            Task {
+                await activity.update(ActivityContent(state: updatedState, staleDate: nil))
+            }
+        }
+        scheduleAlarm(for: activeSession, requestAuthorization: false)
     }
 
     func refreshFromPersistence() {
@@ -273,7 +311,10 @@ final class TimerStore: ObservableObject {
     }
 
     func synchronize() async {
-        guard !isSyncing else { return }
+        guard !isSyncing else {
+            syncRequestedWhileSyncing = true
+            return
+        }
         guard googleUser != nil else {
             syncMessage = "Sign in with Google to sync your sessions."
             return
@@ -281,7 +322,7 @@ final class TimerStore: ObservableObject {
 
         isSyncing = true
         syncMessage = "Syncing with your Google Sheet…"
-        defer { isSyncing = false }
+        defer { finishSyncOperation() }
 
         do {
             let idToken = try await freshIDToken()
@@ -375,6 +416,14 @@ final class TimerStore: ObservableObject {
         } catch {
             syncMessage = syncFailureMessage(for: error)
         }
+    }
+
+    private func finishSyncOperation() {
+        isSyncing = false
+        guard syncRequestedWhileSyncing else { return }
+
+        syncRequestedWhileSyncing = false
+        Task { await synchronize() }
     }
 
     private func syncFailureMessage(for error: Error) -> String {
@@ -667,6 +716,7 @@ final class TimerStore: ObservableObject {
             errorMessage = "The timer started, but its Live Activity could not start because the session ID is invalid."
             return
         }
+
         guard let plugInsURL = Bundle.main.builtInPlugInsURL,
               FileManager.default.fileExists(
                 atPath: plugInsURL.appendingPathComponent("TimeTrackerLiveActivity.appex").path
@@ -702,7 +752,8 @@ final class TimerStore: ObservableObject {
             timerDurationSeconds: timerDurationSeconds,
             countdownEndDate: timerDurationSeconds.map {
                 now.addingTimeInterval($0 - session.elapsed(at: now))
-            }
+            },
+            alarmSoundEnabled: TimerAlarmNotifications.soundEnabled
         )
         do {
             liveActivity = try Activity.request(
@@ -712,6 +763,37 @@ final class TimerStore: ObservableObject {
             )
         } catch {
             errorMessage = "The session synced, but its Live Activity could not start: \(error.localizedDescription)"
+        }
+    }
+
+    private func scheduleAlarm(for session: TrackedSession, requestAuthorization: Bool) {
+        guard session.timerMode == .timer,
+              !session.isPaused,
+              session.estimatedDurationSeconds != nil else {
+            return
+        }
+        Task { [weak self] in
+            do {
+                if requestAuthorization {
+                    try await TimerAlarmNotifications.requestAuthorizationIfNeeded()
+                }
+                guard let self,
+                      let currentSession = self.activeSession,
+                      currentSession.id == session.id,
+                      !currentSession.isPaused else {
+                    return
+                }
+                try await TimerAlarmNotifications.schedule(for: session)
+                guard let currentSession = self.activeSession,
+                      currentSession.id == session.id,
+                      !currentSession.isPaused else {
+                    TimerAlarmNotifications.cancel(sessionID: session.id)
+                    return
+                }
+            } catch {
+                guard let self, self.activeSession?.id == session.id else { return }
+                self.errorMessage = "The timer is running, but its alarm could not be scheduled: \(error.localizedDescription)"
+            }
         }
     }
 

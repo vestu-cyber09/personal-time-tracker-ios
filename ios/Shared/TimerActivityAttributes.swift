@@ -8,19 +8,22 @@ struct TimerActivityAttributes: ActivityAttributes {
         var segmentStartedAt: Date?
         var timerDurationSeconds: TimeInterval?
         var countdownEndDate: Date?
+        var alarmSoundEnabled: Bool
 
         init(
             isPaused: Bool = false,
             elapsedBeforePause: TimeInterval = 0,
             segmentStartedAt: Date? = nil,
             timerDurationSeconds: TimeInterval? = nil,
-            countdownEndDate: Date? = nil
+            countdownEndDate: Date? = nil,
+            alarmSoundEnabled: Bool = true
         ) {
             self.isPaused = isPaused
             self.elapsedBeforePause = elapsedBeforePause
             self.segmentStartedAt = segmentStartedAt
             self.timerDurationSeconds = timerDurationSeconds
             self.countdownEndDate = countdownEndDate
+            self.alarmSoundEnabled = alarmSoundEnabled
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -29,6 +32,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             case segmentStartedAt
             case timerDurationSeconds
             case countdownEndDate
+            case alarmSoundEnabled
         }
 
         init(from decoder: Decoder) throws {
@@ -38,6 +42,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             segmentStartedAt = try values.decodeIfPresent(Date.self, forKey: .segmentStartedAt)
             timerDurationSeconds = try values.decodeIfPresent(TimeInterval.self, forKey: .timerDurationSeconds)
             countdownEndDate = try values.decodeIfPresent(Date.self, forKey: .countdownEndDate)
+            alarmSoundEnabled = try values.decodeIfPresent(Bool.self, forKey: .alarmSoundEnabled) ?? true
         }
     }
 

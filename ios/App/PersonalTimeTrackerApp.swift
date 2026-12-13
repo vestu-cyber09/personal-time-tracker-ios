@@ -8,6 +8,7 @@ struct PersonalTimeTrackerApp: App {
             clientID: GoogleOAuthConfiguration.iosClientID,
             serverClientID: GoogleOAuthConfiguration.webClientID
         )
+        TimerAlarmService.shared.configure()
     }
 
     var body: some Scene {
