@@ -930,6 +930,7 @@ struct SessionSummarySheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(session.activity)
                             .font(.title2.weight(.bold))
+                            .lineLimit(2)
                         Text(TrackerCalendar.formatDateTimeRange(
                             on: session.startedAt,
                             start: session.startedAt,
@@ -1194,6 +1195,7 @@ private struct DailyActivitySheet: View {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(item.session.activity)
                                             .font(.subheadline)
+                                            .lineLimit(2)
                                         HStack {
                                             Text("\(TrackerCalendar.formatClock(item.interval.start)) – \(TrackerCalendar.formatClock(item.interval.end))")
                                             Spacer()
@@ -1249,6 +1251,7 @@ private struct DailyActivitySheet: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.session.activity)
                                             .font(.headline)
+                                            .lineLimit(2)
                                         Text(item.session.category)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -1992,7 +1995,7 @@ struct TrackerDashboardView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
                                     Text(item.session.activity)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
                                     Spacer()
                                     Text(TrackerCalendar.formatDuration(item.duration))
                                         .monospacedDigit()
@@ -2103,6 +2106,7 @@ struct TrackerDashboardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.session.activity)
                         .font(.headline)
+                        .lineLimit(2)
                     Text(item.session.category)
                         .font(.caption)
                         .foregroundStyle(.secondary)

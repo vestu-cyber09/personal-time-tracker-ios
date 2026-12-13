@@ -13,6 +13,7 @@ struct TimeTrackerLiveActivity: Widget {
                     isPaused: context.state.isPaused,
                     sessionID: context.attributes.sessionID,
                     accent: accent,
+                    usesNeutralPauseStyle: context.state.timerDurationSeconds == nil,
                     expandsWidth: false
                 )
                 Spacer(minLength: 8)
@@ -25,7 +26,7 @@ struct TimeTrackerLiveActivity: Widget {
                     elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                         .font(.system(
                             size: context.state.timerDurationSeconds == nil ? 38 : 32,
-                            weight: context.state.timerDurationSeconds == nil ? .semibold : .medium,
+                            weight: context.state.timerDurationSeconds == nil ? .regular : .medium,
                             design: .rounded
                         ))
                         .monospacedDigit()
@@ -36,7 +37,11 @@ struct TimeTrackerLiveActivity: Widget {
                 .frame(minWidth: 112, alignment: .trailing)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .center)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: context.state.timerDurationSeconds == nil ? 64 : 56,
+                alignment: .center
+            )
             .padding(.horizontal, 16)
             .activityBackgroundTint(Color(uiColor: .systemBackground))
             .activitySystemActionForegroundColor(.primary)
@@ -50,6 +55,7 @@ struct TimeTrackerLiveActivity: Widget {
                         isPaused: context.state.isPaused,
                         sessionID: context.attributes.sessionID,
                         accent: accent,
+                        usesNeutralPauseStyle: context.state.timerDurationSeconds == nil,
                         expandsWidth: false
                     )
                     .frame(maxHeight: .infinity, alignment: .center)
@@ -57,7 +63,11 @@ struct TimeTrackerLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.system(size: 36, weight: .semibold, design: .rounded))
+                        .font(.system(
+                            size: context.state.timerDurationSeconds == nil ? 32 : 36,
+                            weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
+                            design: .rounded
+                        ))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
@@ -75,7 +85,11 @@ struct TimeTrackerLiveActivity: Widget {
                 .offset(x: -3)
             } compactTrailing: {
                 compactElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.system(
+                        size: context.state.timerDurationSeconds == nil ? 15 : 13,
+                        weight: .semibold,
+                        design: .rounded
+                    ))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
@@ -129,23 +143,12 @@ struct TimeTrackerLiveActivity: Widget {
                 )
                 .id(countdownEnd)
             }
-        } else if state.isPaused {
-            StopwatchDial(
-                elapsedBeforePause: state.elapsedBeforePause,
-                segmentStartedAt: state.segmentStartedAt ?? startedAt,
-                isRunning: false,
-                accent: accent
-            )
-            .id(state.elapsedBeforePause)
         } else {
-            let segmentStart = state.segmentStartedAt ?? startedAt
-            StopwatchDial(
-                elapsedBeforePause: state.elapsedBeforePause,
-                segmentStartedAt: segmentStart,
-                isRunning: true,
-                accent: accent
-            )
-            .id(segmentStart)
+            Image(systemName: "stopwatch")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(accent)
+                .frame(width: 20, height: 20)
+                .accessibilityLabel("Stopwatch")
         }
     }
 
@@ -177,43 +180,14 @@ struct TimeTrackerLiveActivity: Widget {
         state: TimerActivityAttributes.ContentState,
         startedAt: Date
     ) -> some View {
-        let segmentStart = state.segmentStartedAt ?? startedAt
-        return TimelineView(
-            .periodic(from: .now, by: state.isPaused ? 60 : 0.01)
-        ) { context in
-            let elapsed = state.isPaused
-                ? state.elapsedBeforePause
-                : max(0, state.elapsedBeforePause + context.date.timeIntervalSince(segmentStart))
-            let formatted = TimerClockFormatter.expandedStopwatch(from: elapsed)
-
-            Text(formatted)
-                .accessibilityLabel("Elapsed time \(formatted)")
-        }
+        stopwatchTime(state: state, startedAt: startedAt)
     }
 
     private func compactStopwatchTime(
         state: TimerActivityAttributes.ContentState,
         startedAt: Date
     ) -> some View {
-        let segmentStart = state.segmentStartedAt ?? startedAt
-        return TimelineView(
-            .periodic(from: .now, by: state.isPaused ? 60 : 0.01)
-        ) { context in
-            let elapsed = state.isPaused
-                ? state.elapsedBeforePause
-                : max(0, state.elapsedBeforePause + context.date.timeIntervalSince(segmentStart))
-            let parts = TimerClockFormatter.compactStopwatch(from: elapsed)
-                .split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(String(parts.first ?? "00:00"))
-                Text(String(parts.last ?? "00"))
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .baselineOffset(5)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Elapsed time \(TimerClockFormatter.compactStopwatch(from: elapsed))")
-        }
+        stopwatchTime(state: state, startedAt: startedAt)
     }
 
     @ViewBuilder
@@ -245,20 +219,23 @@ struct TimeTrackerLiveActivity: Widget {
         }
     }
 
+    @ViewBuilder
     private func stopwatchTime(
         state: TimerActivityAttributes.ContentState,
         startedAt: Date
     ) -> some View {
-        let segmentStart = state.segmentStartedAt ?? startedAt
-        return TimelineView(
-            .periodic(from: .now, by: state.isPaused ? 60 : 0.01)
-        ) { context in
-            let elapsed = state.isPaused
-                ? state.elapsedBeforePause
-                : max(0, state.elapsedBeforePause + context.date.timeIntervalSince(segmentStart))
-            let formatted = TimerClockFormatter.expandedStopwatch(from: elapsed)
+        if state.isPaused {
+            let formatted = TimerClockFormatter.stopwatchSeconds(from: state.elapsedBeforePause)
             Text(formatted)
                 .accessibilityLabel("Elapsed time \(formatted)")
+        } else {
+            let segmentStart = state.segmentStartedAt ?? startedAt
+            let effectiveStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
+            Text(
+                timerInterval: effectiveStart...Date.distantFuture,
+                countsDown: false,
+                showsHours: true
+            )
         }
     }
 
@@ -268,17 +245,20 @@ struct TimeTrackerLiveActivity: Widget {
         isPaused: Bool,
         sessionID: UUID?,
         accent: Color,
+        usesNeutralPauseStyle: Bool,
         expandsWidth: Bool
     ) -> some View {
         if #available(iOS 17.0, *), sessionID != nil {
+            let pauseTint = usesNeutralPauseStyle ? Color.primary : accent
+            let pauseTintOpacity = usesNeutralPauseStyle ? 0.16 : 0.2
             HStack(spacing: 8) {
                 Button(intent: ToggleTimerPauseIntent(activityID: activityID)) {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
                         .contentTransition(.identity)
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(accent)
+                        .foregroundStyle(pauseTint)
                         .frame(width: 50, height: 50)
-                        .background(accent.opacity(0.2), in: Circle())
+                        .background(pauseTint.opacity(pauseTintOpacity), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isPaused ? "Resume timer" : "Pause timer")
@@ -347,46 +327,6 @@ struct CountdownDial: View {
             }
         }
         .accessibilityLabel("Timer progress")
-    }
-}
-
-private struct StopwatchDial: View {
-    let elapsedBeforePause: TimeInterval
-    let segmentStartedAt: Date
-    let isRunning: Bool
-    let accent: Color
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: isRunning ? 0.05 : 60)) { context in
-            let elapsed = isRunning
-                ? max(0, elapsedBeforePause + context.date.timeIntervalSince(segmentStartedAt))
-                : elapsedBeforePause
-            let handRotation = (elapsed.truncatingRemainder(dividingBy: 60) / 60) * 360
-
-            ZStack {
-                Circle()
-                    .stroke(accent, lineWidth: 2.4)
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(accent)
-                    .frame(width: 4.5, height: 2.8)
-                    .offset(y: -10)
-                Capsule()
-                    .fill(accent)
-                    .frame(width: 2.2, height: 4)
-                    .offset(x: 5.5, y: -8)
-                    .rotationEffect(.degrees(45))
-                Capsule()
-                    .fill(accent)
-                    .frame(width: 2, height: 7)
-                    .offset(y: -3.5)
-                    .rotationEffect(.degrees(handRotation))
-                Circle()
-                    .fill(accent)
-                    .frame(width: 3, height: 3)
-            }
-            .frame(width: 20, height: 20)
-        }
-        .accessibilityLabel("Stopwatch")
     }
 }
 

@@ -268,6 +268,7 @@ struct TimerView: View {
                                 Text(item).tag(item)
                             }
                         }
+                        .pickerStyle(.menu)
                         .onChange(of: category) { selectedCategory in
                             if selectedCategory == ActivityCategory.sleep.rawValue {
                                 activity = ""
@@ -351,6 +352,7 @@ struct TimerView: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(session.activity)
                                             .font(.headline)
+                                            .lineLimit(2)
                                         Text("\(session.category) · \(TrackerCalendar.formatTimestamp(session.startedAt)) · \(TimerClockFormatter.string(from: session.duration))")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)

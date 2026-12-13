@@ -100,8 +100,12 @@ private struct TimerHomeWidgetRow: View {
     }
 
     private func rowContent(showsChevron: Bool) -> some View {
-        HStack(spacing: 6) {
-            TimerModeDialIcon(mode: mode)
+        HStack(spacing: 10) {
+            TimerModeIcon(mode: mode)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.28))
+                .frame(width: 1, height: 24)
 
             Text(title)
                 .font(.system(size: 16, weight: .semibold))
@@ -129,26 +133,14 @@ private struct TimerHomeWidgetRow: View {
     }
 }
 
-private struct TimerModeDialIcon: View {
+private struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
     var body: some View {
-        Group {
-            if mode == .stopwatch {
-                Image(systemName: "stopwatch")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.orange)
-                    .frame(width: 18, height: 18)
-            } else {
-                CountdownDial(
-                    remainingFraction: 0.78,
-                    remainingDuration: 0,
-                    isRunning: false,
-                    accent: .orange
-                )
-            }
-        }
-        .frame(width: 18, height: 18)
-        .accessibilityHidden(true)
+        Image(systemName: mode == .stopwatch ? "stopwatch" : "hourglass")
+            .font(.system(size: 20, weight: .regular))
+            .foregroundStyle(.orange)
+            .frame(width: 22, height: 22)
+            .accessibilityHidden(true)
     }
 }
