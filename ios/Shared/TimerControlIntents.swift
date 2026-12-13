@@ -38,14 +38,14 @@ enum TimerAlarmNotifications {
 
         let remaining = TimeInterval(duration) - session.elapsed(at: Date())
         let center = UNUserNotificationCenter.current()
-        let identifier = identifier(for: session.id)
+        let notificationIdentifier = identifier(for: session.id)
         let deliveredNotifications: [UNNotification] = await withCheckedContinuation { continuation in
             center.getDeliveredNotifications { notifications in
                 continuation.resume(returning: notifications)
             }
         }
         guard !deliveredNotifications.contains(where: {
-            $0.request.identifier == identifier
+            $0.request.identifier == notificationIdentifier
         }) else {
             return
         }
@@ -71,7 +71,7 @@ enum TimerAlarmNotifications {
             repeats: false
         )
         let request = UNNotificationRequest(
-            identifier: identifier(for: session.id),
+            identifier: notificationIdentifier,
             content: content,
             trigger: trigger
         )
