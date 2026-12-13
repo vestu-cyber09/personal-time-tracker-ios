@@ -110,6 +110,12 @@ precondition(TimerWidgetRoute.timerMode(from: stopwatchRoute) == .stopwatch)
 precondition(TimerWidgetRoute.timerMode(from: timerRoute) == .timer)
 precondition(TimerWidgetRoute.timerMode(from: URL(string: "https://timer?mode=timer")!) == nil)
 precondition(TimerWidgetRoute.timerMode(from: URL(string: "truth://timer?mode=unknown")!) == nil)
+precondition(TimerClockFormatter.stopwatch(from: 0) == "00:00.00")
+precondition(TimerClockFormatter.stopwatch(from: 4.88) == "00:04.88")
+precondition(TimerClockFormatter.stopwatch(from: 65.71) == "01:05.71")
+precondition(TimerClockFormatter.stopwatch(from: 3_600.07) == "01:00:00.07")
+precondition(TimerClockFormatter.stopwatch(from: -1) == "00:00.00")
+precondition(TimerClockFormatter.stopwatch(from: .infinity) == "00:00.00")
 
 var chartZoom = ChartZoomState()
 let chartStart = 0.0

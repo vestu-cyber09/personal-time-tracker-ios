@@ -160,7 +160,12 @@ struct TimerView: View {
                             Text(activeSession.timerMode == .timer ? "TIMER" : "STOPWATCH")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                            TimelineView(
+                                .periodic(
+                                    from: .now,
+                                    by: activeSession.timerMode == .stopwatch ? 0.01 : 1
+                                )
+                            ) { context in
                                 let elapsed = activeSession.elapsed(at: context.date)
                                 if activeSession.timerMode == .timer,
                                    let estimate = activeSession.estimatedDurationSeconds {
@@ -178,7 +183,7 @@ struct TimerView: View {
                                     .accessibilityElement(children: .combine)
                                     .accessibilityLabel(remaining >= 0 ? "Time remaining" : "Over estimate")
                                 } else {
-                                    Text(TimerClockFormatter.string(from: elapsed))
+                                    Text(TimerClockFormatter.stopwatch(from: elapsed))
                                         .font(.system(size: 36, weight: .semibold, design: .rounded))
                                         .monospacedDigit()
                                         .accessibilityLabel("Duration")
@@ -254,17 +259,6 @@ struct TimerView: View {
                             if selectedCategory == ActivityCategory.sleep.rawValue {
                                 activity = ""
                                 isActivityFieldFocused = false
-                            }
-                        }
-
-                        Picker("Timer type", selection: $timerMode) {
-                            Text("Stopwatch").tag(SessionTimerMode.stopwatch)
-                            Text("Timer").tag(SessionTimerMode.timer)
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: timerMode) { newMode in
-                            if newMode == .timer {
-                                includesEstimate = true
                             }
                         }
 
@@ -431,6 +425,19 @@ struct TimerView: View {
                             cancelRecentSessionSelection()
                         }
                         .disabled(isDeletingSessions)
+                    } else if store.activeSession == nil {
+                        Picker("Timer type", selection: $timerMode) {
+                            Text("Stopwatch").tag(SessionTimerMode.stopwatch)
+                            Text("Timer").tag(SessionTimerMode.timer)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
+                        .onChange(of: timerMode) { newMode in
+                            if newMode == .timer {
+                                includesEstimate = true
+                            }
+                        }
                     }
                 }
             }

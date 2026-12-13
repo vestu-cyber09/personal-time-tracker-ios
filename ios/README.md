@@ -7,10 +7,10 @@ VESTU website is not part of this project.
 ## App features
 
 - Start, pause, resume, and stop one timer, including from the Live Activity
+- See stopwatch hundredths in the Session screen and the Dynamic Island
 - Hear a five-chime timer alarm with an optional in-app vibration; silence it
   without ending overtime tracking
-- See a counter-clockwise countdown dial or clockwise stopwatch hand in the
-  compact Dynamic Island
+- See a yellow stopwatch hand or countdown dial in the compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
 - Preserve active timers locally and retry queued changes when syncing

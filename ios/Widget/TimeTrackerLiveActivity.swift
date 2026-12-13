@@ -71,7 +71,7 @@ struct TimeTrackerLiveActivity: Widget {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(width: 58, alignment: .trailing)
                     .foregroundStyle(accent)
             } minimal: {
                 compactDial(
@@ -85,7 +85,7 @@ struct TimeTrackerLiveActivity: Widget {
     }
 
     private func activityAccent(for state: TimerActivityAttributes.ContentState) -> Color {
-        state.timerDurationSeconds == nil ? .green : .orange
+        state.timerDurationSeconds == nil ? .yellow : .orange
     }
 
     private func modeLabel(for state: TimerActivityAttributes.ContentState) -> String {
@@ -164,12 +164,34 @@ struct TimeTrackerLiveActivity: Widget {
                     }
                 }
             }
-        } else if state.isPaused {
-            Text(TimerClockFormatter.string(from: state.elapsedBeforePause))
         } else {
-            let segmentStart = state.segmentStartedAt ?? startedAt
-            let displayStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
-            Text(timerInterval: displayStart...Date.distantFuture, countsDown: false, showsHours: true)
+            stopwatchTime(state: state, startedAt: startedAt)
+        }
+    }
+
+    private func stopwatchTime(
+        state: TimerActivityAttributes.ContentState,
+        startedAt: Date
+    ) -> some View {
+        let segmentStart = state.segmentStartedAt ?? startedAt
+        return TimelineView(
+            .animation(minimumInterval: 0.01, paused: state.isPaused)
+        ) { context in
+            let elapsed = state.isPaused
+                ? state.elapsedBeforePause
+                : max(0, state.elapsedBeforePause + context.date.timeIntervalSince(segmentStart))
+            let parts = TimerClockFormatter.stopwatch(from: elapsed)
+                .split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(String(parts.first ?? "00:00"))
+                Text(String(parts.last ?? "00"))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .baselineOffset(5)
+            }
+            .monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Elapsed time \(TimerClockFormatter.stopwatch(from: elapsed))")
         }
     }
 
@@ -186,9 +208,9 @@ struct TimeTrackerLiveActivity: Widget {
                 Button(intent: ToggleTimerPauseIntent(activityID: activityID)) {
                     Image(systemName: isPaused ? "play.fill" : "pause.fill")
                         .contentTransition(.identity)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(accent)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 50, height: 50)
                         .background(accent.opacity(0.2), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -200,9 +222,9 @@ struct TimeTrackerLiveActivity: Widget {
 
                 Button(intent: StopTimerIntent(activityID: activityID)) {
                     Image(systemName: "stop.fill")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: 50, height: 50)
                         .background(Color.primary.opacity(0.16), in: Circle())
                 }
                 .buttonStyle(.plain)
@@ -277,21 +299,21 @@ private struct StopwatchDial: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(accent, lineWidth: 1.5)
-            RoundedRectangle(cornerRadius: 0.8)
+                .stroke(accent, lineWidth: 2.4)
+            RoundedRectangle(cornerRadius: 1)
                 .fill(accent)
-                .frame(width: 3.5, height: 2)
-                .offset(y: -9)
+                .frame(width: 4.5, height: 2.8)
+                .offset(y: -10)
             Capsule()
                 .fill(accent)
-                .frame(width: 1.3, height: 5.5)
-                .offset(y: -2.75)
+                .frame(width: 2, height: 7)
+                .offset(y: -3.5)
                 .rotationEffect(.degrees(handRotation))
             Circle()
                 .fill(accent)
-                .frame(width: 2.4, height: 2.4)
+                .frame(width: 3, height: 3)
         }
-        .frame(width: 18, height: 18)
+        .frame(width: 20, height: 20)
         .onAppear {
             guard isRunning else { return }
             withAnimation(.linear(duration: 60).repeatForever(autoreverses: false)) {
