@@ -185,7 +185,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                         shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.68) ||
                             projectedOffset < -(deleteActionWidth * 0.68)
                     } else {
-                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.42) ||
+                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.30) ||
                             projectedOffset < -(deleteActionWidth * 0.58)
                     }
 

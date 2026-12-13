@@ -159,17 +159,21 @@ struct TimerView: View {
             List {
                 if store.activeSession == nil && !isSelectingRecentSessions {
                     Section {
-                        Picker("Timer type", selection: $timerMode) {
-                            Text("Stopwatch").tag(SessionTimerMode.stopwatch)
-                            Text("Timer").tag(SessionTimerMode.timer)
+                        HStack(spacing: 8) {
+                            modeButton(
+                                title: "Stopwatch",
+                                mode: .stopwatch,
+                                isSelected: timerMode == .stopwatch
+                            )
+                            modeButton(
+                                title: "Timer",
+                                mode: .timer,
+                                isSelected: timerMode == .timer
+                            )
                         }
-                        .pickerStyle(.segmented)
-                        .tint(TrackerTheme.accent)
-                        .onChange(of: timerMode) { newMode in
-                            if newMode == .timer {
-                                includesEstimate = true
-                            }
-                        }
+                        .padding(4)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                 }
 
@@ -570,6 +574,32 @@ struct TimerView: View {
         guard timerMode == .timer || includesEstimate else { return nil }
         let duration = estimateHours * 60 * 60 + estimateMinutes * 60 + estimateSeconds
         return duration > 0 && duration <= 24 * 60 * 60 ? duration : nil
+    }
+
+    private func modeButton(
+        title: String,
+        mode: SessionTimerMode,
+        isSelected: Bool
+    ) -> some View {
+        Button {
+            timerMode = mode
+            if mode == .timer {
+                includesEstimate = true
+            }
+        } label: {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(isSelected ? .white : .secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(TrackerTheme.accent)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var estimateDurationLabel: String {
