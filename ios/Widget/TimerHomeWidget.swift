@@ -39,9 +39,9 @@ private struct TimerHomeWidgetView: View {
 
     var body: some View {
         widgetContainer(
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("Timer")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
 
@@ -49,8 +49,8 @@ private struct TimerHomeWidgetView: View {
                     TimerHomeWidgetRow(mode: mode)
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         )
     }
@@ -85,30 +85,30 @@ private struct TimerHomeWidgetRow: View {
         Link(destination: TimerWidgetRoute.url(for: mode)) {
             HStack(spacing: 5) {
                 Image(systemName: symbolName)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(iconColor)
-                    .frame(width: 17)
+                    .frame(width: 24)
 
                 Rectangle()
                     .fill(Color.white.opacity(0.18))
-                    .frame(width: 1, height: 18)
+                    .frame(width: 1, height: 24)
 
                 Text(title)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.75)
 
                 Spacer(minLength: 0)
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.5))
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-            .background(rowColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .background(rowColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
