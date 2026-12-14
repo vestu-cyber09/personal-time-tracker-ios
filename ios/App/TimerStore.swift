@@ -60,9 +60,16 @@ final class TimerStore: ObservableObject {
     }
 
     func setAppIsForeground(_ isForeground: Bool) {
+        let wasAppForeground = self.isAppForeground
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
+            if wasAppForeground, let activeSession {
+                TimerAlarmService.shared.prepareForBackgroundDelivery(
+                    session: activeSession,
+                    style: TimerAlarmNotifications.selectedStyle
+                )
+            }
             estimateMonitorTask?.cancel()
             estimateMonitorTask = nil
             foregroundSyncGeneration = UUID()

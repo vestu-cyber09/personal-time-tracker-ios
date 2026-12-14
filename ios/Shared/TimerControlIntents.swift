@@ -191,14 +191,186 @@ enum TimerAlarmNotifications {
     }
 
     static func cancel(sessionID: String) {
-        let identifier = identifier(for: sessionID)
+        let identifiers = [
+            identifier(for: sessionID),
+            backgroundHandoffIdentifier(for: sessionID)
+        ]
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     static func identifier(for sessionID: String) -> String {
         "timer-alarm-\(sessionID)"
+    }
+
+    static func backgroundHandoffIdentifier(for sessionID: String) -> String {
+        "timer-alarm-background-\(sessionID)"
+    }
+
+    static func scheduleBackgroundHandoff(
+        for session: TrackedSession,
+        style: TimerAlarmStyle
+    ) async -> TimerAlarmNotificationScheduleResult {
+        guard let expectedFireDate = estimatedFireDate(for: session) else {
+            return .notScheduled
+        }
+
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus != .denied,
+              settings.authorizationStatus != .notDetermined else {
+            return .failed(
+                "Enable notifications for Truth to keep the timer alarm sounding in the background."
+            )
+        }
+        guard settings.alertSetting == .enabled || settings.soundSetting == .enabled else {
+            return .failed(
+                "Enable alerts or sounds for Truth to keep the timer alarm sounding in the background."
+            )
+        }
+
+        do {
+            guard try activeSessionStillMatches(
+                sessionID: session.id,
+                expectedFireDate: expectedFireDate
+            ) else {
+                return .notScheduled
+            }
+        } catch {
+            return .failed(
+                "The background timer alarm could not verify the active session: " +
+                    error.localizedDescription
+            )
+        }
+
+        let handoffID = backgroundHandoffIdentifier(for: session.id)
+        let handoffDate = Date()
+        center.removePendingNotificationRequests(withIdentifiers: [handoffID])
+        center.removeDeliveredNotifications(withIdentifiers: [handoffID])
+
+        if style.notificationSoundFileName != nil,
+           settings.soundSetting == .enabled {
+            do {
+                try await center.add(
+                    notificationRequest(
+                        for: session,
+                        fireDate: handoffDate,
+                        style: style,
+                        includesText: true,
+                        identifier: handoffID
+                    )
+                )
+            } catch {
+                return await scheduleBackgroundTextFallback(
+                    for: session,
+                    expectedFireDate: expectedFireDate,
+                    handoffDate: handoffDate,
+                    handoffID: handoffID,
+                    center: center,
+                    settings: settings,
+                    soundError: error.localizedDescription
+                )
+            }
+            return finishBackgroundHandoff(
+                sessionID: session.id,
+                expectedFireDate: expectedFireDate,
+                handoffID: handoffID,
+                center: center
+            ) ?? .visibleDiagnostic
+        }
+
+        return await scheduleBackgroundTextFallback(
+            for: session,
+            expectedFireDate: expectedFireDate,
+            handoffDate: handoffDate,
+            handoffID: handoffID,
+            center: center,
+            settings: settings,
+            soundError: nil
+        )
+    }
+
+    private static func scheduleBackgroundTextFallback(
+        for session: TrackedSession,
+        expectedFireDate: Date,
+        handoffDate: Date,
+        handoffID: String,
+        center: UNUserNotificationCenter,
+        settings: UNNotificationSettings,
+        soundError: String?
+    ) async -> TimerAlarmNotificationScheduleResult {
+        guard settings.alertSetting == .enabled ||
+              (soundError != nil && settings.soundSetting == .enabled) else {
+            return .failed(
+                soundError ??
+                    "Enable alerts for Truth to keep the timer notification visible in the background."
+            )
+        }
+
+        do {
+            guard try activeSessionStillMatches(
+                sessionID: session.id,
+                expectedFireDate: expectedFireDate
+            ) else {
+                return .notScheduled
+            }
+            try await center.add(
+                notificationRequest(
+                    for: session,
+                    fireDate: handoffDate,
+                    style: .vibration,
+                    includesText: true,
+                    usesDefaultSound: soundError != nil && settings.soundSetting == .enabled,
+                    identifier: handoffID
+                )
+            )
+            return finishBackgroundHandoff(
+                sessionID: session.id,
+                expectedFireDate: expectedFireDate,
+                handoffID: handoffID,
+                center: center
+            ) ?? .visibleFallback(
+                soundError == nil
+                    ? "The background timer alert will be visible without a sound."
+                    : "The background timer alert will use the iPhone's default notification sound."
+            )
+        } catch {
+            return .failed(
+                "The background timer alert could not be scheduled: " +
+                    error.localizedDescription
+            )
+        }
+    }
+
+    private static func finishBackgroundHandoff(
+        sessionID: String,
+        expectedFireDate: Date,
+        handoffID: String,
+        center: UNUserNotificationCenter
+    ) -> TimerAlarmNotificationScheduleResult? {
+        do {
+            guard try activeSessionStillMatches(
+                sessionID: sessionID,
+                expectedFireDate: expectedFireDate
+            ) else {
+                center.removePendingNotificationRequests(withIdentifiers: [handoffID])
+                center.removeDeliveredNotifications(withIdentifiers: [handoffID])
+                return .notScheduled
+            }
+        } catch {
+            center.removePendingNotificationRequests(withIdentifiers: [handoffID])
+            center.removeDeliveredNotifications(withIdentifiers: [handoffID])
+            return .failed(
+                "The background timer alarm could not verify the active session: " +
+                    error.localizedDescription
+            )
+        }
+
+        let originalID = identifier(for: sessionID)
+        center.removePendingNotificationRequests(withIdentifiers: [originalID])
+        center.removeDeliveredNotifications(withIdentifiers: [originalID])
+        return nil
     }
 
     private static func estimatedFireDate(for session: TrackedSession) -> Date? {
@@ -232,7 +404,8 @@ enum TimerAlarmNotifications {
         fireDate: Date,
         style: TimerAlarmStyle,
         includesText: Bool,
-        usesDefaultSound: Bool = false
+        usesDefaultSound: Bool = false,
+        identifier notificationIdentifier: String? = nil
     ) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         if includesText {
@@ -251,7 +424,7 @@ enum TimerAlarmNotifications {
             repeats: false
         )
         return UNNotificationRequest(
-            identifier: identifier(for: session.id),
+            identifier: notificationIdentifier ?? identifier(for: session.id),
             content: content,
             trigger: trigger
         )

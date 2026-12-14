@@ -39,8 +39,11 @@ A timer or a stopwatch with an estimate requests notification permission and
 schedules an alert for the estimate; the session keeps counting until stopped.
 Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in the
 Estimate sheet. While Truth is open, the selected sound plays three times or
-vibration taps five times. During background alarm troubleshooting, the app
-schedules a visible text notification with the selected sound (three repeats).
+vibration taps five times. If the estimate alarm starts while Truth is open and
+the app then backgrounds, it schedules an immediate notification handoff so
+iOS can continue alerting after foreground audio is suspended.
+Background notifications include visible text and the selected sound (three
+repeats).
 If the custom sound cannot be scheduled, it uses the iPhone's default
 notification sound. A vibration-only alarm cannot produce the app's custom
 haptics in the background, so it uses a visible text notification instead.

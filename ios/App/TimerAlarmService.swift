@@ -70,13 +70,29 @@ final class TimerAlarmService: ObservableObject {
         guard activeSessionID != sessionID || !isAlertPlaying else {
             return
         }
-        TimerAlarmNotifications.cancel(sessionID: sessionID)
         beginForegroundAlert(
             notificationID: "foreground-\(sessionID)",
             sessionID: sessionID,
             alarmStyle: style,
             loops: 2
         )
+    }
+
+    func prepareForBackgroundDelivery(
+        session: TrackedSession,
+        style: TimerAlarmStyle
+    ) {
+        guard activeSessionID == session.id, isAlertPlaying else { return }
+        Task { [weak self] in
+            let result = await TimerAlarmNotifications.scheduleBackgroundHandoff(
+                for: session,
+                style: style
+            )
+            guard let self, self.activeSessionID == session.id else { return }
+            if let message = result.failureMessage {
+                self.playbackError = message
+            }
+        }
     }
 
     private func beginForegroundAlert(
