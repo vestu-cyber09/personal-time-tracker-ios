@@ -140,7 +140,7 @@ final class TimerStore: ObservableObject {
         estimatedDurationSeconds: Int?
     ) {
         let trimmedActivity = category == ActivityCategory.sleep.rawValue
-            ? "Good night 🌙"
+            ? ActivityCategory.sleepActivityTitle
             : activity.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedActivity.isEmpty else {
             errorMessage = "Enter an activity before starting the timer."

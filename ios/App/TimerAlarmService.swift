@@ -193,7 +193,8 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
             return
         }
         guard activeSessionID == session.id, isAlertPlaying else { return }
-        if let estimate = session.estimatedDurationSeconds,
+        if style != .vibration,
+           let estimate = session.estimatedDurationSeconds,
            session.elapsed(at: Date()) >= TimeInterval(estimate) {
             return
         }

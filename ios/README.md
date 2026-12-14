@@ -8,7 +8,7 @@ VESTU website is not part of this project.
 
 - Start, pause, resume, and stop one timer, including from the Live Activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
-- Hear the selected timer sound three times or feel five in-app vibration taps;
+- Hear the selected timer sound three times or feel three in-app vibration taps;
   silence the alarm without ending overtime tracking
 - See a yellow stopwatch hand or countdown dial in the compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
@@ -39,20 +39,18 @@ A timer or a stopwatch with an estimate requests notification permission and
 schedules an alert for the estimate; the session keeps counting until stopped.
 On iOS 26 and later, Truth uses AlarmKit for sound alarms after the system
 authorization prompt. AlarmKit can alert through Silent Mode and Focus.
-If authorization is denied or AlarmKit is unavailable, Truth falls back to a
-local notification, which follows iPhone notification, Silent Mode, and Focus
+Other sound choices fall back to local notifications if AlarmKit is unavailable
+or unauthorized; these follow iPhone notification, Silent Mode, and Focus
 settings.
-Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in the
-Estimate sheet; vibration-only is the default. While Truth is open, the selected
-sound plays three times or vibration taps five times. If the estimate alarm
-starts while Truth is open and the app then backgrounds, it schedules an
-immediate notification handoff so iOS can continue alerting after foreground
-audio is suspended.
-Background notifications include visible text and the selected sound (three
-repeats) when notification fallback is in use.
-If the custom sound cannot be scheduled, it uses the iPhone's default
-notification sound. A vibration-only alarm cannot produce the app's custom
-haptics in the background, so it uses a visible text notification instead.
+Choose vibration / buzz, a soft sound, a hard clock sound, or a sea sound in
+the Estimate sheet; vibration / buzz is the default. While Truth is open, the
+selected sound plays three times or vibration taps three times. In the
+background, vibration / buzz uses a bundled vibration-like sound through
+AlarmKit only. If AlarmKit is unavailable or unauthorized, no notification
+fallback is scheduled and vibration works only while Truth is open.
+Other background notifications include visible text and the selected sound
+(three repeats) when notification fallback is in use. If a custom sound cannot
+be scheduled, it uses the iPhone's default notification sound.
 Notification permissions and iPhone settings, including Focus and mute
 settings, can suppress alerts or sounds, and the app cannot reliably detect
 whether iOS actually played a scheduled sound. Use the in-app Stop alert

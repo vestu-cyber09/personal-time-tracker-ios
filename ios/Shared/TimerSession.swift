@@ -8,6 +8,8 @@ enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
     case entertainment = "Entertainment"
     case sleep = "Sleep"
 
+    static let sleepActivityTitle = "Good night 🌙"
+
     var id: String { rawValue }
 
     static func orderedNames(from names: [String]) -> [String] {
@@ -145,6 +147,11 @@ struct TrackedSession: Codable, Identifiable {
     var segments: [TrackedSegment]
 
     var isPaused: Bool { pausedAt != nil }
+    var activityListTitle: String {
+        category.caseInsensitiveCompare(ActivityCategory.sleep.rawValue) == .orderedSame
+            ? ActivityCategory.sleepActivityTitle
+            : activity
+    }
     var duration: TimeInterval { elapsed(at: endedAt ?? Date()) }
     var interruptionDuration: TimeInterval {
         interruption(at: endedAt ?? Date())

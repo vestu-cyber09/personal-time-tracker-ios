@@ -16,7 +16,7 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
     var title: String {
         switch self {
         case .vibration:
-            return "Vibration only"
+            return "Vibration / buzz"
         case .soft:
             return "Soft sound"
         case .clock:
@@ -49,6 +49,15 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
             return "TimerClockAlarmNotification.wav"
         case .sea:
             return "TimerSeaAlarmNotification.wav"
+        }
+    }
+
+    var alarmKitSoundFileName: String? {
+        switch self {
+        case .vibration:
+            return "TimerVibrationAlarm.wav"
+        case .soft, .clock, .sea:
+            return notificationSoundFileName
         }
     }
 }
@@ -89,6 +98,33 @@ enum TimerAlarmNotifications {
         }
 
         let style = requestedStyle ?? selectedStyle
+        if style == .vibration {
+            guard #available(iOS 26.0, *) else {
+                return .failed(
+                    "Background vibration-style buzz alarms require AlarmKit on iOS 26 or later. " +
+                        "Vibration still works while Truth is open."
+                )
+            }
+            do {
+                if try await scheduleAlarmKit(
+                    session: session,
+                    fireDate: fireDate,
+                    style: style
+                ) {
+                    return .alarmKitScheduled
+                }
+                return .failed(
+                    "Allow AlarmKit for Truth to use the vibration-style buzz in the background. " +
+                        "Vibration still works while Truth is open."
+                )
+            } catch {
+                return .failed(
+                    "The background vibration-style buzz could not be scheduled: " +
+                        error.localizedDescription
+                )
+            }
+        }
+
         var alarmKitFallbackReason: String?
         if style.notificationSoundFileName != nil {
             if #available(iOS 26.0, *) {
@@ -130,11 +166,10 @@ enum TimerAlarmNotifications {
             )
         }
 
-        let soundIsSelected = style.notificationSoundFileName != nil
         let soundIsAllowed = settings.soundSetting == .enabled
         var fallbackReason = authorizationError ?? alarmKitFallbackReason
 
-        if soundIsSelected, soundIsAllowed {
+        if soundIsAllowed {
             do {
                 try await center.add(
                     notificationRequest(
@@ -149,17 +184,12 @@ enum TimerAlarmNotifications {
             } catch {
                 fallbackReason = error.localizedDescription
             }
-        } else if !soundIsSelected {
-            fallbackReason = "Background notifications cannot reproduce the vibration-only alarm."
         } else {
             fallbackReason = "Sound notifications are disabled for Truth in iPhone Settings."
         }
         let fallbackNotice: String
         if let alarmKitFallbackReason {
             fallbackNotice = alarmKitFallbackReason
-        } else if !soundIsSelected {
-            fallbackNotice =
-                "Background notifications cannot reproduce vibration-only alarms. A visible text notification will be used."
         } else if !soundIsAllowed {
             fallbackNotice =
                 "Sound notifications are disabled for Truth. A visible text notification will be used, but its sound may be suppressed."
@@ -190,17 +220,8 @@ enum TimerAlarmNotifications {
                     includesText: true
                 )
             )
-            return .visibleFallback(
-                alarmKitFallbackReason ??
-                    "The selected sound could not be scheduled. A visible notification will use the iPhone's default sound."
-            )
+            return .visibleFallback(fallbackNotice)
         } catch {
-            guard style.notificationSoundFileName != nil else {
-                return .failed(
-                    "The timer alarm and its text fallback could not be scheduled: " +
-                        error.localizedDescription
-                )
-            }
             do {
                 guard try activeSessionStillMatches(
                     sessionID: session.id,
@@ -279,6 +300,36 @@ enum TimerAlarmNotifications {
             } catch {
                 return .failed(
                     "The scheduled iPhone alarm could not be checked: " +
+                        error.localizedDescription
+                )
+            }
+        }
+        if style == .vibration {
+            guard #available(iOS 26.0, *) else {
+                return .failed(
+                    "Background vibration-style buzz alarms require AlarmKit on iOS 26 or later."
+                )
+            }
+            do {
+                guard try activeSessionStillMatches(
+                    sessionID: session.id,
+                    expectedFireDate: expectedFireDate
+                ) else {
+                    return .notScheduled
+                }
+                if try await scheduleAlarmKit(
+                    session: session,
+                    fireDate: expectedFireDate,
+                    style: style
+                ) {
+                    return .alarmKitScheduled
+                }
+                return .failed(
+                    "Allow AlarmKit for Truth to use the vibration-style buzz in the background."
+                )
+            } catch {
+                return .failed(
+                    "The background vibration-style buzz could not be scheduled: " +
                         error.localizedDescription
                 )
             }
@@ -509,7 +560,7 @@ enum TimerAlarmNotifications {
             tintColor: Color.blue
         )
         let sound: AlertConfiguration.AlertSound
-        if let fileName = style.notificationSoundFileName {
+        if let fileName = style.alarmKitSoundFileName {
             sound = .named(fileName)
         } else {
             sound = .default
@@ -740,11 +791,17 @@ enum TimerActivityController {
         )
     }
 
-    static func togglePause(activityID: String) async throws {
+    static func setPaused(activityID: String, isPaused: Bool) async throws {
         let activity = try findActivity(id: activityID)
         guard let sessionID = activity.attributes.sessionID else {
             throw TimerActivityControlError.sessionIdentifierMissing
         }
+        guard let session = try TimerPersistence.loadActiveSession(),
+              UUID(uuidString: session.id) == sessionID else {
+            throw TimerPersistenceError.activeSessionNotFound
+        }
+        guard session.isPaused != isPaused else { return }
+
         let result = try await togglePause(sessionID: sessionID, activity: activity)
         if let message = result.notificationResult.failureMessage {
             throw TimerAlarmNotificationError(message: message)
@@ -788,22 +845,29 @@ enum TimerActivityController {
 }
 
 @available(iOS 17.0, *)
-struct ToggleTimerPauseIntent: LiveActivityIntent {
+struct SetTimerPauseIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Pause or resume timer"
 
     @Parameter(title: "Activity ID")
     var activityID: String
+    @Parameter(title: "Paused")
+    var isPaused: Bool
 
     init() {
         activityID = ""
+        isPaused = false
     }
 
-    init(activityID: String) {
+    init(activityID: String, isPaused: Bool) {
         self.activityID = activityID
+        self.isPaused = isPaused
     }
 
     func perform() async throws -> some IntentResult {
-        try await TimerActivityController.togglePause(activityID: activityID)
+        try await TimerActivityController.setPaused(
+            activityID: activityID,
+            isPaused: isPaused
+        )
         return .result()
     }
 }

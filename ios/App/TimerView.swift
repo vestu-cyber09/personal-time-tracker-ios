@@ -186,9 +186,6 @@ struct TimerView: View {
                             Text(activeSession.category)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                            Text(activeSession.timerMode == .timer ? "TIMER" : "STOPWATCH")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
                             TimelineView(
                                 .periodic(
                                     from: .now,
@@ -205,12 +202,14 @@ struct TimerView: View {
                                             : "+\(TimerClockFormatter.string(from: -remaining))")
                                             .font(.system(size: 36, weight: .semibold, design: .rounded))
                                             .monospacedDigit()
-                                        Text(remaining > 0 ? "remaining" : remaining < 0 ? "over estimate" : "time reached")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                        if remaining >= 0 {
+                                            Text(remaining > 0 ? "remaining" : "time reached")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
                                     }
                                     .accessibilityElement(children: .combine)
-                                    .accessibilityLabel(remaining >= 0 ? "Time remaining" : "Over estimate")
+                                    .accessibilityLabel(remaining >= 0 ? "Time remaining" : "Elapsed time")
                                 } else {
                                     Text(TimerClockFormatter.stopwatch(from: elapsed))
                                         .font(.system(size: 36, weight: .semibold, design: .rounded))
@@ -263,7 +262,7 @@ struct TimerView: View {
                         .padding(.vertical, 8)
                     } else {
                         if category == ActivityCategory.sleep.rawValue {
-                            Text("Good night 🌙")
+                            Text(ActivityCategory.sleepActivityTitle)
                                 .font(.headline)
                         } else {
                             HStack(spacing: 10) {
@@ -338,9 +337,14 @@ struct TimerView: View {
                                         HStack(spacing: 12) {
                                             Label("Notification sound", systemImage: "bell")
                                                 .foregroundStyle(.primary)
-                                            Spacer()
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                            Spacer(minLength: 8)
                                             Text(selectedAlarmStyle.title)
                                                 .foregroundStyle(TrackerTheme.accent)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                                .frame(maxWidth: .infinity, alignment: .trailing)
                                             Image(systemName: "chevron.right")
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(.tertiary)
@@ -475,7 +479,7 @@ struct TimerView: View {
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text(session.activity)
+                                            Text(session.activityListTitle)
                                                 .font(.headline)
                                                 .lineLimit(2)
                                             Text(session.category)

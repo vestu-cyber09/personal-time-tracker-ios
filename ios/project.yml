@@ -39,6 +39,8 @@ targets:
         buildPhase: resources
       - path: App/TimerSeaAlarmNotification.wav
         buildPhase: resources
+      - path: App/TimerVibrationAlarm.wav
+        buildPhase: resources
       - path: App/Assets.xcassets
         buildPhase: resources
     dependencies:
@@ -67,6 +69,8 @@ targets:
       - path: App/TimerClockAlarm.wav
         buildPhase: resources
       - path: App/TimerSeaAlarm.wav
+        buildPhase: resources
+      - path: App/TimerVibrationAlarm.wav
         buildPhase: resources
     settings:
       base:
