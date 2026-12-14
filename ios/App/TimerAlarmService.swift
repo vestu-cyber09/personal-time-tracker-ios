@@ -6,8 +6,9 @@ import UIKit
 import UserNotifications
 
 @MainActor
-final class TimerAlarmService: ObservableObject {
+final class TimerAlarmService: ObservableObject, AVAudioPlayerDelegate {
     static let shared = TimerAlarmService()
+    private static let completionAlarmPlayCount = 3
 
     @Published private(set) var isAlertPlaying = false
     @Published private(set) var playbackError: String?
@@ -152,32 +153,23 @@ final class TimerAlarmService: ObservableObject {
         if style == .vibration {
             scheduleHaptics(ringCount: 2)
         } else if let soundFileName = style.soundFileName {
-            playAlarmSound(fileName: soundFileName, loops: 1)
+            playAlarmSound(fileName: soundFileName, playCount: 2)
         }
     }
 
     func triggerCompletionAlert(sessionID: String, style: TimerAlarmStyle) {
-        do {
-            if try TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: sessionID) {
-                return
-            }
-        } catch {
-            playbackError =
-                "The scheduled iPhone alarm could not be checked: \(error.localizedDescription)"
-            return
-        }
-        if TimerAlarmNotifications.wasAlarmKitScheduled(sessionID: sessionID) {
-            stopAlert(cancelScheduledAlarm: false)
-            return
-        }
         guard activeSessionID != sessionID || !isAlertPlaying else {
+            return
+        }
+        if let message = TimerAlarmNotifications.cancel(sessionID: sessionID) {
+            playbackError = message
             return
         }
         beginForegroundAlert(
             notificationID: "foreground-\(sessionID)",
             sessionID: sessionID,
             alarmStyle: style,
-            loops: 2
+            playCount: Self.completionAlarmPlayCount
         )
     }
 
@@ -199,6 +191,10 @@ final class TimerAlarmService: ObservableObject {
             return
         }
         guard activeSessionID == session.id, isAlertPlaying else { return }
+        if let estimate = session.estimatedDurationSeconds,
+           session.elapsed(at: Date()) >= TimeInterval(estimate) {
+            return
+        }
         Task { [weak self] in
             let result = await TimerAlarmNotifications.scheduleBackgroundHandoff(
                 for: session,
@@ -215,7 +211,7 @@ final class TimerAlarmService: ObservableObject {
         notificationID: String,
         sessionID: String?,
         alarmStyle: TimerAlarmStyle,
-        loops: Int = 0
+        playCount: Int
     ) {
         if activeSessionID == sessionID,
            isAlertPlaying,
@@ -228,13 +224,13 @@ final class TimerAlarmService: ObservableObject {
         playbackError = nil
 
         if alarmStyle == .vibration {
-            scheduleHaptics()
+            scheduleHaptics(ringCount: 3, autoStopsAlert: true)
         } else if let soundFileName = alarmStyle.soundFileName {
-            playAlarmSound(fileName: soundFileName, loops: loops)
+            playAlarmSound(fileName: soundFileName, playCount: playCount)
         }
     }
 
-    private func playAlarmSound(fileName: String, loops: Int) {
+    private func playAlarmSound(fileName: String, playCount: Int) {
         do {
             let resourceName = (fileName as NSString).deletingPathExtension
             let fileExtension = (fileName as NSString).pathExtension
@@ -249,7 +245,8 @@ final class TimerAlarmService: ObservableObject {
             try audioSession.setActive(true)
             audioSessionIsActive = true
             let alarmPlayer = try AVAudioPlayer(contentsOf: soundURL)
-            alarmPlayer.numberOfLoops = loops
+            alarmPlayer.delegate = self
+            alarmPlayer.numberOfLoops = max(0, playCount - 1)
             guard alarmPlayer.prepareToPlay(), alarmPlayer.play() else {
                 throw TimerAlarmPlaybackError.couldNotStart
             }
@@ -271,12 +268,33 @@ final class TimerAlarmService: ObservableObject {
         }
     }
 
-    private func scheduleHaptics(ringCount: Int = 5) {
+    nonisolated func audioPlayerDidFinishPlaying(
+        _ finishedPlayer: AVAudioPlayer,
+        successfully flag: Bool
+    ) {
+        let finishedPlayerID = ObjectIdentifier(finishedPlayer)
+        Task { @MainActor [weak self] in
+            guard let self,
+                  self.player.map({ ObjectIdentifier($0) }) == finishedPlayerID else {
+                return
+            }
+            if !flag {
+                self.playbackError = "The timer alarm sound did not finish playing successfully."
+            }
+            self.stopAlert(cancelScheduledAlarm: false)
+        }
+    }
+
+    private func scheduleHaptics(ringCount: Int, autoStopsAlert: Bool = false) {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.prepare()
         for ring in 0..<ringCount {
-            let workItem = DispatchWorkItem {
+            let workItem = DispatchWorkItem { [weak self] in
                 generator.impactOccurred()
+                guard autoStopsAlert, ring == ringCount - 1 else { return }
+                Task { @MainActor [weak self] in
+                    self?.stopAlert(cancelScheduledAlarm: false)
+                }
             }
             hapticWorkItems.append(workItem)
             DispatchQueue.main.asyncAfter(

@@ -42,7 +42,7 @@ struct TimeTrackerLiveActivity: Widget {
                 alignment: .center
             )
             .padding(.leading, 16)
-            .padding(.trailing, 8)
+            .padding(.trailing, 16)
             .activityBackgroundTint(Color(uiColor: .systemBackground))
             .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
@@ -304,6 +304,7 @@ enum TimerDialMetrics {
     static let handLength: CGFloat = 8
     static let handInnerGap: CGFloat = 1.2
     static let verticalOffset: CGFloat = 1.5
+    static let handUpdateInterval: TimeInterval = 0.5
 }
 
 struct StopwatchDial: View {
@@ -325,7 +326,10 @@ struct StopwatchDial: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animatesHand)) { context in
+        TimelineView(.animation(
+            minimumInterval: TimerDialMetrics.handUpdateInterval,
+            paused: !animatesHand
+        )) { context in
             let displayedElapsed = elapsed +
                 (animatesHand
                     ? max(0, context.date.timeIntervalSince(segmentStartedAt ?? context.date))
@@ -350,7 +354,7 @@ struct StopwatchDial: View {
                 .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
                 .rotationEffect(.degrees(displayedElapsed * 6))
                 .animation(
-                    animatesHand ? .linear(duration: 1.0 / 30.0) : nil,
+                    animatesHand ? .linear(duration: TimerDialMetrics.handUpdateInterval) : nil,
                     value: displayedElapsed
                 )
                 .offset(y: TimerDialMetrics.verticalOffset)
