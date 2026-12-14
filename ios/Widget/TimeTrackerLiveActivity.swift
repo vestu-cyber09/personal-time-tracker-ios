@@ -326,13 +326,10 @@ struct StopwatchDial: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1, paused: !animatesHand)) { context in
-            let displayedElapsed: TimeInterval
-            if animatesHand, let segmentStartedAt {
-                displayedElapsed = elapsed +
-                    max(0, context.date.timeIntervalSince(segmentStartedAt))
-            } else {
-                displayedElapsed = elapsed
-            }
+            let displayedElapsed = elapsed +
+                (animatesHand
+                    ? max(0, context.date.timeIntervalSince(segmentStartedAt ?? context.date))
+                    : 0)
 
             ZStack {
                 ZStack {
@@ -403,15 +400,14 @@ struct CountdownDial: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1, paused: !isRunning)) { context in
-            let displayedProgress: Double
-            if isRunning, remainingDuration > 0, remainingFraction > 0 {
-                let totalDuration = remainingDuration / remainingFraction
-                let remainingAtRender = remainingDuration -
-                    max(0, context.date.timeIntervalSince(renderedAt))
-                displayedProgress = min(1, max(0, remainingAtRender / totalDuration))
-            } else {
-                displayedProgress = remainingFraction
-            }
+            let totalDuration = remainingFraction > 0
+                ? remainingDuration / remainingFraction
+                : 0
+            let remainingAtRender = remainingDuration -
+                max(0, context.date.timeIntervalSince(renderedAt))
+            let displayedProgress = isRunning && totalDuration > 0
+                ? min(1, max(0, remainingAtRender / totalDuration))
+                : remainingFraction
 
             ZStack {
                 Circle()
