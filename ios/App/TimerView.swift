@@ -399,7 +399,7 @@ struct TimerView: View {
                                     }
                                 }
                             }
-                            .presentationDetents([.height(560)])
+                            .presentationDetents([.height(460)])
                             .presentationDragIndicator(.visible)
                         }
 
@@ -509,9 +509,7 @@ struct TimerView: View {
                             }
                         }
                     }
-                }
-                if recentSessions.count > visibleRecentSessionCount {
-                    Section {
+                    if recentSessions.count > visibleRecentSessionCount {
                         Button(action: showMoreRecentSessions) {
                             Text("Show \(min(10, recentSessions.count - visibleRecentSessionCount)) more")
                                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -615,6 +613,10 @@ struct TimerView: View {
 
     private var configuredEstimateSeconds: Int? {
         guard timerMode == .timer || includesEstimate else { return nil }
+        return selectedEstimateSeconds
+    }
+
+    private var selectedEstimateSeconds: Int? {
         let duration = estimateHours * 60 * 60 + estimateMinutes * 60 + estimateSeconds
         return duration > 0 && duration <= 24 * 60 * 60 ? duration : nil
     }
@@ -665,7 +667,7 @@ struct TimerView: View {
 
     private func finishEstimateSelection() {
         if timerMode == .stopwatch {
-            includesEstimate = configuredEstimateSeconds != nil
+            includesEstimate = selectedEstimateSeconds != nil
         }
         isEstimateSheetPresented = false
     }
