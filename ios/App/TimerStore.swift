@@ -7,6 +7,8 @@ import UIKit
 @MainActor
 final class TimerStore: ObservableObject {
     @Published private(set) var sessions: [TrackedSession] = []
+    @Published private(set) var pendingSessionDeletionIDs = Set<String>()
+    @Published private(set) var isCommittingSessionDeletion = false
     @Published private(set) var activeSession: TrackedSession? {
         didSet {
             if let activeSession {
@@ -15,6 +17,7 @@ final class TimerStore: ObservableObject {
                 estimateMonitorTask?.cancel()
                 estimateMonitorTask = nil
             }
+            synchronizeLiveActivityStopwatchRefresh()
         }
     }
     @Published private(set) var categories = ActivityCategory.allCases.map(\.rawValue)
@@ -40,6 +43,10 @@ final class TimerStore: ObservableObject {
     private var foregroundSyncGeneration = UUID()
     private var estimateMonitorTask: Task<Void, Never>?
     private var alarmNotificationGeneration = UUID()
+    private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
+    private var liveActivityStopwatchRefreshGeneration = UUID()
+    private var sessionDeletionTask: Task<Void, Never>?
+    private var sessionDeletionGeneration = UUID()
 
     init() {
         refreshFromPersistence()
@@ -48,8 +55,13 @@ final class TimerStore: ObservableObject {
 
     var isSignedIn: Bool { googleUser != nil }
 
+    var sessionsForDisplay: [TrackedSession] {
+        sessions.filter { !pendingSessionDeletionIDs.contains($0.id) }
+    }
+
     func setAppIsForeground(_ isForeground: Bool) {
         isAppForeground = isForeground
+        synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
             estimateMonitorTask?.cancel()
             estimateMonitorTask = nil
@@ -187,6 +199,52 @@ final class TimerStore: ObservableObject {
             errorMessage = error.localizedDescription
             return nil
         }
+    }
+
+    func queueSessionDeletion(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty, !isCommittingSessionDeletion else { return }
+        let completedSessionIDs = Set(sessions.filter { $0.endedAt != nil }.map(\.id))
+        guard sessionIDs.isSubset(of: completedSessionIDs) else {
+            errorMessage = "Only completed sessions can be deleted. Refresh the session list and try again."
+            return
+        }
+
+        pendingSessionDeletionIDs.formUnion(sessionIDs)
+        sessionDeletionTask?.cancel()
+        let generation = UUID()
+        sessionDeletionGeneration = generation
+        sessionDeletionTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 3_000_000_000)
+            } catch {
+                return
+            }
+
+            guard let self,
+                  self.sessionDeletionGeneration == generation else {
+                return
+            }
+            let idsToDelete = self.pendingSessionDeletionIDs
+            guard !idsToDelete.isEmpty else {
+                self.sessionDeletionTask = nil
+                return
+            }
+
+            self.isCommittingSessionDeletion = true
+            _ = await self.deleteSessions(idsToDelete)
+            self.pendingSessionDeletionIDs.subtract(idsToDelete)
+            self.isCommittingSessionDeletion = false
+            guard self.sessionDeletionGeneration == generation else { return }
+            self.sessionDeletionTask = nil
+        }
+    }
+
+    func undoPendingSessionDeletion() {
+        guard !isCommittingSessionDeletion else { return }
+        sessionDeletionGeneration = UUID()
+        sessionDeletionTask?.cancel()
+        sessionDeletionTask = nil
+        pendingSessionDeletionIDs.removeAll()
     }
 
     func deleteSessions(_ sessionIDs: Set<String>) async -> Bool {
@@ -749,6 +807,7 @@ final class TimerStore: ObservableObject {
         }
         guard activeLiveActivity == nil else {
             liveActivity = activeLiveActivity
+            synchronizeLiveActivityStopwatchRefresh()
             return
         }
 
@@ -780,8 +839,65 @@ final class TimerStore: ObservableObject {
                 content: ActivityContent(state: contentState, staleDate: nil),
                 pushType: nil
             )
+            synchronizeLiveActivityStopwatchRefresh()
         } catch {
             errorMessage = "The session synced, but its Live Activity could not start: \(error.localizedDescription)"
+        }
+    }
+
+    private func synchronizeLiveActivityStopwatchRefresh() {
+        guard isAppForeground,
+              let session = activeSession,
+              session.timerMode == .stopwatch,
+              !session.isPaused,
+              let activity = activeLiveActivity,
+              sessionIDsMatch(activity.attributes.sessionID, session.id) else {
+            liveActivityStopwatchRefreshGeneration = UUID()
+            liveActivityStopwatchRefreshTask?.cancel()
+            liveActivityStopwatchRefreshTask = nil
+            return
+        }
+
+        guard liveActivityStopwatchRefreshTask == nil else { return }
+        let generation = UUID()
+        liveActivityStopwatchRefreshGeneration = generation
+        liveActivityStopwatchRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                } catch {
+                    break
+                }
+
+                guard let self,
+                      self.liveActivityStopwatchRefreshGeneration == generation,
+                      self.isAppForeground,
+                      let currentSession = self.activeSession,
+                      currentSession.id == session.id,
+                      currentSession.timerMode == .stopwatch,
+                      !currentSession.isPaused,
+                      let currentActivity = self.activeLiveActivity,
+                      self.sessionIDsMatch(currentActivity.attributes.sessionID, session.id) else {
+                    break
+                }
+
+                let now = Date()
+                let refreshedState = TimerActivityAttributes.ContentState(
+                    isPaused: false,
+                    elapsedBeforePause: currentSession.elapsed(at: now),
+                    segmentStartedAt: now,
+                    alarmStyle: currentActivity.content.state.alarmStyle
+                )
+                await currentActivity.update(
+                    ActivityContent(state: refreshedState, staleDate: nil)
+                )
+            }
+
+            guard let self,
+                  self.liveActivityStopwatchRefreshGeneration == generation else {
+                return
+            }
+            self.liveActivityStopwatchRefreshTask = nil
         }
     }
 

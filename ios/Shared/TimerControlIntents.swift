@@ -108,10 +108,10 @@ enum TimerAlarmNotifications {
                         for: session,
                         fireDate: fireDate,
                         style: style,
-                        includesText: false
+                        includesText: true
                     )
                 )
-                return .soundOnly
+                return .visibleDiagnostic
             } catch {
                 fallbackReason = error.localizedDescription
             }
@@ -260,7 +260,7 @@ enum TimerAlarmNotifications {
 
 enum TimerAlarmNotificationScheduleResult {
     case notScheduled
-    case soundOnly
+    case visibleDiagnostic
     case visibleFallback(String)
     case failed(String)
 
@@ -273,7 +273,7 @@ enum TimerAlarmNotificationScheduleResult {
         switch self {
         case .visibleFallback(let message), .failed(let message):
             return message
-        case .notScheduled, .soundOnly:
+        case .notScheduled, .visibleDiagnostic:
             return nil
         }
     }

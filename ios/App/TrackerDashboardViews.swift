@@ -77,6 +77,64 @@ struct SwipeToDeleteRow<Content: View>: View {
 
 }
 
+extension View {
+    func onTapOrLongPress(
+        onTap: @escaping () -> Void,
+        onLongPress: @escaping () -> Void
+    ) -> some View {
+        simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.5)
+                .exclusively(before: TapGesture())
+                .onEnded { value in
+                    switch value {
+                    case .first(true):
+                        onLongPress()
+                    case .first(false):
+                        break
+                    case .second(_):
+                        onTap()
+                    }
+                }
+        )
+    }
+}
+
+struct SessionDeletionUndoBar: View {
+    @ObservedObject var store: TimerStore
+
+    var body: some View {
+        if !store.pendingSessionDeletionIDs.isEmpty {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(TrackerTheme.accent)
+                Text(store.isCommittingSessionDeletion
+                    ? "Deleting…"
+                    : "\(store.pendingSessionDeletionIDs.count) Deleted")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Button("Undo", action: store.undoPendingSessionDeletion)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(TrackerTheme.accent)
+                    .disabled(store.isCommittingSessionDeletion)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 52)
+            .background(.regularMaterial, in: Capsule())
+            .overlay {
+                Capsule()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
 struct SessionSelectionBar: View {
     let selectedCount: Int
     let isDeleting: Bool
@@ -856,6 +914,276 @@ struct SessionSummarySheet: View {
     }
 }
 
+private struct DailyTimeDetailView: View {
+    let day: DateInterval
+    let totalSeconds: TimeInterval
+    let sessions: [TrackedSession]
+    let now: Date
+
+    @State private var chartZoom = ChartZoomState()
+    @State private var selectedBinStart: Date?
+    @State private var selectedSession: TrackedSession?
+
+    private var timelineItems: [TimelineItem] {
+        sessions
+            .flatMap { session in
+                TrackerCalendar.intervals(for: session, in: day, now: now)
+                    .map { TimelineItem(session: session, interval: $0) }
+            }
+            .sorted { $0.interval.start < $1.interval.start }
+    }
+
+    private var chartResolution: TimeChartResolution {
+        let visible = chartZoom.visibleDomain(
+            start: day.start.timeIntervalSinceReferenceDate,
+            end: day.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 60
+        )
+        return .forVisibleSpan(visible.upperBound - visible.lowerBound)
+    }
+
+    private var chartVisibleRange: ClosedRange<Date> {
+        let visible = chartZoom.visibleDomain(
+            start: day.start.timeIntervalSinceReferenceDate,
+            end: day.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 60
+        )
+        return Date(timeIntervalSinceReferenceDate: visible.lowerBound)
+            ...Date(timeIntervalSinceReferenceDate: visible.upperBound)
+    }
+
+    private var hourlyCategoryTotals: [HourCategoryTotal] {
+        var totals: [String: TimeInterval] = [:]
+        var bucketStarts: [String: Date] = [:]
+        let bucketSeconds = chartResolution.bucketSeconds
+        for item in timelineItems {
+            var cursor = item.interval.start
+            while cursor < item.interval.end {
+                let elapsed = cursor.timeIntervalSince(day.start)
+                let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+                let bucketStart = day.start.addingTimeInterval(bucketOffset)
+                let bucketEnd = min(bucketStart.addingTimeInterval(bucketSeconds), day.end)
+                let segmentEnd = min(bucketEnd, item.interval.end)
+                guard segmentEnd > cursor else { break }
+                let key = "\(bucketStart.timeIntervalSince1970)|\(item.session.category)"
+                totals[key, default: 0] += segmentEnd.timeIntervalSince(cursor)
+                bucketStarts[key] = bucketStart
+                cursor = segmentEnd
+            }
+        }
+        return totals.compactMap { key, seconds in
+            guard let separator = key.firstIndex(of: "|"),
+                  let hour = bucketStarts[key] else { return nil }
+            let category = String(key[key.index(after: separator)...])
+            return HourCategoryTotal(hour: hour, category: category, seconds: seconds)
+        }
+        .sorted {
+            $0.hour == $1.hour ? $0.category < $1.category : $0.hour < $1.hour
+        }
+    }
+
+    private var selectedBinRange: DateInterval? {
+        guard let selectedBinStart else { return nil }
+        let bucketSeconds = chartResolution.bucketSeconds
+        let elapsed = max(0, selectedBinStart.timeIntervalSince(day.start))
+        let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+        let start = day.start.addingTimeInterval(bucketOffset)
+        return DateInterval(start: start, end: min(start.addingTimeInterval(bucketSeconds), day.end))
+    }
+
+    private var selectedBinActivities: [TimeBinActivity] {
+        guard let selectedBinRange else { return [] }
+        return timelineItems.compactMap { item in
+            let start = max(item.interval.start, selectedBinRange.start)
+            let end = min(item.interval.end, selectedBinRange.end)
+            guard end > start else { return nil }
+            return TimeBinActivity(session: item.session, start: start, end: end)
+        }
+    }
+
+    var body: some View {
+        List {
+            Section("Daily summary") {
+                HStack {
+                    Text("Tracked time")
+                    Spacer()
+                    Text(TrackerCalendar.formatDuration(totalSeconds))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+            }
+
+            Section("Activity by time") {
+                if hourlyCategoryTotals.isEmpty {
+                    TrackerEmptyState(
+                        title: "No activity",
+                        symbol: "chart.bar",
+                        description: "There is no tracked activity for this day."
+                    )
+                } else {
+                    Chart(hourlyCategoryTotals) { item in
+                        let isSelected = selectedBinRange.map {
+                            item.hour >= $0.start && item.hour < $0.end
+                        } ?? true
+                        BarMark(
+                            x: .value("Time", item.hour),
+                            y: .value("Tracked duration", item.seconds)
+                        )
+                        .foregroundStyle(by: .value("Category", item.category))
+                        .opacity(isSelected ? 1 : 0.35)
+                        if item.seconds < chartResolution.bucketSeconds * 0.02 {
+                            PointMark(
+                                x: .value("Time", item.hour),
+                                y: .value("Tracked duration", item.seconds)
+                            )
+                            .symbolSize(20)
+                            .foregroundStyle(by: .value("Category", item.category))
+                            .opacity(isSelected ? 1 : 0.35)
+                        }
+                    }
+                    .zoomableDateChart(
+                        zoom: $chartZoom,
+                        fullRange: day,
+                        minimumSpan: 60,
+                        onTap: selectChartBin(on:)
+                    )
+                    .chartYScale(
+                        domain: 0...max(
+                            chartResolution.bucketSeconds,
+                            hourlyCategoryTotals.map(\.seconds).max() ?? 0
+                        )
+                    )
+                    .chartForegroundStyleScale(
+                        domain: Array(Set(hourlyCategoryTotals.map(\.category))).sorted(),
+                        range: Array(Set(hourlyCategoryTotals.map(\.category))).sorted()
+                            .map { TrackerPalette.categoryColor($0) }
+                    )
+                    .chartXAxis {
+                        AxisMarks(values: .stride(
+                            by: chartResolution.axisComponent,
+                            count: chartResolution.axisCount(
+                                for: chartVisibleRange.upperBound.timeIntervalSince(
+                                    chartVisibleRange.lowerBound
+                                )
+                            )
+                        )) { _ in
+                            AxisValueLabel(
+                                format: .dateTime.hour(.defaultDigits(amPM: .abbreviated)).minute()
+                            )
+                        }
+                    }
+                    .chartYAxis { TrackerCalendar.durationAxis() }
+                    .frame(height: 190)
+
+                    ChartZoomResetButton(zoom: $chartZoom)
+
+                    if let selectedBinRange {
+                        Text(
+                            "\(TrackerCalendar.formatClock(selectedBinRange.start)) – " +
+                                TrackerCalendar.formatClock(selectedBinRange.end)
+                        )
+                        .font(.caption.weight(.semibold))
+
+                        if selectedBinActivities.isEmpty {
+                            Text("No activity recorded in this time range.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(selectedBinActivities) { item in
+                                Button {
+                                    selectedSession = item.session
+                                } label: {
+                                    activityRow(
+                                        item.session,
+                                        start: item.start,
+                                        end: item.end,
+                                        duration: item.duration
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    } else {
+                        Text("Tap a chart bar to see the activities recorded during that time.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Section("All activity") {
+                if timelineItems.isEmpty {
+                    TrackerEmptyState(
+                        title: "No activity",
+                        symbol: "clock",
+                        description: "There are no sessions for this day."
+                    )
+                } else {
+                    ForEach(timelineItems) { item in
+                        Button {
+                            selectedSession = item.session
+                        } label: {
+                            activityRow(
+                                item.session,
+                                start: item.interval.start,
+                                end: item.interval.end,
+                                duration: item.interval.duration
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .navigationTitle(TrackerCalendar.formatDay(day.start))
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $selectedSession) { session in
+            SessionSummarySheet(session: session)
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func activityRow(
+        _ session: TrackedSession,
+        start: Date,
+        end: Date,
+        duration: TimeInterval
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(session.activity)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text(TrackerCalendar.formatDuration(duration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.primary)
+            }
+            HStack {
+                Text(session.category)
+                Spacer()
+                Text(
+                    "\(TrackerCalendar.formatClock(start)) – " +
+                        TrackerCalendar.formatClock(end)
+                )
+                .monospacedDigit()
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+
+    private func selectChartBin(on date: Date) {
+        let bucketSeconds = chartResolution.bucketSeconds
+        let elapsed = max(0, date.timeIntervalSince(day.start))
+        let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+        selectedBinStart = day.start.addingTimeInterval(bucketOffset)
+    }
+}
+
 private struct SleepDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     let detail: SleepDetail
@@ -923,13 +1251,13 @@ private struct DailyActivitySheet: View {
     @State private var isSelectingSessions = false
     @State private var selectedSessionIDs = Set<String>()
     @State private var pendingDeletionIDs = Set<String>()
-    @State private var isDeletingSessions = false
     @State private var isDeleteConfirmationPresented = false
     @State private var categoryChartZoom = ChartZoomState()
     @State private var selectedChartCategoryID: String?
 
     private var items: [TimelineItem] {
         sessions
+            .filter { !store.pendingSessionDeletionIDs.contains($0.id) }
             .flatMap { session in
                 TrackerCalendar.intervals(for: session, in: day, now: now)
                     .map { TimelineItem(session: session, interval: $0) }
@@ -1070,9 +1398,9 @@ private struct DailyActivitySheet: View {
                             SwipeToDeleteRow(
                                 isEnabled: item.session.endedAt != nil &&
                                     !isSelectingSessions &&
-                                    !isDeletingSessions,
+                                    !store.isCommittingSessionDeletion,
                                 onDelete: {
-                                    deleteSessions([item.session.id])
+                                    queueSessionDeletion([item.session.id])
                                 }
                             ) {
                                 HStack(alignment: .top, spacing: 12) {
@@ -1106,16 +1434,19 @@ private struct DailyActivitySheet: View {
                                 }
                                 .padding(.vertical, 4)
                                 .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if isSelectingSessions, item.session.endedAt != nil {
-                                        toggleSessionSelection(item.session.id)
+                                .onTapOrLongPress(
+                                    onTap: {
+                                        if isSelectingSessions, item.session.endedAt != nil {
+                                            toggleSessionSelection(item.session.id)
+                                        }
+                                    },
+                                    onLongPress: {
+                                        guard item.session.endedAt != nil,
+                                              !store.isCommittingSessionDeletion else { return }
+                                        isSelectingSessions = true
+                                        selectedSessionIDs.insert(item.session.id)
                                     }
-                                }
-                                .onLongPressGesture {
-                                    guard item.session.endedAt != nil, !isDeletingSessions else { return }
-                                    isSelectingSessions = true
-                                    selectedSessionIDs.insert(item.session.id)
-                                }
+                                )
                                 .accessibilityElement(children: .combine)
                                 .accessibilityHint("Touch and hold to select for deletion.")
                             }
@@ -1124,10 +1455,12 @@ private struct DailyActivitySheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isSelectingSessions {
+                if !store.pendingSessionDeletionIDs.isEmpty {
+                    SessionDeletionUndoBar(store: store)
+                } else if isSelectingSessions {
                     SessionSelectionBar(
                         selectedCount: selectedSessionIDs.count,
-                        isDeleting: isDeletingSessions
+                        isDeleting: store.isCommittingSessionDeletion
                     ) {
                         pendingDeletionIDs = selectedSessionIDs
                         isDeleteConfirmationPresented = true
@@ -1140,20 +1473,20 @@ private struct DailyActivitySheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isSelectingSessions {
                         Button("Cancel", action: cancelSelection)
-                            .disabled(isDeletingSessions)
+                            .disabled(store.isCommittingSessionDeletion)
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
+            .animation(.easeInOut(duration: 0.18), value: items.map(\.id))
             .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
                 Button("Delete", role: .destructive) {
-                    deleteSessions(pendingDeletionIDs)
+                    queueSessionDeletion(pendingDeletionIDs)
                 }
                 Button("Cancel", role: .cancel) {
                     pendingDeletionIDs.removeAll()
                 }
             } message: {
-                Text("This permanently deletes \(pendingDeletionIDs.count) \(pendingDeletionIDs.count == 1 ? "session" : "sessions") from your Google Sheet.")
+                Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
             }
             .onChange(of: categoryChartItems.map(\.id)) { categoryIDs in
                 categoryChartZoom.reset()
@@ -1191,18 +1524,13 @@ private struct DailyActivitySheet: View {
         isSelectingSessions = false
     }
 
-    private func deleteSessions(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty, !isDeletingSessions else { return }
-        isDeletingSessions = true
-        Task {
-            if await store.deleteSessions(sessionIDs) {
-                selectedSessionIDs.subtract(sessionIDs)
-                pendingDeletionIDs.removeAll()
-                if selectedSessionIDs.isEmpty {
-                    isSelectingSessions = false
-                }
-            }
-            isDeletingSessions = false
+    private func queueSessionDeletion(_ sessionIDs: Set<String>) {
+        guard !sessionIDs.isEmpty, !store.isCommittingSessionDeletion else { return }
+        store.queueSessionDeletion(sessionIDs)
+        selectedSessionIDs.subtract(sessionIDs)
+        pendingDeletionIDs.removeAll()
+        if selectedSessionIDs.isEmpty {
+            isSelectingSessions = false
         }
     }
 }
@@ -1246,13 +1574,11 @@ struct TrackerDashboardView: View {
     @State private var selectedCategoryID: String?
     @State private var selectedDailyChartDate: Date?
     @State private var dailyChartZoom = ChartZoomState()
-    @State private var detailedChartZoom = ChartZoomState()
-    @State private var selectedDetailedBinStart: Date?
+    @State private var isDailyTimeDetailPresented = false
     @State private var activeSheet: DashboardSheet?
     @State private var isSelectingTimelineSessions = false
     @State private var selectedTimelineSessionIDs = Set<String>()
     @State private var timelineSessionsPendingDeletion = Set<String>()
-    @State private var isDeletingTimelineSessions = false
     @State private var isTimelineDeleteConfirmationPresented = false
 
     private var selectedDays: [DateInterval] {
@@ -1334,99 +1660,6 @@ struct TrackerDashboardView: View {
         }
     }
 
-    private var dailyDetailTotal: DayTotal? {
-        if let selectedDailyTotal {
-            return selectedDailyTotal
-        }
-        return dailyActivityTotals.count == 1 ? dailyActivityTotals.first : nil
-    }
-
-    private var detailedChartResolution: TimeChartResolution {
-        guard let dailyDetailTotal else { return .sixHours }
-        let visible = detailedChartZoom.visibleDomain(
-            start: dailyDetailTotal.day.start.timeIntervalSinceReferenceDate,
-            end: dailyDetailTotal.day.end.timeIntervalSinceReferenceDate,
-            minimumSpan: 60
-        )
-        return .forVisibleSpan(visible.upperBound - visible.lowerBound)
-    }
-
-    private var detailedChartVisibleRange: ClosedRange<Date>? {
-        guard let dailyDetailTotal else { return nil }
-        let visible = detailedChartZoom.visibleDomain(
-            start: dailyDetailTotal.day.start.timeIntervalSinceReferenceDate,
-            end: dailyDetailTotal.day.end.timeIntervalSinceReferenceDate,
-            minimumSpan: 60
-        )
-        let lowerBound = Date(timeIntervalSinceReferenceDate: visible.lowerBound)
-        let upperBound = Date(timeIntervalSinceReferenceDate: visible.upperBound)
-        return lowerBound...upperBound
-    }
-
-    private var detailedChartVisibleSpan: TimeInterval {
-        guard let detailedChartVisibleRange else {
-            return dailyDetailTotal?.day.duration ?? 0
-        }
-        return detailedChartVisibleRange.upperBound
-            .timeIntervalSince(detailedChartVisibleRange.lowerBound)
-    }
-
-    private var hourlyCategoryTotals: [HourCategoryTotal] {
-        guard let dailyDetailTotal else { return [] }
-        var totals: [String: TimeInterval] = [:]
-        var bucketStarts: [String: Date] = [:]
-        let bucketSeconds = detailedChartResolution.bucketSeconds
-        for item in timelineItems(for: dailyDetailTotal.day) {
-            var cursor = item.interval.start
-            while cursor < item.interval.end {
-                let elapsed = cursor.timeIntervalSince(dailyDetailTotal.day.start)
-                let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
-                let bucketStart = dailyDetailTotal.day.start.addingTimeInterval(bucketOffset)
-                let bucketEnd = min(
-                    bucketStart.addingTimeInterval(bucketSeconds),
-                    dailyDetailTotal.day.end
-                )
-                let segmentEnd = min(bucketEnd, item.interval.end)
-                guard segmentEnd > cursor else { break }
-                let key = "\(bucketStart.timeIntervalSince1970)|\(item.session.category)"
-                totals[key, default: 0] += segmentEnd.timeIntervalSince(cursor)
-                bucketStarts[key] = bucketStart
-                cursor = segmentEnd
-            }
-        }
-        return totals.compactMap { key, seconds in
-            guard let separator = key.firstIndex(of: "|"),
-                  let hour = bucketStarts[key] else { return nil }
-            let category = String(key[key.index(after: separator)...])
-            return HourCategoryTotal(hour: hour, category: category, seconds: seconds)
-        }
-        .sorted {
-            $0.hour == $1.hour ? $0.category < $1.category : $0.hour < $1.hour
-        }
-    }
-
-    private var selectedDetailedBinRange: DateInterval? {
-        guard let dailyDetailTotal, let selectedDetailedBinStart else { return nil }
-        let bucketSeconds = detailedChartResolution.bucketSeconds
-        let elapsed = max(0, selectedDetailedBinStart.timeIntervalSince(dailyDetailTotal.day.start))
-        let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
-        let start = dailyDetailTotal.day.start.addingTimeInterval(bucketOffset)
-        return DateInterval(
-            start: start,
-            end: min(start.addingTimeInterval(bucketSeconds), dailyDetailTotal.day.end)
-        )
-    }
-
-    private var selectedDetailedBinActivities: [TimeBinActivity] {
-        guard let dailyDetailTotal, let selectedDetailedBinRange else { return [] }
-        return timelineItems(for: dailyDetailTotal.day).compactMap { item in
-            let start = max(item.interval.start, selectedDetailedBinRange.start)
-            let end = min(item.interval.end, selectedDetailedBinRange.end)
-            guard end > start else { return nil }
-            return TimeBinActivity(session: item.session, start: start, end: end)
-        }
-    }
-
     private var filteredSessions: [TrackedSession] {
         allSessions
             .filter { session in
@@ -1443,10 +1676,10 @@ struct TrackerDashboardView: View {
 
     private var allSessions: [TrackedSession] {
         guard let activeSession = store.activeSession,
-              !store.sessions.contains(where: { $0.id == activeSession.id }) else {
-            return store.sessions
+              !store.sessionsForDisplay.contains(where: { $0.id == activeSession.id }) else {
+            return store.sessionsForDisplay
         }
-        return store.sessions + [activeSession]
+        return store.sessionsForDisplay + [activeSession]
     }
 
     private var periodSeconds: TimeInterval {
@@ -1553,7 +1786,7 @@ struct TrackerDashboardView: View {
                                 zoom: $dailyChartZoom,
                                 fullRange: dailyChartFullRange,
                                 minimumSpan: 24 * 60 * 60,
-                                onTap: toggleDailyChartSelection(on:)
+                                onTap: openDailyTimeDetails(on:)
                             )
                             .frame(height: 210)
                             .chartYAxis { TrackerCalendar.durationAxis() }
@@ -1564,13 +1797,28 @@ struct TrackerDashboardView: View {
                             }
                             ChartZoomResetButton(zoom: $dailyChartZoom)
                         }
-                        if let selectedDailyTotal {
-                            dailyActivityDetails(for: selectedDailyTotal, showsClearButton: true)
-                        }
                     }
                 } else if let dailyTotal = dailyActivityTotals.first {
                     Section("Daily time") {
-                        dailyActivityDetails(for: dailyTotal, showsClearButton: false)
+                        Button {
+                            openDailyTimeDetails(for: dailyTotal)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(TrackerCalendar.formatDay(dailyTotal.day.start))
+                                        .font(.subheadline.weight(.semibold))
+                                    Text(TrackerCalendar.formatDuration(dailyTotal.seconds))
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
 
@@ -1604,10 +1852,12 @@ struct TrackerDashboardView: View {
 
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isSelectingTimelineSessions {
+                if !store.pendingSessionDeletionIDs.isEmpty {
+                    SessionDeletionUndoBar(store: store)
+                } else if isSelectingTimelineSessions {
                     SessionSelectionBar(
                         selectedCount: selectedTimelineSessionIDs.count,
-                        isDeleting: isDeletingTimelineSessions
+                        isDeleting: store.isCommittingSessionDeletion
                     ) {
                         timelineSessionsPendingDeletion = selectedTimelineSessionIDs
                         isTimelineDeleteConfirmationPresented = true
@@ -1615,16 +1865,35 @@ struct TrackerDashboardView: View {
                 }
             }
             .navigationTitle("Time")
+            .navigationDestination(isPresented: $isDailyTimeDetailPresented) {
+                if let selectedDailyTotal {
+                    DailyTimeDetailView(
+                        day: selectedDailyTotal.day,
+                        totalSeconds: selectedDailyTotal.seconds,
+                        sessions: allSessions.filter {
+                            !store.pendingSessionDeletionIDs.contains($0.id)
+                        },
+                        now: now
+                    )
+                } else {
+                    TrackerEmptyState(
+                        title: "No activity",
+                        symbol: "clock",
+                        description: "There is no tracked activity for this day."
+                    )
+                    .navigationTitle("Daily time")
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isSelectingTimelineSessions {
                         Button("Cancel", action: cancelTimelineSelection)
-                            .disabled(isDeletingTimelineSessions)
+                            .disabled(store.isCommittingSessionDeletion)
                     }
                 }
             }
             .refreshable { await store.synchronize() }
-            .animation(.easeInOut(duration: 0.18), value: store.sessions.map(\.id))
+            .animation(.easeInOut(duration: 0.18), value: allSessions.map(\.id))
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
             }
@@ -1648,30 +1917,24 @@ struct TrackerDashboardView: View {
                     timelineSessionsPendingDeletion.removeAll()
                 }
             } message: {
-                Text("This permanently deletes \(timelineSessionsPendingDeletion.count) \(timelineSessionsPendingDeletion.count == 1 ? "session" : "sessions") from your Google Sheet.")
+                Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
             }
             .onChange(of: period) { _ in
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
-                detailedChartZoom.reset()
-                selectedDetailedBinStart = nil
                 cancelTimelineSelection()
             }
             .onChange(of: customStart) { _ in
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
-                detailedChartZoom.reset()
-                selectedDetailedBinStart = nil
                 cancelTimelineSelection()
             }
             .onChange(of: customEnd) { _ in
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
-                detailedChartZoom.reset()
-                selectedDetailedBinStart = nil
                 cancelTimelineSelection()
             }
             .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
@@ -1679,7 +1942,7 @@ struct TrackerDashboardView: View {
                     self.selectedCategoryID = nil
                 }
             }
-            .onChange(of: store.sessions.map(\.id)) { sessionIDs in
+            .onChange(of: allSessions.map(\.id)) { sessionIDs in
                 selectedTimelineSessionIDs.formIntersection(sessionIDs)
                 if selectedTimelineSessionIDs.isEmpty {
                     isSelectingTimelineSessions = false
@@ -1742,124 +2005,6 @@ struct TrackerDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func dailyActivityDetails(
-        for dailyTotal: DayTotal,
-        showsClearButton: Bool
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(TrackerCalendar.formatDay(dailyTotal.day.start))
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                if showsClearButton {
-                    Button {
-                        selectedDailyChartDate = nil
-                        detailedChartZoom.reset()
-                        selectedDetailedBinStart = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityLabel("Clear selected day")
-                }
-            }
-            metricRow(
-                "Tracked time",
-                value: TrackerCalendar.formatDuration(dailyTotal.seconds)
-            )
-            if hourlyCategoryTotals.isEmpty {
-                Text("No activity recorded for this day.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Chart(hourlyCategoryTotals) { item in
-                    let isSelected = selectedDetailedBinRange.map {
-                        item.hour >= $0.start && item.hour < $0.end
-                    } ?? true
-                    BarMark(
-                        x: .value("Time", item.hour),
-                        y: .value("Tracked duration", item.seconds)
-                    )
-                    .foregroundStyle(by: .value("Category", item.category))
-                    .opacity(isSelected ? 1 : 0.35)
-                    if item.seconds < detailedChartResolution.bucketSeconds * 0.02 {
-                        PointMark(
-                            x: .value("Time", item.hour),
-                            y: .value("Tracked duration", item.seconds)
-                        )
-                        .symbolSize(20)
-                        .foregroundStyle(by: .value("Category", item.category))
-                        .opacity(isSelected ? 1 : 0.35)
-                    }
-                }
-                .zoomableDateChart(
-                    zoom: $detailedChartZoom,
-                    fullRange: dailyTotal.day,
-                    minimumSpan: 60,
-                    onTap: selectDetailedBin(on:)
-                )
-                .chartYScale(
-                    domain: 0...max(
-                        detailedChartResolution.bucketSeconds,
-                        hourlyCategoryTotals.map(\.seconds).max() ?? 0
-                    )
-                )
-                .chartForegroundStyleScale(
-                    domain: Array(Set(hourlyCategoryTotals.map(\.category))).sorted(),
-                    range: Array(Set(hourlyCategoryTotals.map(\.category))).sorted()
-                        .map { TrackerPalette.categoryColor($0) }
-                )
-                .chartXAxis {
-                    AxisMarks(values: .stride(
-                        by: detailedChartResolution.axisComponent,
-                        count: detailedChartResolution.axisCount(for: detailedChartVisibleSpan)
-                    )) { _ in
-                        AxisValueLabel(
-                            format: .dateTime.hour(.defaultDigits(amPM: .abbreviated)).minute()
-                        )
-                    }
-                }
-                .chartYAxis { TrackerCalendar.durationAxis() }
-                .frame(height: 170)
-
-                ChartZoomResetButton(zoom: $detailedChartZoom)
-
-                if let selectedDetailedBinRange {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(
-                            "\(TrackerCalendar.formatClock(selectedDetailedBinRange.start)) – " +
-                                TrackerCalendar.formatClock(selectedDetailedBinRange.end)
-                        )
-                        .font(.caption.weight(.semibold))
-                        ForEach(selectedDetailedBinActivities) { item in
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text(item.session.activity)
-                                        .lineLimit(2)
-                                    Spacer()
-                                    Text(TrackerCalendar.formatDuration(item.duration))
-                                        .monospacedDigit()
-                                }
-                                HStack {
-                                    Text(item.session.category)
-                                    Spacer()
-                                    Text(
-                                        "\(TrackerCalendar.formatClock(item.start)) – " +
-                                            TrackerCalendar.formatClock(item.end)
-                                    )
-                                }
-                                .foregroundStyle(.secondary)
-                            }
-                            .font(.caption)
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-            }
-        }
-        .padding(.top, 8)
-    }
-
     private func categoryPercentage(_ item: CategoryTotal) -> String {
         guard totalSeconds > 0 else { return "0.0" }
         return String(format: "%.1f", item.seconds / totalSeconds * 100)
@@ -1876,23 +2021,16 @@ struct TrackerDashboardView: View {
         }
     }
 
-    private func toggleDailyChartSelection(on date: Date) {
+    private func openDailyTimeDetails(on date: Date) {
         guard let day = dailyActivityTotals.first(where: {
             TrackerCalendar.calendar.isDate($0.day.start, inSameDayAs: date)
         }) else { return }
-        selectedDailyChartDate = selectedDailyChartDate.map {
-            TrackerCalendar.calendar.isDate($0, inSameDayAs: day.day.start)
-        } == true ? nil : day.day.start
-        detailedChartZoom.reset()
-        selectedDetailedBinStart = nil
+        openDailyTimeDetails(for: day)
     }
 
-    private func selectDetailedBin(on date: Date) {
-        guard let dailyDetailTotal else { return }
-        let bucketSeconds = detailedChartResolution.bucketSeconds
-        let elapsed = max(0, date.timeIntervalSince(dailyDetailTotal.day.start))
-        let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
-        selectedDetailedBinStart = dailyDetailTotal.day.start.addingTimeInterval(bucketOffset)
+    private func openDailyTimeDetails(for day: DayTotal) {
+        selectedDailyChartDate = day.day.start
+        isDailyTimeDetailPresented = true
     }
 
     private func metricRow(_ title: String, value: String) -> some View {
@@ -1919,7 +2057,7 @@ struct TrackerDashboardView: View {
         SwipeToDeleteRow(
             isEnabled: item.session.endedAt != nil &&
                 !isSelectingTimelineSessions &&
-                !isDeletingTimelineSessions,
+                !store.isCommittingSessionDeletion,
             onDelete: {
                 deleteTimelineSessionImmediately(item.session.id)
             }
@@ -1955,20 +2093,23 @@ struct TrackerDashboardView: View {
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
-            .onTapGesture {
-                if isSelectingTimelineSessions {
-                    if item.session.endedAt != nil {
-                        toggleTimelineSessionSelection(item.session.id)
+            .onTapOrLongPress(
+                onTap: {
+                    if isSelectingTimelineSessions {
+                        if item.session.endedAt != nil {
+                            toggleTimelineSessionSelection(item.session.id)
+                        }
+                    } else {
+                        activeSheet = .session(item.session)
                     }
-                } else {
-                    activeSheet = .session(item.session)
+                },
+                onLongPress: {
+                    guard item.session.endedAt != nil,
+                          !store.isCommittingSessionDeletion else { return }
+                    isSelectingTimelineSessions = true
+                    selectedTimelineSessionIDs.insert(item.session.id)
                 }
-            }
-            .onLongPressGesture {
-                guard item.session.endedAt != nil, !isDeletingTimelineSessions else { return }
-                isSelectingTimelineSessions = true
-                selectedTimelineSessionIDs.insert(item.session.id)
-            }
+            )
             .accessibilityElement(children: .combine)
             .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
         }
@@ -2000,17 +2141,12 @@ struct TrackerDashboardView: View {
     }
 
     private func deleteTimelineSessions(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty, !isDeletingTimelineSessions else { return }
-        isDeletingTimelineSessions = true
-        Task {
-            if await store.deleteSessions(sessionIDs) {
-                selectedTimelineSessionIDs.subtract(sessionIDs)
-                timelineSessionsPendingDeletion.removeAll()
-                if selectedTimelineSessionIDs.isEmpty {
-                    isSelectingTimelineSessions = false
-                }
-            }
-            isDeletingTimelineSessions = false
+        guard !sessionIDs.isEmpty, !store.isCommittingSessionDeletion else { return }
+        store.queueSessionDeletion(sessionIDs)
+        selectedTimelineSessionIDs.subtract(sessionIDs)
+        timelineSessionsPendingDeletion.removeAll()
+        if selectedTimelineSessionIDs.isEmpty {
+            isSelectingTimelineSessions = false
         }
     }
 
@@ -2058,10 +2194,10 @@ private struct ProductivityDashboardView: View {
 
     private var allSessions: [TrackedSession] {
         guard let activeSession = store.activeSession,
-              !store.sessions.contains(where: { $0.id == activeSession.id }) else {
-            return store.sessions
+              !store.sessionsForDisplay.contains(where: { $0.id == activeSession.id }) else {
+            return store.sessionsForDisplay
         }
-        return store.sessions + [activeSession]
+        return store.sessionsForDisplay + [activeSession]
     }
 
     private var categoryTotals: [CategoryTotal] {
@@ -2079,9 +2215,10 @@ private struct ProductivityDashboardView: View {
     }
 
     private var sleepIntervals: [DateInterval] {
-        var intervals = store.sleepRecords.compactMap(TrackerCalendar.sleepEntry(from:)).map {
-            DateInterval(start: $0.sleepStart, end: $0.wakeUp)
-        }
+        var intervals = store.sleepRecords
+            .compactMap(TrackerCalendar.sleepEntry(from:))
+            .filter { !store.pendingSessionDeletionIDs.contains($0.id) }
+            .map { DateInterval(start: $0.sleepStart, end: $0.wakeUp) }
         for session in allSessions where session.category.caseInsensitiveCompare("Sleep") == .orderedSame {
             let interval: DateInterval?
             if let endedAt = session.endedAt, endedAt > session.startedAt {
@@ -2477,7 +2614,6 @@ struct SleepTrackerView: View {
     @State private var isSelectingSleepSessions = false
     @State private var selectedSleepSessionIDs = Set<String>()
     @State private var pendingSleepDeletionIDs = Set<String>()
-    @State private var isDeletingSleepSessions = false
     @State private var isSleepDeleteConfirmationPresented = false
 
     private var selectedDays: [DateInterval] {
@@ -2522,10 +2658,10 @@ struct SleepTrackerView: View {
 
     private var allSessions: [TrackedSession] {
         guard let activeSession = store.activeSession,
-              !store.sessions.contains(where: { $0.id == activeSession.id }) else {
-            return store.sessions
+              !store.sessionsForDisplay.contains(where: { $0.id == activeSession.id }) else {
+            return store.sessionsForDisplay
         }
-        return store.sessions + [activeSession]
+        return store.sessionsForDisplay + [activeSession]
     }
 
     private var activeSleepSession: TrackedSession? {
@@ -2546,7 +2682,7 @@ struct SleepTrackerView: View {
             }
             entries.append(entry)
         }
-        return entries
+        return entries.filter { !store.pendingSessionDeletionIDs.contains($0.id) }
     }
 
     private var sleepHistoryEntries: [SleepEntry] {
@@ -2614,10 +2750,12 @@ struct SleepTrackerView: View {
             }
             .navigationTitle("")
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if selectedPage == .sleep && isSelectingSleepSessions {
+                if !store.pendingSessionDeletionIDs.isEmpty {
+                    SessionDeletionUndoBar(store: store)
+                } else if selectedPage == .sleep && isSelectingSleepSessions {
                     SessionSelectionBar(
                         selectedCount: selectedSleepSessionIDs.count,
-                        isDeleting: isDeletingSleepSessions
+                        isDeleting: store.isCommittingSessionDeletion
                     ) {
                         pendingSleepDeletionIDs = selectedSleepSessionIDs
                         isSleepDeleteConfirmationPresented = true
@@ -2628,7 +2766,7 @@ struct SleepTrackerView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isSelectingSleepSessions {
                         Button("Cancel", action: cancelSleepSessionSelection)
-                            .disabled(isDeletingSleepSessions)
+                            .disabled(store.isCommittingSessionDeletion)
                     } else {
                         Picker("Analytics page", selection: $selectedPage) {
                             ForEach(AnalyticsDashboardPage.allCases) { page in
@@ -2641,6 +2779,7 @@ struct SleepTrackerView: View {
                 }
             }
             .refreshable { await store.synchronize() }
+            .animation(.easeInOut(duration: 0.18), value: store.pendingSessionDeletionIDs)
             .environment(\.calendar, TrackerCalendar.calendar)
             .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
             .task(id: store.activeSession?.id) {
@@ -2658,7 +2797,7 @@ struct SleepTrackerView: View {
                     pendingSleepDeletionIDs.removeAll()
                 }
             } message: {
-                Text("This permanently deletes \(pendingSleepDeletionIDs.count) \(pendingSleepDeletionIDs.count == 1 ? "sleep session" : "sleep sessions") from your Google Sheet.")
+                Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
             }
             .onChange(of: selectedPage) { _ in
                 cancelSleepSessionSelection()
@@ -2771,7 +2910,7 @@ struct SleepTrackerView: View {
         return SwipeToDeleteRow(
             isEnabled: !sessionIDs.isEmpty &&
                 !isSelectingSleepSessions &&
-                !isDeletingSleepSessions,
+                !store.isCommittingSessionDeletion,
             onDelete: {
                 deleteSleepSessions(sessionIDs)
             }
@@ -2798,25 +2937,28 @@ struct SleepTrackerView: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture {
-                if isSelectingSleepSessions {
-                    toggleSleepSessionSelection(sessionIDs)
-                } else {
-                    selectSleepEntry(entry)
+            .onTapOrLongPress(
+                onTap: {
+                    if isSelectingSleepSessions {
+                        toggleSleepSessionSelection(sessionIDs)
+                    } else {
+                        selectSleepEntry(entry)
+                    }
+                },
+                onLongPress: {
+                    guard !sessionIDs.isEmpty,
+                          !store.isCommittingSessionDeletion else { return }
+                    isSelectingSleepSessions = true
+                    selectedSleepSessionIDs.formUnion(sessionIDs)
                 }
-            }
-            .onLongPressGesture {
-                guard !sessionIDs.isEmpty, !isDeletingSleepSessions else { return }
-                isSelectingSleepSessions = true
-                selectedSleepSessionIDs.formUnion(sessionIDs)
-            }
+            )
             .accessibilityElement(children: .combine)
             .accessibilityHint("Tap to inspect. Touch and hold to select for deletion.")
         }
     }
 
     private func deletableSleepSessionIDs(for entry: SleepEntry) -> Set<String> {
-        return Set(store.sessions.compactMap { session in
+        return Set(store.sessionsForDisplay.compactMap { session in
             guard session.id == entry.id, session.endedAt != nil else { return nil }
             return session.id
         })
@@ -2841,18 +2983,13 @@ struct SleepTrackerView: View {
     }
 
     private func deleteSleepSessions(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty, !isDeletingSleepSessions else { return }
-        isDeletingSleepSessions = true
-        Task {
-            if await store.deleteSessions(sessionIDs) {
-                selectedSleepSessionIDs.subtract(sessionIDs)
-                pendingSleepDeletionIDs.removeAll()
-                clearSleepSelection()
-                if selectedSleepSessionIDs.isEmpty {
-                    isSelectingSleepSessions = false
-                }
-            }
-            isDeletingSleepSessions = false
+        guard !sessionIDs.isEmpty, !store.isCommittingSessionDeletion else { return }
+        store.queueSessionDeletion(sessionIDs)
+        selectedSleepSessionIDs.subtract(sessionIDs)
+        pendingSleepDeletionIDs.removeAll()
+        clearSleepSelection()
+        if selectedSleepSessionIDs.isEmpty {
+            isSelectingSleepSessions = false
         }
     }
 

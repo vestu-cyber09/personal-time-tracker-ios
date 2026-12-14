@@ -13,9 +13,12 @@ VESTU website is not part of this project.
 - See a yellow stopwatch hand or countdown dial in the compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
+- Tap a Daily time bar to open its hourly activity breakdown; tap an activity to view its session details
 - Preserve active timers locally and retry queued changes when syncing
 - View time summaries, category distribution, daily totals, activity timeline,
   recent sessions, and date-range filters
+- Swipe or multi-select completed sessions for deletion, with a shared
+  three-second Undo window across Session, Time, and Sleep
 - Record sleep duration and quality, and compare sleep with productive time
 - Refresh data from the Google Sheet while the app is open
 
@@ -27,20 +30,24 @@ An Apps Script time-driven trigger can update the already-saved active session
 in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
 
+The compact Dynamic Island stopwatch hand receives a one-second ActivityKit
+update while Truth is open. iOS may coalesce these updates, and suspends the app
+in the background, so the custom hand is not guaranteed to keep moving there.
+The system-rendered elapsed-time text can continue updating independently.
+
 A timer or a stopwatch with an estimate requests notification permission and
 schedules an alert for the estimate; the session keeps counting until stopped.
 Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in the
 Estimate sheet. While Truth is open, the selected sound plays three times or
-vibration taps five times. In the background, the app first schedules a
-sound-only notification using the selected sound (three repeats). If that
-notification cannot be scheduled and visible alerts are allowed, it schedules a
-text notification with the selected sound; if the custom sound also fails, it
-uses the iPhone's default notification sound. A vibration-only alarm cannot
-produce the app's custom haptics in the background, so it uses a visible text
-notification instead. Notification permissions and iPhone settings, including
-Focus and mute settings, can suppress alerts or sounds, and the app cannot
-reliably detect whether iOS actually played a scheduled sound. Use the in-app
-Stop alert control to silence a foreground alarm without stopping the session.
+vibration taps five times. During background alarm troubleshooting, the app
+schedules a visible text notification with the selected sound (three repeats).
+If the custom sound cannot be scheduled, it uses the iPhone's default
+notification sound. A vibration-only alarm cannot produce the app's custom
+haptics in the background, so it uses a visible text notification instead.
+Notification permissions and iPhone settings, including Focus and mute
+settings, can suppress alerts or sounds, and the app cannot reliably detect
+whether iOS actually played a scheduled sound. Use the in-app Stop alert
+control to silence a foreground alarm without stopping the session.
 
 ## Build and signing limits
 
