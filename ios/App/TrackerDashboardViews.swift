@@ -948,8 +948,9 @@ private struct DailyTimeDetailView: View {
             end: day.end.timeIntervalSinceReferenceDate,
             minimumSpan: 60
         )
-        return Date(timeIntervalSinceReferenceDate: visible.lowerBound)
-            ...Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        let lowerBound = Date(timeIntervalSinceReferenceDate: visible.lowerBound)
+        let upperBound = Date(timeIntervalSinceReferenceDate: visible.upperBound)
+        return lowerBound...upperBound
     }
 
     private var hourlyCategoryTotals: [HourCategoryTotal] {
