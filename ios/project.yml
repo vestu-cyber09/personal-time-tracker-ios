@@ -33,6 +33,12 @@ targets:
         buildPhase: resources
       - path: App/TimerSeaAlarm.wav
         buildPhase: resources
+      - path: App/TimerAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerClockAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSeaAlarmNotification.wav
+        buildPhase: resources
       - path: App/Assets.xcassets
         buildPhase: resources
     dependencies:

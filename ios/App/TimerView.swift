@@ -32,7 +32,6 @@ struct TimerView: View {
     @AppStorage(TimerAlarmNotifications.alarmStyleKey)
     private var alarmStyleRawValue = TimerAlarmStyle.soft.rawValue
     @State private var visibleRecentSessionCount = 10
-    @State private var openSwipeRowID: String?
     @State private var isSelectingRecentSessions = false
     @State private var selectedRecentSessionIDs = Set<String>()
     @State private var selectedRecentSession: TrackedSession?
@@ -142,7 +141,6 @@ struct TimerView: View {
             }
         }
         .onChange(of: selectedTab) { tab in
-            openSwipeRowID = nil
             isActivityFieldFocused = false
             if tab != .session {
                 cancelRecentSessionSelection()
@@ -433,11 +431,7 @@ struct TimerView: View {
                     } else {
                         ForEach(recentSessions.prefix(visibleRecentSessionCount)) { session in
                             SwipeToDeleteRow(
-                                id: session.id,
-                                openRowID: $openSwipeRowID,
                                 isEnabled: !isSelectingRecentSessions && !isDeletingSessions,
-                                interactiveSwipe: true,
-                                deleteColor: .green,
                                 onDelete: {
                                     queueRecentSessionDeletion([session.id])
                                 }

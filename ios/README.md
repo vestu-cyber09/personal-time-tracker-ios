@@ -8,8 +8,8 @@ VESTU website is not part of this project.
 
 - Start, pause, resume, and stop one timer, including from the Live Activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
-- Hear a five-chime timer alarm with an optional in-app vibration; silence it
-  without ending overtime tracking
+- Hear the selected timer sound three times or feel five in-app vibration taps;
+  silence the alarm without ending overtime tracking
 - See a yellow stopwatch hand or countdown dial in the compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
@@ -28,15 +28,19 @@ in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
 
 A timer or a stopwatch with an estimate requests notification permission and
-schedules the selected alert for the estimate; the session keeps counting until
-stopped. Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in
-the Estimate sheet. While Truth is open, the selected sound or haptic plays
-without the other. In the background, iOS controls notification delivery and
-vibration according to iPhone notification settings; apps cannot force
-vibration-only notifications or suppress system haptics for sound alerts. Apps
-also cannot detect a volume-button press, so use the notification's Stop action
-or the in-app Stop alert control to silence the alarm without stopping the
-session.
+schedules an alert for the estimate; the session keeps counting until stopped.
+Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in the
+Estimate sheet. While Truth is open, the selected sound plays three times or
+vibration taps five times. In the background, the app first schedules a
+sound-only notification using the selected sound (three repeats). If that
+notification cannot be scheduled and visible alerts are allowed, it schedules a
+text notification with the selected sound; if the custom sound also fails, it
+uses the iPhone's default notification sound. A vibration-only alarm cannot
+produce the app's custom haptics in the background, so it uses a visible text
+notification instead. Notification permissions and iPhone settings, including
+Focus and mute settings, can suppress alerts or sounds, and the app cannot
+reliably detect whether iOS actually played a scheduled sound. Use the in-app
+Stop alert control to silence a foreground alarm without stopping the session.
 
 ## Build and signing limits
 

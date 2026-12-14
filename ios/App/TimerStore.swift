@@ -39,6 +39,7 @@ final class TimerStore: ObservableObject {
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
     private var estimateMonitorTask: Task<Void, Never>?
+    private var alarmNotificationGeneration = UUID()
 
     init() {
         refreshFromPersistence()
@@ -157,6 +158,7 @@ final class TimerStore: ObservableObject {
         )
         activeSession = session
         saveState()
+        scheduleEstimateNotification(for: session)
         enqueue(.start, sessionID: session.id, at: startDate)
         startLiveActivity(for: session)
         Task { await synchronize() }
@@ -267,12 +269,16 @@ final class TimerStore: ObservableObject {
         }
 
         do {
-            activeSession = try await TimerActivityController.togglePause(
+            let result = try await TimerActivityController.togglePause(
                 sessionID: sessionID,
                 activity: liveActivity
             )
+            activeSession = result.session
             if activeSession?.isPaused == true {
                 TimerAlarmService.shared.stopAlert()
+            }
+            if let message = result.notificationResult.noticeMessage {
+                errorMessage = message
             }
             await synchronize()
         } catch {
@@ -811,6 +817,26 @@ final class TimerStore: ObservableObject {
                 } catch {
                     return
                 }
+            }
+        }
+    }
+
+    private func scheduleEstimateNotification(for session: TrackedSession) {
+        guard session.estimatedDurationSeconds != nil, !session.isPaused else { return }
+        let generation = UUID()
+        alarmNotificationGeneration = generation
+
+        Task { [weak self] in
+            let result = await TimerAlarmNotifications.schedule(for: session)
+            guard let self,
+                  self.alarmNotificationGeneration == generation,
+                  let activeSession = self.activeSession,
+                  activeSession.id == session.id,
+                  !activeSession.isPaused else {
+                return
+            }
+            if let message = result.noticeMessage {
+                self.errorMessage = message
             }
         }
     }

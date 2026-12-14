@@ -46,191 +46,35 @@ enum TrackerPalette {
 }
 
 struct SwipeToDeleteRow<Content: View>: View {
-    let id: String
-    @Binding var openRowID: String?
     let isEnabled: Bool
-    let interactiveSwipe: Bool
-    let deleteColor: Color
     let onDelete: () -> Void
     let content: Content
-    @State private var dragStartOffset: CGFloat?
-    @State private var rowWidth: CGFloat = 0
-    @GestureState private var dragTranslation = CGSize.zero
-
-    private let deleteActionWidth: CGFloat = 104
 
     init(
-        id: String,
-        openRowID: Binding<String?>,
         isEnabled: Bool = true,
-        interactiveSwipe: Bool = false,
-        deleteColor: Color = .red,
         onDelete: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
-        self.id = id
-        self._openRowID = openRowID
         self.isEnabled = isEnabled
-        self.interactiveSwipe = interactiveSwipe
-        self.deleteColor = deleteColor
         self.onDelete = onDelete
         self.content = content()
     }
 
     var body: some View {
-        if interactiveSwipe {
-            interactiveSwipeRow
-        } else {
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(role: .destructive) {
-                        openRowID = nil
-                        onDelete()
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    .disabled(!isEnabled)
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) {
+                    onDelete()
+                } label: {
+                    Label("Delete", systemImage: "trash")
                 }
-        }
-    }
-
-    private var interactiveSwipeRow: some View {
-        ZStack(alignment: .trailing) {
-            Button {
-                openRowID = nil
-                onDelete()
-            } label: {
-                let revealProgress = swipeRevealProgress
-                ZStack(alignment: .trailing) {
-                    Capsule()
-                        .fill(deleteColor)
-                        .frame(width: deleteActionWidth * revealProgress, height: 56)
-                        .clipped()
-                    Image(systemName: "trash")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.trailing, 24)
-                        .opacity(Double(min(1, max(0, (revealProgress - 0.08) / 0.12))))
-                }
-                .frame(width: deleteActionWidth, height: 56)
+                .tint(.green)
+                .disabled(!isEnabled)
             }
-            .frame(width: deleteActionWidth, height: 56, alignment: .trailing)
-            .buttonStyle(.plain)
-            .disabled(!isEnabled)
-            .accessibilityLabel("Delete")
-
-            content
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .offset(x: currentSwipeOffset)
-        }
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .background {
-            GeometryReader { geometry in
-                Color.clear
-                    .onAppear {
-                        rowWidth = geometry.size.width
-                    }
-                    .onChange(of: geometry.size.width) { newWidth in
-                        rowWidth = newWidth
-                    }
-            }
-        }
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 8)
-                .updating($dragTranslation) { value, state, _ in
-                    state = value.translation
-                }
-                .onChanged { value in
-                    guard isEnabled, isHorizontalSwipe(value.translation) else { return }
-                    guard dragStartOffset == nil else { return }
-
-                    dragStartOffset = openRowID == id ? -deleteActionWidth : 0
-                    if openRowID != id {
-                        openRowID = nil
-                    }
-                }
-                .onEnded { value in
-                    defer { dragStartOffset = nil }
-                    guard isEnabled, isHorizontalSwipe(value.translation) else { return }
-
-                    let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
-                    let finalOffset = boundedSwipeOffset(
-                        startOffset + value.translation.width,
-                        maxDistance: maxSwipeDistance
-                    )
-                    let projectedOffset = boundedSwipeOffset(
-                        startOffset + value.predictedEndTranslation.width,
-                        maxDistance: maxSwipeDistance
-                    )
-                    if -min(finalOffset, projectedOffset) >= fullSwipeThreshold {
-                        openRowID = nil
-                        onDelete()
-                        withAnimation(
-                            .interactiveSpring(
-                                response: 0.28,
-                                dampingFraction: 0.82,
-                                blendDuration: 0
-                            )
-                        ) {
-                            openRowID = nil
-                        }
-                        return
-                    }
-                    let shouldRemainOpen: Bool
-                    if startOffset < 0 {
-                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.68) ||
-                            projectedOffset < -(deleteActionWidth * 0.68)
-                    } else {
-                        shouldRemainOpen = finalOffset < -(deleteActionWidth * 0.30) ||
-                            projectedOffset < -(deleteActionWidth * 0.58)
-                    }
-
-                    withAnimation(
-                        .interactiveSpring(
-                            response: 0.28,
-                            dampingFraction: 0.82,
-                            blendDuration: 0
-                        )
-                    ) {
-                        openRowID = shouldRemainOpen ? id : nil
-                    }
-                }
-        )
     }
 
-    private var currentSwipeOffset: CGFloat {
-        let startOffset = dragStartOffset ?? (openRowID == id ? -deleteActionWidth : 0)
-        guard isEnabled, isHorizontalSwipe(dragTranslation) else { return startOffset }
-        return boundedSwipeOffset(
-            startOffset + dragTranslation.width,
-            maxDistance: maxSwipeDistance
-        )
-    }
-
-    private var swipeRevealProgress: CGFloat {
-        min(1, max(0, -currentSwipeOffset / deleteActionWidth))
-    }
-
-    private var maxSwipeDistance: CGFloat {
-        max(deleteActionWidth, rowWidth)
-    }
-
-    private var fullSwipeThreshold: CGFloat {
-        rowWidth > 0 ? rowWidth * 0.8 : deleteActionWidth * 2
-    }
-
-    private func isHorizontalSwipe(_ translation: CGSize) -> Bool {
-        abs(translation.width) > abs(translation.height) && abs(translation.width) > 2
-    }
-
-    private func boundedSwipeOffset(_ offset: CGFloat, maxDistance: CGFloat) -> CGFloat {
-        min(0, max(-maxDistance, offset))
-    }
 }
 
 struct SessionSelectionBar: View {
@@ -1076,7 +920,6 @@ private struct DailyActivitySheet: View {
     let sessions: [TrackedSession]
     let day: DateInterval
     let now: Date
-    @State private var openSwipeRowID: String?
     @State private var isSelectingSessions = false
     @State private var selectedSessionIDs = Set<String>()
     @State private var pendingDeletionIDs = Set<String>()
@@ -1225,13 +1068,9 @@ private struct DailyActivitySheet: View {
                     } else {
                         ForEach(items) { item in
                             SwipeToDeleteRow(
-                                id: item.id,
-                                openRowID: $openSwipeRowID,
                                 isEnabled: item.session.endedAt != nil &&
                                     !isSelectingSessions &&
                                     !isDeletingSessions,
-                                interactiveSwipe: true,
-                                deleteColor: .green,
                                 onDelete: {
                                     deleteSessions([item.session.id])
                                 }
@@ -1410,7 +1249,6 @@ struct TrackerDashboardView: View {
     @State private var detailedChartZoom = ChartZoomState()
     @State private var selectedDetailedBinStart: Date?
     @State private var activeSheet: DashboardSheet?
-    @State private var openTimelineSwipeRowID: String?
     @State private var isSelectingTimelineSessions = false
     @State private var selectedTimelineSessionIDs = Set<String>()
     @State private var timelineSessionsPendingDeletion = Set<String>()
@@ -1813,7 +1651,6 @@ struct TrackerDashboardView: View {
                 Text("This permanently deletes \(timelineSessionsPendingDeletion.count) \(timelineSessionsPendingDeletion.count == 1 ? "session" : "sessions") from your Google Sheet.")
             }
             .onChange(of: period) { _ in
-                openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
@@ -1822,7 +1659,6 @@ struct TrackerDashboardView: View {
                 cancelTimelineSelection()
             }
             .onChange(of: customStart) { _ in
-                openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
@@ -1831,7 +1667,6 @@ struct TrackerDashboardView: View {
                 cancelTimelineSelection()
             }
             .onChange(of: customEnd) { _ in
-                openTimelineSwipeRowID = nil
                 selectedCategoryID = nil
                 selectedDailyChartDate = nil
                 dailyChartZoom.reset()
@@ -2082,13 +1917,9 @@ struct TrackerDashboardView: View {
 
     private func timelineRow(_ item: TimelineItem) -> some View {
         SwipeToDeleteRow(
-            id: item.id,
-            openRowID: $openTimelineSwipeRowID,
             isEnabled: item.session.endedAt != nil &&
                 !isSelectingTimelineSessions &&
                 !isDeletingTimelineSessions,
-            interactiveSwipe: true,
-            deleteColor: .green,
             onDelete: {
                 deleteTimelineSessionImmediately(item.session.id)
             }
@@ -2643,7 +2474,6 @@ struct SleepTrackerView: View {
     @State private var selectedSleepEntryID: String?
     @State private var sleepChartZoom = ChartZoomState()
     @State private var activeSleepDetail: SleepDetail?
-    @State private var openSleepSwipeRowID: String?
     @State private var isSelectingSleepSessions = false
     @State private var selectedSleepSessionIDs = Set<String>()
     @State private var pendingSleepDeletionIDs = Set<String>()
@@ -2831,23 +2661,19 @@ struct SleepTrackerView: View {
                 Text("This permanently deletes \(pendingSleepDeletionIDs.count) \(pendingSleepDeletionIDs.count == 1 ? "sleep session" : "sleep sessions") from your Google Sheet.")
             }
             .onChange(of: selectedPage) { _ in
-                openSleepSwipeRowID = nil
                 cancelSleepSessionSelection()
             }
             .onChange(of: period) { _ in
-                openSleepSwipeRowID = nil
                 clearSleepSelection()
                 sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: customStart) { _ in
-                openSleepSwipeRowID = nil
                 clearSleepSelection()
                 sleepChartZoom.reset()
                 cancelSleepSessionSelection()
             }
             .onChange(of: customEnd) { _ in
-                openSleepSwipeRowID = nil
                 clearSleepSelection()
                 sleepChartZoom.reset()
                 cancelSleepSessionSelection()
@@ -2943,8 +2769,6 @@ struct SleepTrackerView: View {
         let sessionIDs = deletableSleepSessionIDs(for: entry)
         let isSelectedForDeletion = !sessionIDs.isDisjoint(with: selectedSleepSessionIDs)
         return SwipeToDeleteRow(
-            id: entry.id,
-            openRowID: $openSleepSwipeRowID,
             isEnabled: !sessionIDs.isEmpty &&
                 !isSelectingSleepSessions &&
                 !isDeletingSleepSessions,

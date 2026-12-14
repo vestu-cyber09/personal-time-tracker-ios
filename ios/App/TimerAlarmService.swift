@@ -22,7 +22,6 @@ final class TimerAlarmService: ObservableObject {
 
     func configure() {
         notificationCenter.delegate = nil
-        TimerAlarmNotifications.cancelAll()
     }
 
     func stopAlert() {
@@ -71,6 +70,7 @@ final class TimerAlarmService: ObservableObject {
         guard activeSessionID != sessionID || !isAlertPlaying else {
             return
         }
+        TimerAlarmNotifications.cancel(sessionID: sessionID)
         beginForegroundAlert(
             notificationID: "foreground-\(sessionID)",
             sessionID: sessionID,

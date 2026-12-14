@@ -143,20 +143,17 @@ private struct TimerModeIcon: View {
     var body: some View {
         Group {
             if mode == .stopwatch {
-                Image(systemName: "stopwatch")
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(.orange)
+                StopwatchDial(elapsed: 0, accent: .orange)
             } else {
                 CountdownDial(
                     remainingFraction: 1,
                     remainingDuration: 0,
                     isRunning: false,
-                    accent: .orange,
-                    strokeScale: 0.85
+                    accent: .orange
                 )
             }
         }
-        .frame(width: 18, height: 18)
+        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         .accessibilityHidden(true)
     }
 }
