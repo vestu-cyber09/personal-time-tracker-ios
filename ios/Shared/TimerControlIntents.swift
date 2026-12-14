@@ -237,10 +237,11 @@ enum TimerAlarmNotifications {
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
 
         if #available(iOS 26.0, *),
-           let alarmID = UUID(uuidString: sessionID),
-           AlarmManager.shared.alarms.contains(where: { $0.id == alarmID }) {
+           let alarmID = UUID(uuidString: sessionID) {
             do {
-                try AlarmManager.shared.cancel(id: alarmID)
+                if try AlarmManager.shared.alarms.contains(where: { $0.id == alarmID }) {
+                    try AlarmManager.shared.cancel(id: alarmID)
+                }
             } catch {
                 return "The scheduled iPhone alarm could not be cancelled: \(error.localizedDescription)"
             }
@@ -264,9 +265,17 @@ enum TimerAlarmNotifications {
         guard let expectedFireDate = estimatedFireDate(for: session) else {
             return .notScheduled
         }
-        if #available(iOS 26.0, *),
-           hasAlarmKitAlarm(sessionID: session.id) {
-            return .alarmKitScheduled
+        if #available(iOS 26.0, *) {
+            do {
+                if try hasAlarmKitAlarm(sessionID: session.id) {
+                    return .alarmKitScheduled
+                }
+            } catch {
+                return .failed(
+                    "The scheduled iPhone alarm could not be checked: " +
+                        error.localizedDescription
+                )
+            }
         }
 
         let center = UNUserNotificationCenter.current()
@@ -439,12 +448,12 @@ enum TimerAlarmNotifications {
     }
 
     @MainActor
-    static func hasAlarmKitAlarm(sessionID: String) -> Bool {
+    static func hasAlarmKitAlarm(sessionID: String) throws -> Bool {
         guard #available(iOS 26.0, *),
               let alarmID = UUID(uuidString: sessionID) else {
             return false
         }
-        return AlarmManager.shared.alarms.contains(where: { $0.id == alarmID })
+        return try AlarmManager.shared.alarms.contains(where: { $0.id == alarmID })
     }
 
     @MainActor
@@ -470,7 +479,19 @@ enum TimerAlarmNotifications {
             )
         }
 
-        let alert = AlarmPresentation.Alert(title: "Estimate reached")
+        let alert: AlarmPresentation.Alert
+        if #available(iOS 26.1, *) {
+            alert = AlarmPresentation.Alert(title: "Estimate reached")
+        } else {
+            alert = AlarmPresentation.Alert(
+                title: "Estimate reached",
+                stopButton: AlarmButton(
+                    text: "Stop",
+                    textColor: .white,
+                    systemImageName: "stop.fill"
+                )
+            )
+        }
         let presentation = AlarmPresentation(
             alert: alert,
             countdown: nil,
@@ -492,7 +513,7 @@ enum TimerAlarmNotifications {
             attributes: attributes,
             sound: sound
         )
-        try await manager.schedule(id: alarmID, configuration: configuration)
+        _ = try await manager.schedule(id: alarmID, configuration: configuration)
         return true
     }
 

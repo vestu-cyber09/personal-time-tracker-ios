@@ -68,7 +68,15 @@ final class TimerAlarmService: ObservableObject {
     }
 
     func triggerCompletionAlert(sessionID: String, style: TimerAlarmStyle) {
-        guard !TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: sessionID) else { return }
+        do {
+            if try TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: sessionID) {
+                return
+            }
+        } catch {
+            playbackError =
+                "The scheduled iPhone alarm could not be checked: \(error.localizedDescription)"
+            return
+        }
         guard activeSessionID != sessionID || !isAlertPlaying else {
             return
         }
@@ -84,7 +92,15 @@ final class TimerAlarmService: ObservableObject {
         session: TrackedSession,
         style: TimerAlarmStyle
     ) {
-        guard !TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: session.id) else { return }
+        do {
+            if try TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: session.id) {
+                return
+            }
+        } catch {
+            playbackError =
+                "The scheduled iPhone alarm could not be checked: \(error.localizedDescription)"
+            return
+        }
         guard activeSessionID == session.id, isAlertPlaying else { return }
         Task { [weak self] in
             let result = await TimerAlarmNotifications.scheduleBackgroundHandoff(
