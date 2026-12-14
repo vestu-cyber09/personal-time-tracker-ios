@@ -150,9 +150,9 @@ final class TimerAlarmService: ObservableObject {
         player = nil
 
         if style == .vibration {
-            scheduleHaptics()
+            scheduleHaptics(ringCount: 2)
         } else if let soundFileName = style.soundFileName {
-            playAlarmSound(fileName: soundFileName, loops: 0)
+            playAlarmSound(fileName: soundFileName, loops: 1)
         }
     }
 
@@ -271,10 +271,10 @@ final class TimerAlarmService: ObservableObject {
         }
     }
 
-    private func scheduleHaptics() {
+    private func scheduleHaptics(ringCount: Int = 5) {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.prepare()
-        for ring in 0..<5 {
+        for ring in 0..<ringCount {
             let workItem = DispatchWorkItem {
                 generator.impactOccurred()
             }

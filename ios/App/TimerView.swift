@@ -323,9 +323,16 @@ struct TimerView: View {
                         .sheet(isPresented: $isEstimateSheetPresented) {
                             NavigationStack {
                                 VStack(spacing: 8) {
+                                    DurationWheel(
+                                        hours: $estimateHours,
+                                        minutes: $estimateMinutes,
+                                        seconds: $estimateSeconds
+                                    )
+
                                     NavigationLink {
                                         AlarmSoundSelectionView(
-                                            selectedStyleRawValue: $alarmStyleRawValue
+                                            selectedStyleRawValue: $alarmStyleRawValue,
+                                            onPreview: { alarmService.previewAlarm(style: $0) }
                                         )
                                     } label: {
                                         HStack(spacing: 12) {
@@ -338,24 +345,24 @@ struct TimerView: View {
                                                 .font(.caption.weight(.semibold))
                                                 .foregroundStyle(.tertiary)
                                         }
+                                        .padding(.horizontal, 14)
+                                        .frame(maxWidth: .infinity, minHeight: 60)
+                                        .background(
+                                            Color(uiColor: .secondarySystemGroupedBackground),
+                                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        )
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                .stroke(Color.white.opacity(0.1), lineWidth: 1)
+                                        }
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
                                     .padding(.horizontal, 12)
-
-                                    Button {
-                                        alarmService.previewAlarm(style: selectedAlarmStyle)
-                                    } label: {
-                                        Label("Preview alert", systemImage: "speaker.wave.2.fill")
-                                            .frame(maxWidth: .infinity, minHeight: 44)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .padding(.horizontal, 12)
-
-                                    DurationWheel(
-                                        hours: $estimateHours,
-                                        minutes: $estimateMinutes,
-                                        seconds: $estimateSeconds
+                                    .simultaneousGesture(
+                                        TapGesture().onEnded {
+                                            alarmService.previewAlarm(style: selectedAlarmStyle)
+                                        }
                                     )
 
                                     Button {
@@ -693,16 +700,18 @@ struct TimerView: View {
                     Spacer(minLength: 0)
                     Picker("Hours", selection: $hours) {
                         ForEach(0...24, id: \.self) { hour in
-                            Text("\(hour)").tag(hour)
+                            Text("\(hour)")
+                                .font(.body.weight(.semibold))
+                                .tag(hour)
                         }
                     }
                     .labelsHidden()
                     .pickerStyle(.wheel)
                     .accessibilityLabel("Hours")
                     .frame(width: 56)
-                    Text("hr")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                    Text("hours")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity)
@@ -717,7 +726,9 @@ struct TimerView: View {
                     Spacer(minLength: 0)
                     Picker("Minutes", selection: $minutes) {
                         ForEach(0..<60, id: \.self) { minute in
-                            Text("\(minute)").tag(minute)
+                            Text("\(minute)")
+                                .font(.body.weight(.semibold))
+                                .tag(minute)
                         }
                     }
                     .labelsHidden()
@@ -726,8 +737,8 @@ struct TimerView: View {
                     .frame(width: 56)
                     .disabled(hours == 24)
                     Text("min")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity)
@@ -736,7 +747,9 @@ struct TimerView: View {
                     Spacer(minLength: 0)
                     Picker("Seconds", selection: $seconds) {
                         ForEach(0..<60, id: \.self) { second in
-                            Text("\(second)").tag(second)
+                            Text("\(second)")
+                                .font(.body.weight(.semibold))
+                                .tag(second)
                         }
                     }
                     .labelsHidden()
@@ -745,13 +758,19 @@ struct TimerView: View {
                     .frame(width: 56)
                     .disabled(hours == 24)
                     Text("sec")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity)
             }
             .frame(height: 210)
+            .background(alignment: .center) {
+                Capsule()
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    .padding(.horizontal, 8)
+                    .frame(height: 50)
+            }
             .clipped()
         }
     }
@@ -790,13 +809,18 @@ private struct AlarmSoundSelectionView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding private var selectedStyleRawValue: String
     @State private var draftStyle: TimerAlarmStyle
+    private let onPreview: (TimerAlarmStyle) -> Void
 
-    init(selectedStyleRawValue: Binding<String>) {
+    init(
+        selectedStyleRawValue: Binding<String>,
+        onPreview: @escaping (TimerAlarmStyle) -> Void
+    ) {
         _selectedStyleRawValue = selectedStyleRawValue
         _draftStyle = State(
             initialValue: TimerAlarmStyle(rawValue: selectedStyleRawValue.wrappedValue)
                 ?? .vibration
         )
+        self.onPreview = onPreview
     }
 
     var body: some View {
@@ -804,6 +828,7 @@ private struct AlarmSoundSelectionView: View {
             ForEach(TimerAlarmStyle.allCases) { style in
                 Button {
                     draftStyle = style
+                    onPreview(style)
                 } label: {
                     HStack {
                         Text(style.title)

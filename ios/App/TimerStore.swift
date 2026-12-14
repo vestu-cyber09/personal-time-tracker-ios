@@ -922,16 +922,23 @@ final class TimerStore: ObservableObject {
                 }
                 guard currentSession.timerMode == .stopwatch else { break }
 
-                let now = Date()
-                let refreshedState = TimerActivityAttributes.ContentState(
-                    isPaused: false,
-                    elapsedBeforePause: currentSession.elapsed(at: now),
-                    segmentStartedAt: now,
-                    alarmStyle: currentActivity.content.state.alarmStyle
-                )
-                await currentActivity.update(
-                    ActivityContent(state: refreshedState, staleDate: nil)
-                )
+                let segmentStartedAt = currentSession.segments.last?.startedAt
+                    ?? currentSession.lastResumedAt
+                    ?? currentSession.startedAt
+                let activityState = currentActivity.content.state
+                if activityState.isPaused ||
+                   activityState.elapsedBeforePause != currentSession.elapsedBeforePause ||
+                   activityState.segmentStartedAt != segmentStartedAt {
+                    let refreshedState = TimerActivityAttributes.ContentState(
+                        isPaused: false,
+                        elapsedBeforePause: currentSession.elapsedBeforePause,
+                        segmentStartedAt: segmentStartedAt,
+                        alarmStyle: activityState.alarmStyle
+                    )
+                    await currentActivity.update(
+                        ActivityContent(state: refreshedState, staleDate: nil)
+                    )
+                }
                 if self.activeSession?.isPaused == true {
                     self.activeSession = currentSession
                 }

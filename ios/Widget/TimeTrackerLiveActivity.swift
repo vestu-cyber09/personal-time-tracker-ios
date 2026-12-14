@@ -325,7 +325,7 @@ struct StopwatchDial: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !animatesHand)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animatesHand)) { context in
             let displayedElapsed = elapsed +
                 (animatesHand
                     ? max(0, context.date.timeIntervalSince(segmentStartedAt ?? context.date))
@@ -350,7 +350,7 @@ struct StopwatchDial: View {
                 .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
                 .rotationEffect(.degrees(displayedElapsed * 6))
                 .animation(
-                    animatesHand ? .linear(duration: 1) : nil,
+                    animatesHand ? .linear(duration: 1.0 / 30.0) : nil,
                     value: displayedElapsed
                 )
                 .offset(y: TimerDialMetrics.verticalOffset)
@@ -399,7 +399,7 @@ struct CountdownDial: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !isRunning)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isRunning)) { context in
             let totalDuration = remainingFraction > 0
                 ? remainingDuration / remainingFraction
                 : 0
@@ -441,7 +441,7 @@ struct CountdownDial: View {
             }
             .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
             .animation(
-                isRunning ? .linear(duration: 1) : nil,
+                isRunning ? .linear(duration: 1.0 / 30.0) : nil,
                 value: displayedProgress
             )
         }
