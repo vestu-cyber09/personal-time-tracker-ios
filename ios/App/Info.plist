@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>Truth</string>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Truth schedules alarms for timer estimates you choose.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

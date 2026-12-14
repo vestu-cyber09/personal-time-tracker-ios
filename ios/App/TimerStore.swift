@@ -191,15 +191,18 @@ final class TimerStore: ObservableObject {
         }
 
         do {
-            let completedSession = try await TimerActivityController.stop(
+            let stopResult = try await TimerActivityController.stop(
                 sessionID: sessionID,
                 activity: liveActivity
             )
+            let completedSession = stopResult.session
             sessions.insert(completedSession, at: 0)
             activeSession = nil
             liveActivity = nil
-            TimerAlarmNotifications.cancel(sessionID: session.id)
-            TimerAlarmService.shared.stopAlert()
+            if let message = stopResult.alarmCancellationMessage {
+                errorMessage = message
+            }
+            TimerAlarmService.shared.stopAlert(cancelScheduledAlarm: false)
             Task { await synchronize() }
             return completedSession
         } catch {
@@ -340,7 +343,7 @@ final class TimerStore: ObservableObject {
             )
             activeSession = result.session
             if activeSession?.isPaused == true {
-                TimerAlarmService.shared.stopAlert()
+                TimerAlarmService.shared.stopAlert(cancelScheduledAlarm: false)
             }
             if let message = result.notificationResult.noticeMessage {
                 errorMessage = message

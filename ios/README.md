@@ -37,13 +37,18 @@ The system-rendered elapsed-time text can continue updating independently.
 
 A timer or a stopwatch with an estimate requests notification permission and
 schedules an alert for the estimate; the session keeps counting until stopped.
+On iOS 26 and later, Truth uses AlarmKit for sound alarms after the system
+authorization prompt. AlarmKit can alert through Silent Mode and Focus.
+If authorization is denied or AlarmKit is unavailable, Truth falls back to a
+local notification, which follows iPhone notification, Silent Mode, and Focus
+settings.
 Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in the
 Estimate sheet. While Truth is open, the selected sound plays three times or
 vibration taps five times. If the estimate alarm starts while Truth is open and
 the app then backgrounds, it schedules an immediate notification handoff so
 iOS can continue alerting after foreground audio is suspended.
 Background notifications include visible text and the selected sound (three
-repeats).
+repeats) when notification fallback is in use.
 If the custom sound cannot be scheduled, it uses the iPhone's default
 notification sound. A vibration-only alarm cannot produce the app's custom
 haptics in the background, so it uses a visible text notification instead.

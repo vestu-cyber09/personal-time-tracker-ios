@@ -24,7 +24,7 @@ final class TimerAlarmService: ObservableObject {
         notificationCenter.delegate = nil
     }
 
-    func stopAlert() {
+    func stopAlert(cancelScheduledAlarm: Bool = true) {
         hapticWorkItems.forEach { $0.cancel() }
         hapticWorkItems.removeAll()
         player?.stop()
@@ -33,8 +33,9 @@ final class TimerAlarmService: ObservableObject {
             notificationCenter.removeDeliveredNotifications(withIdentifiers: [activeNotificationID])
             notificationCenter.removePendingNotificationRequests(withIdentifiers: [activeNotificationID])
         }
-        if let activeSessionID {
-            TimerAlarmNotifications.cancel(sessionID: activeSessionID)
+        if cancelScheduledAlarm, let activeSessionID,
+           let message = TimerAlarmNotifications.cancel(sessionID: activeSessionID) {
+            playbackError = message
         }
         activeNotificationID = nil
         activeSessionID = nil
@@ -67,6 +68,7 @@ final class TimerAlarmService: ObservableObject {
     }
 
     func triggerCompletionAlert(sessionID: String, style: TimerAlarmStyle) {
+        guard !TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: sessionID) else { return }
         guard activeSessionID != sessionID || !isAlertPlaying else {
             return
         }
@@ -82,6 +84,7 @@ final class TimerAlarmService: ObservableObject {
         session: TrackedSession,
         style: TimerAlarmStyle
     ) {
+        guard !TimerAlarmNotifications.hasAlarmKitAlarm(sessionID: session.id) else { return }
         guard activeSessionID == session.id, isAlertPlaying else { return }
         Task { [weak self] in
             let result = await TimerAlarmNotifications.scheduleBackgroundHandoff(
