@@ -304,7 +304,7 @@ enum TimerDialMetrics {
     static let handLength: CGFloat = 8
     static let handInnerGap: CGFloat = 1.2
     static let verticalOffset: CGFloat = 1.5
-    static let handUpdateInterval: TimeInterval = 0.5
+    static let handRotationPeriod: TimeInterval = 60
 }
 
 struct StopwatchDial: View {
@@ -312,6 +312,8 @@ struct StopwatchDial: View {
     let accent: Color
     let animatesHand: Bool
     let segmentStartedAt: Date?
+    @State private var rotationBaseAngle = 0.0
+    @State private var rotationProgress = 0.0
 
     init(
         elapsed: TimeInterval,
@@ -326,56 +328,81 @@ struct StopwatchDial: View {
     }
 
     var body: some View {
-        TimelineView(.animation(
-            minimumInterval: TimerDialMetrics.handUpdateInterval,
-            paused: !animatesHand
-        )) { context in
-            let displayedElapsed = elapsed +
-                (animatesHand
-                    ? max(0, context.date.timeIntervalSince(segmentStartedAt ?? context.date))
-                    : 0)
-
+        ZStack {
             ZStack {
-                ZStack {
-                    Circle()
-                        .stroke(accent, lineWidth: TimerDialMetrics.outlineWidth)
-                    Capsule()
-                        .fill(accent)
-                        .frame(
-                            width: TimerDialMetrics.handWidth,
-                            height: TimerDialMetrics.dialSize / 2 -
-                                TimerDialMetrics.handInnerGap
-                        )
-                        .offset(
-                            y: -(TimerDialMetrics.dialSize / 2 +
-                                TimerDialMetrics.handInnerGap) / 2
-                        )
-                }
-                .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
-                .rotationEffect(.degrees(displayedElapsed * 6))
-                .animation(
-                    animatesHand ? .linear(duration: TimerDialMetrics.handUpdateInterval) : nil,
-                    value: displayedElapsed
-                )
-                .offset(y: TimerDialMetrics.verticalOffset)
-
+                Circle()
+                    .stroke(accent, lineWidth: TimerDialMetrics.outlineWidth)
                 Capsule()
                     .fill(accent)
-                    .frame(width: 1.4, height: 2.2)
-                    .offset(y: -6.7)
-                Capsule()
-                    .fill(accent)
-                    .frame(width: 3.2, height: 1.5)
-                    .offset(y: -8.1)
-                Capsule()
-                    .fill(accent)
-                    .frame(width: 2.4, height: 1.4)
-                    .rotationEffect(.degrees(-45))
-                    .offset(x: 5.2, y: -4.1)
+                    .frame(
+                        width: TimerDialMetrics.handWidth,
+                        height: TimerDialMetrics.dialSize / 2 -
+                            TimerDialMetrics.handInnerGap
+                    )
+                    .offset(
+                        y: -(TimerDialMetrics.dialSize / 2 +
+                            TimerDialMetrics.handInnerGap) / 2
+                    )
             }
-            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+            .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
+            .rotationEffect(.degrees(
+                animatesHand
+                    ? rotationBaseAngle + rotationProgress
+                    : elapsed * 6
+            ))
+            .offset(y: TimerDialMetrics.verticalOffset)
+
+            Capsule()
+                .fill(accent)
+                .frame(width: 1.4, height: 2.2)
+                .offset(y: -6.7)
+            Capsule()
+                .fill(accent)
+                .frame(width: 3.2, height: 1.5)
+                .offset(y: -8.1)
+            Capsule()
+                .fill(accent)
+                .frame(width: 2.4, height: 1.4)
+                .rotationEffect(.degrees(-45))
+                .offset(x: 5.2, y: -4.1)
+        }
+        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+        .onAppear {
+            updateHandAnimation(isRunning: animatesHand)
+        }
+        .onChange(of: animatesHand) { isRunning in
+            updateHandAnimation(isRunning: isRunning)
+        }
+        .onDisappear {
+            stopHandAnimation()
         }
         .accessibilityLabel("Stopwatch")
+    }
+
+    private func updateHandAnimation(isRunning: Bool) {
+        guard isRunning else {
+            stopHandAnimation()
+            return
+        }
+
+        let now = Date()
+        let runningElapsed = elapsed +
+            max(0, now.timeIntervalSince(segmentStartedAt ?? now))
+        rotationBaseAngle = runningElapsed * 6
+        rotationProgress = 0
+        withAnimation(
+            .linear(duration: TimerDialMetrics.handRotationPeriod)
+                .repeatForever(autoreverses: false)
+        ) {
+            rotationProgress = 360
+        }
+    }
+
+    private func stopHandAnimation() {
+        withAnimation(nil) {
+            rotationBaseAngle = 0
+            rotationProgress = 0
+        }
     }
 }
 
