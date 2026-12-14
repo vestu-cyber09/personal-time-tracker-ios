@@ -36,7 +36,7 @@ struct TimerView: View {
     @State private var includesEstimate = false
     @State private var isEstimateSheetPresented = false
     @AppStorage(TimerAlarmNotifications.alarmStyleKey)
-    private var alarmStyleRawValue = TimerAlarmStyle.soft.rawValue
+    private var alarmStyleRawValue = TimerAlarmStyle.vibration.rawValue
     @State private var visibleRecentSessionCount = 10
     @State private var isSelectingRecentSessions = false
     @State private var selectedRecentSessionIDs = Set<String>()
@@ -323,28 +323,28 @@ struct TimerView: View {
                         .sheet(isPresented: $isEstimateSheetPresented) {
                             NavigationStack {
                                 VStack(spacing: 8) {
-                                    Picker(
-                                        "Notification sound",
-                                        selection: Binding(
-                                            get: {
-                                                TimerAlarmStyle(rawValue: alarmStyleRawValue) ?? .soft
-                                            },
-                                            set: { alarmStyleRawValue = $0.rawValue }
+                                    NavigationLink {
+                                        AlarmSoundSelectionView(
+                                            selectedStyleRawValue: $alarmStyleRawValue
                                         )
-                                    ) {
-                                        ForEach(TimerAlarmStyle.allCases) { style in
-                                            Text(style.title).tag(style)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Label("Notification sound", systemImage: "bell")
+                                                .foregroundStyle(.primary)
+                                            Spacer()
+                                            Text(selectedAlarmStyle.title)
+                                                .foregroundStyle(TrackerTheme.accent)
+                                            Image(systemName: "chevron.right")
+                                                .font(.caption.weight(.semibold))
+                                                .foregroundStyle(.tertiary)
                                         }
+                                        .contentShape(Rectangle())
                                     }
-                                    .pickerStyle(.menu)
+                                    .buttonStyle(.plain)
                                     .padding(.horizontal, 12)
 
                                     Button {
-                                        alarmService.previewAlarm(
-                                            style: TimerAlarmStyle(
-                                                rawValue: alarmStyleRawValue
-                                            ) ?? .soft
-                                        )
+                                        alarmService.previewAlarm(style: selectedAlarmStyle)
                                     } label: {
                                         Label("Preview alert", systemImage: "speaker.wave.2.fill")
                                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -446,7 +446,7 @@ struct TimerView: View {
                                         queueRecentSessionDeletion([session.id])
                                     }
                                 ) {
-                                    HStack(spacing: 12) {
+                                    HStack(alignment: .top, spacing: 12) {
                                         if isSelectingRecentSessions {
                                             Image(systemName: selectedRecentSessionIDs.contains(session.id)
                                                 ? "checkmark.circle.fill"
@@ -457,18 +457,31 @@ struct TimerView: View {
                                                         : Color.secondary
                                                 )
                                         }
+                                        VStack(spacing: 3) {
+                                            Text(TrackerCalendar.formatClock(session.startedAt))
+                                            Text(
+                                                TrackerCalendar.formatClock(
+                                                    session.endedAt ?? session.startedAt
+                                                )
+                                            )
+                                        }
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(session.activity)
                                                 .font(.headline)
                                                 .lineLimit(2)
-                                            Text("\(session.category) · \(TrackerCalendar.formatClock(session.startedAt)) · \(TimerClockFormatter.string(from: session.duration))")
+                                            Text(session.category)
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                         }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        Spacer(minLength: 0)
+                                        Text(TrackerCalendar.formatDuration(session.duration))
+                                            .font(.caption.monospacedDigit())
                                     }
                                     .padding(.vertical, 4)
                                     .contentShape(Rectangle())
+                                    .accessibilityElement(children: .combine)
                                     .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
                                     .onTapOrLongPress(
                                         onTap: {
@@ -488,16 +501,20 @@ struct TimerView: View {
                                 }
                             }
                         }
-                        if recentSessions.count > visibleRecentSessionCount {
-                            Button("Show \(min(10, recentSessions.count - visibleRecentSessionCount)) more") {
-                                visibleRecentSessionCount = min(
-                                    visibleRecentSessionCount + 10,
-                                    recentSessions.count
-                                )
-                            }
-                            .frame(maxWidth: .infinity)
-                            .foregroundStyle(TrackerTheme.accent)
+                    }
+                }
+                if recentSessions.count > visibleRecentSessionCount {
+                    Section {
+                        Button(action: showMoreRecentSessions) {
+                            Text("Show \(min(10, recentSessions.count - visibleRecentSessionCount)) more")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(TrackerTheme.accent)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .id("recent-sessions-show-more")
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
                 }
             }
@@ -563,6 +580,15 @@ struct TimerView: View {
         store.sessionsForDisplay.sorted { $0.startedAt > $1.startedAt }
     }
 
+    private func showMoreRecentSessions() {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            visibleRecentSessionCount = min(
+                visibleRecentSessionCount + 10,
+                recentSessions.count
+            )
+        }
+    }
+
     private var recentSessionGroups: [RecentSessionDayGroup] {
         let visibleSessions = Array(recentSessions.prefix(visibleRecentSessionCount))
         let groupedSessions = Dictionary(
@@ -584,6 +610,10 @@ struct TimerView: View {
         guard timerMode == .timer || includesEstimate else { return nil }
         let duration = estimateHours * 60 * 60 + estimateMinutes * 60 + estimateSeconds
         return duration > 0 && duration <= 24 * 60 * 60 ? duration : nil
+    }
+
+    private var selectedAlarmStyle: TimerAlarmStyle {
+        TimerAlarmStyle(rawValue: alarmStyleRawValue) ?? .vibration
     }
 
     private func modeButton(
@@ -659,14 +689,22 @@ struct TimerView: View {
 
         var body: some View {
             HStack(spacing: 0) {
-                Picker("Hours", selection: $hours) {
-                    ForEach(0...24, id: \.self) { hour in
-                        Text("\(hour) hours").tag(hour)
+                HStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    Picker("Hours", selection: $hours) {
+                        ForEach(0...24, id: \.self) { hour in
+                            Text("\(hour)").tag(hour)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.wheel)
+                    .accessibilityLabel("Hours")
+                    .frame(width: 56)
+                    Text("hr")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .pickerStyle(.wheel)
-                .accessibilityLabel("Hours")
                 .frame(maxWidth: .infinity)
                 .onChange(of: hours) { newHours in
                     if newHours == 24 {
@@ -675,27 +713,43 @@ struct TimerView: View {
                     }
                 }
 
-                Picker("Minutes", selection: $minutes) {
-                    ForEach(0..<60, id: \.self) { minute in
-                        Text("\(minute) min").tag(minute)
+                HStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    Picker("Minutes", selection: $minutes) {
+                        ForEach(0..<60, id: \.self) { minute in
+                            Text("\(minute)").tag(minute)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.wheel)
+                    .accessibilityLabel("Minutes")
+                    .frame(width: 56)
+                    .disabled(hours == 24)
+                    Text("min")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .pickerStyle(.wheel)
-                .accessibilityLabel("Minutes")
                 .frame(maxWidth: .infinity)
-                .disabled(hours == 24)
 
-                Picker("Seconds", selection: $seconds) {
-                    ForEach(0..<60, id: \.self) { second in
-                        Text("\(second) sec").tag(second)
+                HStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    Picker("Seconds", selection: $seconds) {
+                        ForEach(0..<60, id: \.self) { second in
+                            Text("\(second)").tag(second)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.wheel)
+                    .accessibilityLabel("Seconds")
+                    .frame(width: 56)
+                    .disabled(hours == 24)
+                    Text("sec")
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .pickerStyle(.wheel)
-                .accessibilityLabel("Seconds")
                 .frame(maxWidth: .infinity)
-                .disabled(hours == 24)
             }
             .frame(height: 210)
             .clipped()
@@ -730,4 +784,54 @@ struct TimerView: View {
         )
     }
 
+}
+
+private struct AlarmSoundSelectionView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding private var selectedStyleRawValue: String
+    @State private var draftStyle: TimerAlarmStyle
+
+    init(selectedStyleRawValue: Binding<String>) {
+        _selectedStyleRawValue = selectedStyleRawValue
+        _draftStyle = State(
+            initialValue: TimerAlarmStyle(rawValue: selectedStyleRawValue.wrappedValue)
+                ?? .vibration
+        )
+    }
+
+    var body: some View {
+        List {
+            ForEach(TimerAlarmStyle.allCases) { style in
+                Button {
+                    draftStyle = style
+                } label: {
+                    HStack {
+                        Text(style.title)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        if draftStyle == style {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(TrackerTheme.accent)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Sound")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Set") {
+                    selectedStyleRawValue = draftStyle.rawValue
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+            }
+        }
+        .tint(TrackerTheme.accent)
+    }
 }

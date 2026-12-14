@@ -1,4 +1,5 @@
 import AVFoundation
+import AlarmKit
 import Combine
 import Foundation
 import UIKit
@@ -17,11 +18,80 @@ final class TimerAlarmService: ObservableObject {
     private var activeNotificationID: String?
     private var activeSessionID: String?
     private var hapticWorkItems: [DispatchWorkItem] = []
+    private var alarmUpdatesTask: Task<Void, Never>?
+    private var outputVolumeObservation: NSKeyValueObservation?
 
     private init() {}
 
     func configure() {
         notificationCenter.delegate = nil
+        guard outputVolumeObservation == nil else { return }
+        if #available(iOS 26.0, *) {
+            observeAlarmKitUpdates()
+        }
+        observeOutputVolumeChanges()
+    }
+
+    private func observeOutputVolumeChanges() {
+        outputVolumeObservation = AVAudioSession.sharedInstance().observe(
+            \.outputVolume,
+            options: [.old, .new]
+        ) { [weak self] _, change in
+            guard let oldVolume = change.oldValue,
+                  let newVolume = change.newValue,
+                  newVolume < oldVolume else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.stopAlertForVolumeDecrease()
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func observeAlarmKitUpdates() {
+        alarmUpdatesTask = Task { [weak self] in
+            for await alarms in AlarmManager.shared.alarmUpdates {
+                guard !Task.isCancelled, let self else { return }
+                self.stopAlertIfAlarmKitWasDismissed(from: alarms)
+            }
+        }
+    }
+
+    private func stopAlertForVolumeDecrease() {
+        let session: TrackedSession
+        do {
+            guard let activeSession = try TimerPersistence.loadActiveSession() else { return }
+            session = activeSession
+        } catch {
+            playbackError =
+                "The running timer could not be checked after a volume change: " +
+                    error.localizedDescription
+            return
+        }
+
+        var alarmIsAlerting = false
+        if #available(iOS 26.0, *),
+           let alarmID = UUID(uuidString: session.id) {
+            do {
+                alarmIsAlerting = try AlarmManager.shared.alarms.contains {
+                    $0.id == alarmID && $0.state == .alerting
+                }
+            } catch {
+                playbackError =
+                    "The scheduled iPhone alarm could not be checked after a volume change: " +
+                        error.localizedDescription
+                return
+            }
+        }
+
+        let foregroundAlertIsPlaying = activeSessionID == session.id && isAlertPlaying
+        guard alarmIsAlerting || foregroundAlertIsPlaying else { return }
+
+        stopAlert(cancelScheduledAlarm: false)
+        if let message = TimerAlarmNotifications.cancel(sessionID: session.id) {
+            playbackError = message
+        }
     }
 
     func stopAlert(cancelScheduledAlarm: Bool = true) {
@@ -54,6 +124,25 @@ final class TimerAlarmService: ObservableObject {
         playbackError = nil
     }
 
+    @available(iOS 26.0, *)
+    private func stopAlertIfAlarmKitWasDismissed(from alarms: [Alarm]) {
+        do {
+            guard let session = try TimerPersistence.loadActiveSession(),
+                  let alarmID = UUID(uuidString: session.id),
+                  TimerAlarmNotifications.wasAlarmKitScheduled(sessionID: session.id),
+                  !alarms.contains(where: { $0.id == alarmID }),
+                  activeSessionID == session.id,
+                  isAlertPlaying else {
+                return
+            }
+            stopAlert(cancelScheduledAlarm: false)
+        } catch {
+            playbackError =
+                "The running timer could not be checked after an alarm update: " +
+                    error.localizedDescription
+        }
+    }
+
     func previewAlarm(style: TimerAlarmStyle) {
         hapticWorkItems.forEach { $0.cancel() }
         hapticWorkItems.removeAll()
@@ -75,6 +164,10 @@ final class TimerAlarmService: ObservableObject {
         } catch {
             playbackError =
                 "The scheduled iPhone alarm could not be checked: \(error.localizedDescription)"
+            return
+        }
+        if TimerAlarmNotifications.wasAlarmKitScheduled(sessionID: sessionID) {
+            stopAlert(cancelScheduledAlarm: false)
             return
         }
         guard activeSessionID != sessionID || !isAlertPlaying else {
@@ -99,6 +192,10 @@ final class TimerAlarmService: ObservableObject {
         } catch {
             playbackError =
                 "The scheduled iPhone alarm could not be checked: \(error.localizedDescription)"
+            return
+        }
+        if TimerAlarmNotifications.wasAlarmKitScheduled(sessionID: session.id) {
+            stopAlert(cancelScheduledAlarm: false)
             return
         }
         guard activeSessionID == session.id, isAlertPlaying else { return }

@@ -16,7 +16,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             segmentStartedAt: Date? = nil,
             timerDurationSeconds: TimeInterval? = nil,
             countdownEndDate: Date? = nil,
-            alarmStyle: TimerAlarmStyle = .soft
+            alarmStyle: TimerAlarmStyle = .vibration
         ) {
             self.isPaused = isPaused
             self.elapsedBeforePause = elapsedBeforePause
@@ -56,7 +56,7 @@ struct TimerActivityAttributes: ActivityAttributes {
                 ) {
                     alarmStyle = legacySoundEnabled ? .soft : .vibration
                 } else {
-                    alarmStyle = .soft
+                    alarmStyle = .vibration
                 }
             }
         }

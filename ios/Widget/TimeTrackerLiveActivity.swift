@@ -143,14 +143,13 @@ struct TimeTrackerLiveActivity: Widget {
                 .id(countdownEnd)
             }
         } else {
-            let elapsed = state.isPaused
-                ? state.elapsedBeforePause
-                : state.elapsedBeforePause +
-                    max(0, Date().timeIntervalSince(state.segmentStartedAt ?? startedAt))
             StopwatchDial(
-                elapsed: elapsed,
+                elapsed: state.elapsedBeforePause,
                 accent: accent,
-                animatesHand: !state.isPaused
+                animatesHand: !state.isPaused,
+                segmentStartedAt: state.isPaused
+                    ? nil
+                    : (state.segmentStartedAt ?? startedAt)
             )
         }
     }
@@ -311,51 +310,70 @@ struct StopwatchDial: View {
     let elapsed: TimeInterval
     let accent: Color
     let animatesHand: Bool
+    let segmentStartedAt: Date?
 
-    init(elapsed: TimeInterval, accent: Color, animatesHand: Bool = false) {
+    init(
+        elapsed: TimeInterval,
+        accent: Color,
+        animatesHand: Bool = false,
+        segmentStartedAt: Date? = nil
+    ) {
         self.elapsed = elapsed
         self.accent = accent
         self.animatesHand = animatesHand
+        self.segmentStartedAt = segmentStartedAt
     }
 
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(accent, lineWidth: TimerDialMetrics.outlineWidth)
+        TimelineView(.animation(minimumInterval: 1, paused: !animatesHand)) { context in
+            let displayedElapsed: TimeInterval
+            if animatesHand, let segmentStartedAt {
+                displayedElapsed = elapsed +
+                    max(0, context.date.timeIntervalSince(segmentStartedAt))
+            } else {
+                displayedElapsed = elapsed
+            }
+
+            ZStack {
+                ZStack {
+                    Circle()
+                        .stroke(accent, lineWidth: TimerDialMetrics.outlineWidth)
+                    Capsule()
+                        .fill(accent)
+                        .frame(
+                            width: TimerDialMetrics.handWidth,
+                            height: TimerDialMetrics.dialSize / 2 -
+                                TimerDialMetrics.handInnerGap
+                        )
+                        .offset(
+                            y: -(TimerDialMetrics.dialSize / 2 +
+                                TimerDialMetrics.handInnerGap) / 2
+                        )
+                }
                 .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
-                .offset(y: TimerDialMetrics.verticalOffset)
-            Capsule()
-                .fill(accent)
-                .frame(width: 1.4, height: 2.2)
-                .offset(y: -6.8)
-            Capsule()
-                .fill(accent)
-                .frame(width: 2.4, height: 1.4)
-                .rotationEffect(.degrees(-45))
-                .offset(x: 5.2, y: -3.3)
-            Capsule()
-                .fill(accent)
-                .frame(
-                    width: TimerDialMetrics.handWidth,
-                    height: TimerDialMetrics.handLength - TimerDialMetrics.handInnerGap
+                .rotationEffect(.degrees(displayedElapsed * 6))
+                .animation(
+                    animatesHand ? .linear(duration: 1) : nil,
+                    value: displayedElapsed
                 )
-                .offset(
-                    y: -(TimerDialMetrics.handLength + TimerDialMetrics.handInnerGap) / 2
-                )
-                .rotationEffect(.degrees(elapsed * 6))
-                .animation(animatesHand ? .linear(duration: 1) : nil, value: elapsed)
                 .offset(y: TimerDialMetrics.verticalOffset)
-            Capsule()
-                .fill(accent)
-                .frame(width: 3.2, height: 2)
-                .offset(y: -8)
-            Capsule()
-                .fill(accent)
-                .frame(width: 2.8, height: 1.8)
-                .rotationEffect(.degrees(-45))
-                .offset(x: 6.3, y: -4.4)
+
+                Capsule()
+                    .fill(accent)
+                    .frame(width: 1.4, height: 2.2)
+                    .offset(y: -6.7)
+                Capsule()
+                    .fill(accent)
+                    .frame(width: 3.2, height: 1.5)
+                    .offset(y: -8.1)
+                Capsule()
+                    .fill(accent)
+                    .frame(width: 2.4, height: 1.4)
+                    .rotationEffect(.degrees(-45))
+                    .offset(x: 5.2, y: -4.1)
+            }
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         }
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         .accessibilityLabel("Stopwatch")
     }
 }
@@ -366,7 +384,7 @@ struct CountdownDial: View {
     let isRunning: Bool
     let accent: Color
     let strokeScale: CGFloat
-    @State private var displayedProgress: Double
+    private let renderedAt: Date
 
     init(
         remainingFraction: Double,
@@ -380,46 +398,56 @@ struct CountdownDial: View {
         self.isRunning = isRunning
         self.accent = accent
         self.strokeScale = strokeScale
-        _displayedProgress = State(initialValue: remainingFraction)
+        renderedAt = Date()
     }
 
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(
-                    accent.opacity(0.28),
-                    lineWidth: TimerDialMetrics.outlineWidth * strokeScale
-                )
-                .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
-            Circle()
-                .trim(from: 0, to: displayedProgress)
-                .stroke(
-                    accent,
-                    style: StrokeStyle(
-                        lineWidth: TimerDialMetrics.outlineWidth * strokeScale,
-                        lineCap: .round
-                    )
-                )
-                .rotationEffect(.degrees(-90))
-                .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
-            Capsule()
-                .fill(accent)
-                .frame(
-                    width: TimerDialMetrics.handWidth * strokeScale,
-                    height: (TimerDialMetrics.handLength - TimerDialMetrics.handInnerGap) * strokeScale
-                )
-                .offset(
-                    y: -(TimerDialMetrics.handLength + TimerDialMetrics.handInnerGap) *
-                        strokeScale / 2
-                )
-                .rotationEffect(.degrees(-360 * (1 - displayedProgress)))
-        }
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .onAppear {
-            guard isRunning, remainingDuration > 0 else { return }
-            withAnimation(.linear(duration: remainingDuration)) {
-                displayedProgress = 0
+        TimelineView(.animation(minimumInterval: 1, paused: !isRunning)) { context in
+            let displayedProgress: Double
+            if isRunning, remainingDuration > 0, remainingFraction > 0 {
+                let totalDuration = remainingDuration / remainingFraction
+                let remainingAtRender = remainingDuration -
+                    max(0, context.date.timeIntervalSince(renderedAt))
+                displayedProgress = min(1, max(0, remainingAtRender / totalDuration))
+            } else {
+                displayedProgress = remainingFraction
             }
+
+            ZStack {
+                Circle()
+                    .stroke(
+                        accent.opacity(0.28),
+                        lineWidth: TimerDialMetrics.outlineWidth * strokeScale
+                    )
+                    .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
+                Circle()
+                    .trim(from: 0, to: displayedProgress)
+                    .stroke(
+                        accent,
+                        style: StrokeStyle(
+                            lineWidth: TimerDialMetrics.outlineWidth * strokeScale,
+                            lineCap: .round
+                        )
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
+                Capsule()
+                    .fill(accent)
+                    .frame(
+                        width: TimerDialMetrics.handWidth * strokeScale,
+                        height: (TimerDialMetrics.handLength - TimerDialMetrics.handInnerGap) * strokeScale
+                    )
+                    .offset(
+                        y: -(TimerDialMetrics.handLength + TimerDialMetrics.handInnerGap) *
+                            strokeScale / 2
+                    )
+                    .rotationEffect(.degrees(-360 * (1 - displayedProgress)))
+            }
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+            .animation(
+                isRunning ? .linear(duration: 1) : nil,
+                value: displayedProgress
+            )
         }
         .accessibilityLabel("Timer progress")
     }

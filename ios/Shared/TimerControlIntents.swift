@@ -55,9 +55,10 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
 
 enum TimerAlarmNotifications {
     static let alarmStyleKey = "timerAlarmStyle"
+    private static let alarmKitScheduleKeyPrefix = "timerAlarmKitScheduled."
     static var selectedStyle: TimerAlarmStyle {
         UserDefaults.standard.string(forKey: alarmStyleKey)
-            .flatMap(TimerAlarmStyle.init(rawValue:)) ?? .soft
+            .flatMap(TimerAlarmStyle.init(rawValue:)) ?? .vibration
     }
 
     @MainActor
@@ -246,7 +247,12 @@ enum TimerAlarmNotifications {
                 return "The scheduled iPhone alarm could not be cancelled: \(error.localizedDescription)"
             }
         }
+        UserDefaults.standard.removeObject(forKey: alarmKitScheduleKey(sessionID: sessionID))
         return nil
+    }
+
+    static func wasAlarmKitScheduled(sessionID: String) -> Bool {
+        UserDefaults.standard.bool(forKey: alarmKitScheduleKey(sessionID: sessionID))
     }
 
     static func identifier(for sessionID: String) -> String {
@@ -514,7 +520,15 @@ enum TimerAlarmNotifications {
             sound: sound
         )
         _ = try await manager.schedule(id: alarmID, configuration: configuration)
+        UserDefaults.standard.set(
+            true,
+            forKey: alarmKitScheduleKey(sessionID: session.id)
+        )
         return true
+    }
+
+    private static func alarmKitScheduleKey(sessionID: String) -> String {
+        alarmKitScheduleKeyPrefix + sessionID.lowercased()
     }
 
     private static func activeSessionStillMatches(

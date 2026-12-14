@@ -859,7 +859,6 @@ final class TimerStore: ObservableObject {
         guard isAppForeground,
               let session = activeSession,
               session.timerMode == .stopwatch,
-              !session.isPaused,
               let activity = activeLiveActivity,
               sessionIDsMatch(activity.attributes.sessionID, session.id) else {
             liveActivityStopwatchRefreshGeneration = UUID()
@@ -882,14 +881,46 @@ final class TimerStore: ObservableObject {
                 guard let self,
                       self.liveActivityStopwatchRefreshGeneration == generation,
                       self.isAppForeground,
-                      let currentSession = self.activeSession,
-                      currentSession.id == session.id,
-                      currentSession.timerMode == .stopwatch,
-                      !currentSession.isPaused,
                       let currentActivity = self.activeLiveActivity,
                       self.sessionIDsMatch(currentActivity.attributes.sessionID, session.id) else {
                     break
                 }
+
+                let currentSession: TrackedSession
+                do {
+                    guard let persistedSession = try TimerPersistence.loadActiveSession(),
+                          persistedSession.id == session.id else {
+                        self.refreshFromPersistence()
+                        break
+                    }
+                    currentSession = persistedSession
+                } catch {
+                    self.errorMessage =
+                        "The running timer could not be refreshed for the Live Activity: " +
+                            error.localizedDescription
+                    break
+                }
+
+                if currentSession.isPaused {
+                    if !currentActivity.content.state.isPaused ||
+                        currentActivity.content.state.elapsedBeforePause != currentSession.elapsedBeforePause {
+                        let pausedState = TimerActivityAttributes.ContentState(
+                            isPaused: true,
+                            elapsedBeforePause: currentSession.elapsedBeforePause,
+                            segmentStartedAt: currentSession.pausedAt,
+                            timerDurationSeconds: currentActivity.content.state.timerDurationSeconds,
+                            alarmStyle: currentActivity.content.state.alarmStyle
+                        )
+                        await currentActivity.update(
+                            ActivityContent(state: pausedState, staleDate: nil)
+                        )
+                    }
+                    if self.activeSession?.isPaused != true {
+                        self.activeSession = currentSession
+                    }
+                    continue
+                }
+                guard currentSession.timerMode == .stopwatch else { break }
 
                 let now = Date()
                 let refreshedState = TimerActivityAttributes.ContentState(
@@ -901,6 +932,9 @@ final class TimerStore: ObservableObject {
                 await currentActivity.update(
                     ActivityContent(state: refreshedState, staleDate: nil)
                 )
+                if self.activeSession?.isPaused == true {
+                    self.activeSession = currentSession
+                }
             }
 
             guard let self,

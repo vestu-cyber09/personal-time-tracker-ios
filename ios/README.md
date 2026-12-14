@@ -43,10 +43,11 @@ If authorization is denied or AlarmKit is unavailable, Truth falls back to a
 local notification, which follows iPhone notification, Silent Mode, and Focus
 settings.
 Choose vibration-only, a soft sound, a hard clock sound, or a sea sound in the
-Estimate sheet. While Truth is open, the selected sound plays three times or
-vibration taps five times. If the estimate alarm starts while Truth is open and
-the app then backgrounds, it schedules an immediate notification handoff so
-iOS can continue alerting after foreground audio is suspended.
+Estimate sheet; vibration-only is the default. While Truth is open, the selected
+sound plays three times or vibration taps five times. If the estimate alarm
+starts while Truth is open and the app then backgrounds, it schedules an
+immediate notification handoff so iOS can continue alerting after foreground
+audio is suspended.
 Background notifications include visible text and the selected sound (three
 repeats) when notification fallback is in use.
 If the custom sound cannot be scheduled, it uses the iPhone's default
