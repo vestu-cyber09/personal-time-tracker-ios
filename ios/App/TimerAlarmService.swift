@@ -6,7 +6,7 @@ import UIKit
 import UserNotifications
 
 @MainActor
-final class TimerAlarmService: ObservableObject, AVAudioPlayerDelegate {
+final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = TimerAlarmService()
     private static let completionAlarmPlayCount = 3
 
@@ -22,7 +22,9 @@ final class TimerAlarmService: ObservableObject, AVAudioPlayerDelegate {
     private var alarmUpdatesTask: Task<Void, Never>?
     private var outputVolumeObservation: NSKeyValueObservation?
 
-    private init() {}
+    private override init() {
+        super.init()
+    }
 
     func configure() {
         notificationCenter.delegate = nil
