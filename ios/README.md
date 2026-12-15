@@ -9,10 +9,11 @@ VESTU website is not part of this project.
 - Run one timer at a time, with paused sessions resumable after tracking another activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
 - Hear or feel the estimate alert until it is stopped, without ending overtime tracking
-- See fixed Stopwatch and Timer SVG icons in the compact Dynamic Island
+- See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
-- Tap a Daily time bar to open its hourly activity breakdown; tap an activity to view its session details
+- Open full-screen Daily time and Sleep charts with pinch-to-zoom; tap a Time
+  chart day for its hourly breakdown and an activity to view its session details
 - Preserve active timers locally and retry queued changes when syncing
 - View time summaries, category distribution, daily totals, activity timeline,
   recent sessions, and date-range filters

@@ -273,6 +273,8 @@ function makeSleepSheet(headers, existingRow = []) {
   const headers = [];
   const charts = [];
   const builtCharts = [];
+  let targetContent = false;
+  let compactSectionContents = 'empty';
   const oldSectionValues = Array.from({ length: 13 }, () => Array(8).fill(''));
   oldSectionValues[0][0] = 'Productivity classification (selected period)';
   oldSectionValues[10][0] = 'Morning routine analysis (selected period)';
@@ -282,11 +284,18 @@ function makeSleepSheet(headers, existingRow = []) {
       return {
         getValue() { return values.get(key) ?? ''; },
         getValues() {
-          if (key === 'AG11:AJ11') {
+          if (key === 'AG11:AK11') {
             return [headers.slice()];
           }
           if (key === 'AG10:AL377') {
             return Array.from({ length: 368 }, () => Array(6).fill(''));
+          }
+          if (key === 'AM1:AT6') {
+            const rows = Array.from({ length: 6 }, () => Array(8).fill(''));
+            if (targetContent) {
+              rows[0][0] = 'Existing user content';
+            }
+            return rows;
           }
           if (key === 'A75:H87') {
             return ['productivity-analytics-v1', 'productivity-analytics-v2',
@@ -296,13 +305,20 @@ function makeSleepSheet(headers, existingRow = []) {
               : Array.from({ length: 13 }, () => Array(8).fill(''));
           }
           if (key === 'A55:H67') {
-            return Array.from({ length: 13 }, () => Array(8).fill(''));
+            const rows = Array.from({ length: 13 }, () => Array(8).fill(''));
+            if (compactSectionContents === 'expected') {
+              rows[0][0] = 'Productivity classification (selected period)';
+              rows[10][0] = 'Morning routine analysis (selected period)';
+            } else if (compactSectionContents === 'unexpected') {
+              rows[0][0] = 'Unrelated user data';
+            }
+            return rows;
           }
           return [[]];
         },
         setValue(value) { values.set(key, value); return this; },
         setValues(rows) {
-          if (key === 'AG11:AJ11') {
+          if (key === 'AG11:AK11') {
             headers.splice(0, headers.length, ...rows[0]);
           }
           return this;
@@ -376,10 +392,18 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.initializeDashboardProductivitySection_(dashboard);
 
-  assert.equal(values.get('AL10'), 'productivity-analytics-v7');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v9');
   assert.equal(charts.length, 0);
   assert.equal(builtCharts.length, 0);
-  assert.equal(values.get('AM55:AT55'), 'Productivity classification (selected period)');
+  assert.equal(values.get('AM1:AT1'), 'Productivity classification (selected period)');
+  assert.equal(values.get('AM65:AR65'), 'Morning routine analysis (selected period)');
+  assert.deepEqual(headers, [
+    'Productive hours',
+    'Unproductive hours',
+    'Personal hours',
+    'Total classified hours',
+    'Untracked hours'
+  ]);
   assert.equal(context.dashboardCategoryColor_('Business'), '#22C55E');
   assert.equal(context.dashboardCategoryColor_('Studies'), '#F28C28');
   assert.equal(context.dashboardCategoryColor_('Family'), '#2563EB');
@@ -390,13 +414,38 @@ function makeSleepSheet(headers, existingRow = []) {
   assert.match(formulas.get('R12C33'), /"Business"/);
   assert.match(formulas.get('R12C34'), /"Entertainment"/);
   assert.match(formulas.get('R12C35'), /"Older custom category"/);
+  assert.match(formulas.get('R12C37'), /N\(\$Z12\)/);
+  assert.match(formulas.get('R3C40'), /"Business"/);
+  assert.match(formulas.get('R3C41'), /\$AK\$55/);
+  assert.match(formulas.get('R3C42'), /\$AG\$12:\$AG\$377/);
+  assert.match(formulas.get('AM6:AT6'), /eligible days/);
   assert.match(formulas.get('AM67'), /'Sleep Log'!\$G\$2:\$G\$5000/);
   assert.match(formulas.get('AK55'), /'Sleep Log'!\$B\$2:\$B\$5000/);
 
   values.set('AL10', 'productivity-analytics-v4');
   context.initializeDashboardProductivitySection_(dashboard);
-  assert.equal(values.get('AL10'), 'productivity-analytics-v7');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v9');
   assert.equal(charts.length, 0);
+
+  values.set('AL10', 'productivity-analytics-v5');
+  compactSectionContents = 'expected';
+  context.initializeDashboardProductivitySection_(dashboard);
+  assert.equal(values.get('AL10'), 'productivity-analytics-v9');
+
+  values.set('AL10', 'productivity-analytics-v5');
+  compactSectionContents = 'unexpected';
+  assert.throws(
+    () => context.initializeDashboardProductivitySection_(dashboard),
+    /analytics columns contain existing data and were left unchanged/
+  );
+
+  compactSectionContents = 'empty';
+  values.set('AL10', 'productivity-analytics-v8');
+  targetContent = true;
+  assert.throws(
+    () => context.initializeDashboardProductivitySection_(dashboard),
+    /analytics columns contain existing data and were left unchanged/
+  );
 }
 
 {
@@ -409,8 +458,8 @@ function makeSleepSheet(headers, existingRow = []) {
       return {
         getValue() { return values.get(key) ?? ''; },
         getValues() {
-          if (key === 'AM45:AT53') {
-            return Array.from({ length: 9 }, () => Array(8).fill(''));
+          if (key === 'Q1:W10') {
+            return Array.from({ length: 10 }, () => Array(7).fill(''));
           }
           return [[]];
         },
@@ -437,18 +486,49 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.initializeDashboardSleepSection_(dashboard);
 
-  assert.equal(values.get('AM45:AT45'), 'Sleep & productivity (selected period)');
-  assert.equal(values.get('AF10'), 'sleep-productivity-v2');
-  assert.match(formulas.get('R51C40'), /\$AM51/);
+  assert.equal(values.get('Q1:W1'), 'Sleep & productivity (selected period)');
+  assert.equal(values.get('AF10'), 'sleep-productivity-v3');
+  assert.match(formulas.get('Q3:R3'), /AVERAGE\(FILTER\('Sleep Log'!\$D\$2:\$D\$5000\/60/);
+  assert.match(formulas.get('S3:T3'), /COUNTUNIQUE\(FILTER\('Sleep Log'/);
+  assert.match(formulas.get('S3:T3'), /MAX\(FILTER\('Sleep Log'/);
+  assert.match(formulas.get('U3:W3'), /MIN\(FILTER\('Sleep Log'/);
+  assert.match(formulas.get('S5:T5'), /COUNTUNIQUE\(FILTER\('Sleep Log'/);
+  assert.match(formulas.get('U5:W5'), /AVERAGE\(FILTER\(\$AK\$12:\$AK\$377/);
+  assert.match(formulas.get('T8:V8'), /\$Q8/);
+  assert.match(formulas.get('W8'), /COUNTIF\(\$AB\$12:\$AB\$377,\$Q8\)/);
+}
+
+{
+  const context = makeContext();
+  const dashboard = {
+    getRange(range) {
+      return {
+        getValue() {
+          return range === 'Q1' ? 'Existing user content' : '';
+        },
+        getValues() {
+          return range === 'Q1:W10'
+            ? [['Existing user content', '', '', '', '', '', '']]
+            : [[]];
+        }
+      };
+    }
+  };
+
+  assert.throws(
+    () => context.initializeDashboardSleepSection_(dashboard),
+    /Q1 analytics area contains existing data and was left unchanged/
+  );
 }
 
 {
   const context = makeContext();
   const clearedRanges = [];
   const values = new Map([
-    ['AF10', 'sleep-productivity-v2'],
+    ['AF10', 'sleep-productivity-v3'],
     ['A45', 'Sleep & productivity (selected period)'],
-    ['AL10', 'productivity-analytics-v7'],
+    ['AM45', 'Sleep & productivity (selected period)'],
+    ['AL10', 'productivity-analytics-v9'],
     ['A55', 'Productivity classification (selected period)'],
     ['A65', 'Morning routine analysis (selected period)']
   ]);
@@ -465,7 +545,7 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.clearLegacyDashboardAnalytics_(dashboard);
 
-  assert.deepEqual(clearedRanges, ['A45:H53', 'A55:H6000']);
+  assert.deepEqual(clearedRanges, ['A45:H53', 'AM45:AT53', 'A55:H6000']);
 }
 
 {

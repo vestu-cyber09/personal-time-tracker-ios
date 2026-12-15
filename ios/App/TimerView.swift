@@ -191,7 +191,9 @@ struct TimerView: View {
     private var timerTab: some View {
         NavigationStack {
             List {
-                if store.activeSession == nil && !isSelectingRecentSessions {
+                if store.activeSession == nil &&
+                    store.pausedSessionsForDisplay.isEmpty &&
+                    !isSelectingRecentSessions {
                     Section {
                         HStack(spacing: 8) {
                             modeButton(
@@ -250,10 +252,6 @@ struct TimerView: View {
                                         .accessibilityLabel("Duration")
                                 }
                             }
-                            Text("Untracked paused time counts as interruption. Other tracked activities do not.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
                             HStack(spacing: 12) {
                                 Button {
                                     Task { await store.togglePause() }
@@ -293,19 +291,19 @@ struct TimerView: View {
                                 .buttonStyle(.borderedProminent)
                             }
 
-                            if activeSession.isPaused {
-                                Button {
-                                    Task { await store.parkPausedSession() }
-                                } label: {
-                                    Label("Track another activity", systemImage: "plus.circle")
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                        .font(.headline)
-                                }
-                                .buttonStyle(.bordered)
-                            }
                         }
                         .padding(.vertical, 8)
-                    } else {
+                        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                            if activeSession.isPaused {
+                                Button {
+                                    Task { await store.togglePause() }
+                                } label: {
+                                    Label("Resume", systemImage: "play.fill")
+                                }
+                                .tint(TrackerTheme.accent)
+                            }
+                        }
+                    } else if store.pausedSessionsForDisplay.isEmpty {
                         if category == ActivityCategory.sleep.rawValue {
                             Text(ActivityCategory.sleepActivityTitle)
                                 .font(.headline)
@@ -348,9 +346,7 @@ struct TimerView: View {
                                 Text("Estimate")
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                Text(timerMode == .stopwatch && !includesEstimate
-                                    ? "Add"
-                                    : estimateDurationLabel)
+                                Text(configuredEstimateSeconds == nil ? "Add" : estimateDurationLabel)
                                     .foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
@@ -360,9 +356,7 @@ struct TimerView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityValue(
-                            timerMode == .stopwatch && !includesEstimate
-                                ? "Not set"
-                                : estimateDurationLabel
+                            configuredEstimateSeconds == nil ? "Not set" : estimateDurationLabel
                         )
                         .sheet(isPresented: $isEstimateSheetPresented) {
                             NavigationStack {
@@ -433,6 +427,12 @@ struct TimerView: View {
                                     }
                                     .buttonStyle(.bordered)
                                     .padding(.horizontal, 12)
+                                    .disabled(
+                                        estimateHours == 0 &&
+                                            estimateMinutes == 0 &&
+                                            estimateSeconds == 0 &&
+                                            !includesEstimate
+                                    )
 
                                     Spacer(minLength: 0)
                                 }
@@ -483,28 +483,32 @@ struct TimerView: View {
                 if !store.pausedSessionsForDisplay.isEmpty {
                     Section("Paused sessions") {
                         ForEach(store.pausedSessionsForDisplay) { session in
-                            Button {
-                                Task { await store.resumePausedSession(id: session.id) }
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(session.activityListTitle)
-                                            .font(.headline)
-                                        Text(session.category)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "play.fill")
-                                        .foregroundStyle(TrackerTheme.accent)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(session.activityListTitle)
+                                        .font(.headline)
+                                    Text(session.category)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                 }
-                                .contentShape(Rectangle())
+                                Spacer()
+                                Image(systemName: "play.fill")
+                                    .foregroundStyle(TrackerTheme.accent)
                             }
-                            .buttonStyle(.plain)
-                            .disabled(store.activeSession != nil)
+                            .contentShape(Rectangle())
+                            .accessibilityElement(children: .combine)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    Task { await store.resumePausedSession(id: session.id) }
+                                } label: {
+                                    Label("Resume", systemImage: "play.fill")
+                                }
+                                .tint(TrackerTheme.accent)
+                                .disabled(store.activeSession != nil)
+                            }
                             .accessibilityHint(
                                 store.activeSession == nil
-                                    ? "Resume this paused session."
+                                    ? "Swipe right to resume this paused session."
                                     : "Stop or pause the current activity before resuming."
                             )
                         }
@@ -761,8 +765,12 @@ struct TimerView: View {
     }
 
     private func finishEstimateSelection() {
+        guard selectedEstimateSeconds != nil else {
+            clearEstimateSelection()
+            return
+        }
         if timerMode == .stopwatch {
-            includesEstimate = selectedEstimateSeconds != nil
+            includesEstimate = true
         }
         isEstimateSheetPresented = false
     }

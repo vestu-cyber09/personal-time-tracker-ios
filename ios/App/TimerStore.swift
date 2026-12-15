@@ -225,21 +225,6 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    func parkPausedSession() async {
-        guard let session = activeSession, session.isPaused else {
-            errorMessage = "Pause the current timer before tracking another activity."
-            return
-        }
-
-        await endLiveActivity(for: session)
-        sessions.removeAll { $0.id == session.id }
-        sessions.insert(session, at: 0)
-        activeSession = nil
-        liveActivity = nil
-        saveState()
-        await synchronize()
-    }
-
     func resumePausedSession(id: String) async {
         guard activeSession == nil,
               let session = sessions.first(where: {

@@ -141,19 +141,13 @@ private struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
     var body: some View {
-        Group {
-            if mode == .stopwatch {
-                StopwatchDial(elapsed: 0, accent: .orange)
-            } else {
-                CountdownDial(
-                    remainingFraction: 1,
-                    remainingDuration: 0,
-                    isRunning: false,
-                    accent: .orange
-                )
-            }
-        }
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .accessibilityHidden(true)
+        Image(mode == .stopwatch ? "StopwatchIslandIcon" : "TimerIslandIcon")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.orange)
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+            .offset(y: mode == .stopwatch ? TimerDialMetrics.verticalOffset : 0)
+            .accessibilityHidden(true)
     }
 }

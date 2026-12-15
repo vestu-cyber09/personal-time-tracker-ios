@@ -422,6 +422,7 @@ function importCompletedSession_(payload) {
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sessionsSheet.getRange(row, 6).setNumberFormat('0.00');
     sessionsSheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
+    writeSessionCalculatedFormulas_(sessionsSheet, row, 1);
 
     const firstSegmentRow = segmentsSheet.getLastRow() + 1;
     segmentsSheet.getRange(firstSegmentRow, 1, importedSegments.length, 4).setValues(

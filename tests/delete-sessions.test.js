@@ -195,7 +195,14 @@ function createSessionSheet(headerRow) {
 
   assert.equal(context.getSessionsSheet_(), sessionSheet);
   assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
-    ['Estimated Duration in Seconds']
+    [
+      'Estimated Duration in Seconds',
+      'Total Elapsed Minutes',
+      'Tracked Time from Segments (Minutes)',
+      'Other Activities During Pauses (Minutes)',
+      'Interruption Minutes',
+      'Over/Under Estimate (Minutes)'
+    ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
   assert.deepEqual(headerRow, [
@@ -208,7 +215,12 @@ function createSessionSheet(headerRow) {
     'Date',
     'Estimated Duration in Minutes',
     'Timer Mode',
-    'Estimated Duration in Seconds'
+    'Estimated Duration in Seconds',
+    'Total Elapsed Minutes',
+    'Tracked Time from Segments (Minutes)',
+    'Other Activities During Pauses (Minutes)',
+    'Interruption Minutes',
+    'Over/Under Estimate (Minutes)'
   ]);
 }
 
@@ -236,13 +248,27 @@ function createSessionSheet(headerRow) {
 
   assert.equal(context.getSessionsSheet_(), sessionSheet);
   assert.deepEqual(JSON.parse(JSON.stringify(writtenHeaders)), [[
-    ['Estimated Duration in Minutes', 'Timer Mode', 'Estimated Duration in Seconds']
+    [
+      'Estimated Duration in Minutes',
+      'Timer Mode',
+      'Estimated Duration in Seconds',
+      'Total Elapsed Minutes',
+      'Tracked Time from Segments (Minutes)',
+      'Other Activities During Pauses (Minutes)',
+      'Interruption Minutes',
+      'Over/Under Estimate (Minutes)'
+    ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
   assert.deepEqual(headerRow.slice(7), [
     'Estimated Duration in Minutes',
     'Timer Mode',
-    'Estimated Duration in Seconds'
+    'Estimated Duration in Seconds',
+    'Total Elapsed Minutes',
+    'Tracked Time from Segments (Minutes)',
+    'Other Activities During Pauses (Minutes)',
+    'Interruption Minutes',
+    'Over/Under Estimate (Minutes)'
   ]);
 }
 

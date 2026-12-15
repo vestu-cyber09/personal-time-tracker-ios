@@ -28,7 +28,12 @@ const SESSION_HEADERS = [
   'Date',
   'Estimated Duration in Minutes',
   'Timer Mode',
-  'Estimated Duration in Seconds'
+  'Estimated Duration in Seconds',
+  'Total Elapsed Minutes',
+  'Tracked Time from Segments (Minutes)',
+  'Other Activities During Pauses (Minutes)',
+  'Interruption Minutes',
+  'Over/Under Estimate (Minutes)'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -286,6 +291,7 @@ function startSession_(payload) {
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
+    writeSessionCalculatedFormulas_(sheet, row, 1);
     segmentsSheet.appendRow([session.id, session.category, startTime, '']);
     const segmentRow = segmentsSheet.getLastRow();
     segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -693,7 +699,7 @@ function getSessionsSheet_() {
     for (let index = firstMissingHeader; index < extraHeaders.length; index += 1) {
       sheet.setColumnWidth(
         legacyHeaderCount + index + 1,
-        extraHeaders[index] === 'Estimated Duration in Seconds' ? 155 : 175
+        extraHeaders[index].length > 32 ? 225 : 175
       );
     }
     if (sheet.getLastRow() > 1) {
@@ -707,8 +713,48 @@ function getSessionsSheet_() {
   const lastRow = sheet.getLastRow();
   if (lastRow > 1) {
     sheet.getRange('D:E').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+    writeSessionCalculatedFormulas_(sheet, 2, lastRow - 1);
   }
   return sheet;
+}
+
+function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
+  if (rowCount <= 0) {
+    return;
+  }
+  const formulas = [];
+  for (let row = firstRow; row < firstRow + rowCount; row += 1) {
+    const sessionEnd = 'IF($E' + row + '="",NOW(),$E' + row + ')';
+    const segmentIds = "'Session Segments'!$A$2:$A$5000";
+    const segmentStarts = "'Session Segments'!$C$2:$C$5000";
+    const rawSegmentEnds = "'Session Segments'!$D$2:$D$5000";
+    const segmentEnds = 'IF(' + rawSegmentEnds + '="",NOW(),' + rawSegmentEnds + ')';
+    const trackedMinutes =
+      'SUMPRODUCT((' + segmentIds + '=$A' + row + ')*(' + segmentStarts + '<' +
+      sessionEnd + ')*(' + segmentEnds + '>$D' + row + ')*' +
+      '(IF(' + segmentEnds + '<' + sessionEnd + ',' + segmentEnds + ',' + sessionEnd + ')' +
+      '-IF(' + segmentStarts + '>$D' + row + ',' + segmentStarts + ',$D' + row + '))*1440)';
+    const otherActivityMinutes =
+      'SUMPRODUCT((' + segmentIds + '<>"")*(' + segmentIds + '<>$A' + row + ')*(' +
+      segmentStarts + '<' + sessionEnd + ')*(' + segmentEnds + '>$D' + row + ')*' +
+      '(IF(' + segmentEnds + '<' + sessionEnd + ',' + segmentEnds + ',' + sessionEnd + ')' +
+      '-IF(' + segmentStarts + '>$D' + row + ',' + segmentStarts + ',$D' + row + '))*1440)';
+    formulas.push([
+      '=IF(OR($A' + row + '="",$D' + row + '=""),"",MAX(0,(' +
+        sessionEnd + '-$D' + row + ')*1440))',
+      '=IF(OR($A' + row + '="",$D' + row + '=""),"",MAX(0,' +
+        trackedMinutes + '))',
+      '=IF(OR($A' + row + '="",$D' + row + '=""),"",MIN(MAX(0,$K' + row +
+        '-$L' + row + '),MAX(0,' + otherActivityMinutes + ')))',
+      '=IF(OR($A' + row + '="",$D' + row + '=""),"",MAX(0,$K' + row +
+        '-$L' + row + '-$M' + row + '))',
+      '=IF(OR($A' + row + '="",AND($H' + row + '="",$J' + row + '="")),"",' +
+        '$L' + row + '-IF($J' + row + '<>"",$J' + row + '/60,N($H' + row + ')))'
+    ]);
+  }
+  sheet.getRange(firstRow, 11, rowCount, 5)
+    .setFormulas(formulas)
+    .setNumberFormat('0.00');
 }
 
 function getOrCreateSleepSheet_(spreadsheet) {
@@ -1383,68 +1429,109 @@ function updateDashboardSummary_(dashboard) {
 
 function initializeDashboardSleepSection_(dashboard) {
   const marker = dashboard.getRange('AF10');
-  if (marker.getValue() === 'sleep-productivity-v2') {
+  if (marker.getValue() === 'sleep-productivity-v3') {
     return;
   }
-  const analyticsValues = dashboard.getRange('AM45:AT53').getValues();
+  const analyticsValues = dashboard.getRange('Q1:W10').getValues();
   const analyticsAreaHasValues = analyticsValues.some(function (row) {
     return row.some(function (value) { return value !== '' && value !== null; });
   });
   if (analyticsAreaHasValues &&
-      dashboard.getRange('AM45').getValue() !== 'Sleep & productivity (selected period)') {
-    throw new Error('The Dashboard analytics area contains existing data and was left unchanged.');
+      dashboard.getRange('Q1').getValue() !== 'Sleep & productivity (selected period)') {
+    throw new Error('The Dashboard Q1 analytics area contains existing data and was left unchanged.');
   }
-  dashboard.getRange('AM45:AT53').breakApart();
-  dashboard.getRange('AM45:AT53').clearContent().clearFormat();
+  const sleepDateRange = "'Sleep Log'!$A$2:$A$5000";
+  const sleepMinutesRange = "'Sleep Log'!$D$2:$D$5000";
+  const selectedSleepFilter = sleepDateRange + '>=$B$5,' +
+    sleepDateRange + '<$D$5';
+  const selectedSleepDayCount =
+    'COUNTUNIQUE(FILTER(' + sleepDateRange + ',' + selectedSleepFilter + '))';
+  const selectedSleepHours =
+    'FILTER(' + sleepMinutesRange + '/60,' + selectedSleepFilter + ')';
+  dashboard.getRange('Q1:W10').breakApart();
+  dashboard.getRange('Q1:W10').clearContent().clearFormat();
 
-  dashboard.getRange('AM45:AT45').merge()
+  dashboard.getRange('Q1:W1').merge()
     .setValue('Sleep & productivity (selected period)')
     .setBackground('#edf1f4')
     .setFontColor('#56616b')
     .setFontWeight('bold');
-  dashboard.getRange('AM46:AN46').merge().setValue('Average sleep');
-  dashboard.getRange('AO46:AP46').merge().setValue('Average productive time');
-  dashboard.getRange('AQ46:AR46').merge().setValue('Days with sleep');
-  dashboard.getRange('AM47:AN48').merge()
-    .setFormula('=IFERROR(AVERAGE($Z$12:$Z$377),"")')
+  dashboard.getRange('Q2:R2').merge().setValue('Average sleep');
+  dashboard.getRange('S2:T2').merge().setValue('Longest sleep');
+  dashboard.getRange('U2:W2').merge().setValue('Shortest sleep');
+  dashboard.getRange('Q3:R3').merge()
+    .setFormula('=IFERROR(AVERAGE(' + selectedSleepHours + '),"")')
     .setNumberFormat('0.00 "h"');
-  dashboard.getRange('AO47:AP48').merge()
+  dashboard.getRange('S3:T3').merge()
+    .setFormula('=IFERROR(IF(' + selectedSleepDayCount + '<2,"",MAX(' +
+      selectedSleepHours + ')),"")')
+    .setNumberFormat('0.00 "h"');
+  dashboard.getRange('U3:W3').merge()
+    .setFormula('=IFERROR(IF(' + selectedSleepDayCount + '<2,"",MIN(' +
+      selectedSleepHours + ')),"")')
+    .setNumberFormat('0.00 "h"');
+  dashboard.getRange('Q4:R4').merge().setValue('Average productive time');
+  dashboard.getRange('S4:T4').merge().setValue('Days with sleep');
+  dashboard.getRange('U4:W4').merge().setValue('Average untracked time');
+  dashboard.getRange('Q5:R5').merge()
     .setFormula('=IFERROR(AVERAGE($AA$12:$AA$377),"")')
     .setNumberFormat('0.00 "h"');
-  dashboard.getRange('AQ47:AR48').merge()
-    .setFormula('=COUNT($Z$12:$Z$377)')
+  dashboard.getRange('S5:T5').merge()
+    .setFormula('=IFERROR(' + selectedSleepDayCount + ',0)')
     .setNumberFormat('0');
-  dashboard.getRange('AM46:AR46')
+  dashboard.getRange('U5:W5').merge()
+    .setFormula(
+      '=IFERROR(AVERAGE(FILTER($AK$12:$AK$377,$X$12:$X$377>=$B$5,' +
+      '$X$12:$X$377<$D$5,(($AJ$12:$AJ$377>0)+($Z$12:$Z$377>0))>0)),"")'
+    )
+    .setNumberFormat('0.00 "h"');
+  dashboard.getRange('Q6:W6').merge()
+    .setValue('Custom ranges: untracked average covers the first 366 days.')
+    .setFontColor('#66717c')
+    .setFontSize(8);
+  dashboard.getRange('Q2:W2')
     .setBackground('#edf1f4')
     .setFontWeight('bold')
     .setHorizontalAlignment('center');
-  dashboard.getRange('AM47:AR48')
+  dashboard.getRange('Q4:W4')
+    .setBackground('#edf1f4')
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center');
+  dashboard.getRange('Q3:W3')
+    .setBackground('#f7f9fa')
+    .setFontSize(15)
+    .setFontWeight('bold')
+    .setHorizontalAlignment('center');
+  dashboard.getRange('Q5:W5')
     .setBackground('#f7f9fa')
     .setFontSize(15)
     .setFontWeight('bold')
     .setHorizontalAlignment('center');
 
-  dashboard.getRange('AM50:AO50').setValues([[
-    'Sleep duration range', 'Avg. productive time (hours)', 'Days'
-  ]]);
-  dashboard.getRange('AM51:AM53').setValues([
+  dashboard.getRange('Q7:S7').merge().setValue('Sleep duration range');
+  dashboard.getRange('T7:V7').merge().setValue('Avg. productive time (hours)');
+  dashboard.getRange('W7').setValue('Days');
+  dashboard.getRange('Q8:S10').breakApart();
+  dashboard.getRange('T8:V10').breakApart();
+  dashboard.getRange('Q8:Q10').setValues([
     ['Less than 6 hours'],
     ['6–8 hours'],
     ['More than 8 hours']
   ]);
   for (let groupIndex = 0; groupIndex < 3; groupIndex += 1) {
-    const row = groupIndex + 51;
-    dashboard.getRange(row, 40).setFormula(
-      '=IFERROR(AVERAGEIF($AB$12:$AB$377,$AM' + row + ',$AA$12:$AA$377),"")'
+    const row = groupIndex + 8;
+    dashboard.getRange('Q' + row + ':S' + row).merge();
+    dashboard.getRange('T' + row + ':V' + row).merge().setFormula(
+      '=IFERROR(AVERAGEIF($AB$12:$AB$377,$Q' + row + ',$AA$12:$AA$377),"")'
     ).setNumberFormat('0.00');
-    dashboard.getRange(row, 41).setFormula(
-      '=COUNTIF($AB$12:$AB$377,$AM' + row + ')'
+    dashboard.getRange('W' + row).setFormula(
+      '=COUNTIF($AB$12:$AB$377,$Q' + row + ')'
     ).setNumberFormat('0');
   }
-  dashboard.getRange('AM50:AO50')
+  dashboard.getRange('Q7:W7')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.getRange('AM50:AO53').setWrap(true);
+  dashboard.getRange('Q7:W10').setWrap(true);
 
   dashboard.getRange('Z11:AB11').setValues([[
     'Sleep (hours)', 'Productive time (hours)', 'Sleep range'
@@ -1467,8 +1554,6 @@ function initializeDashboardSleepSection_(dashboard) {
 
   const firstDailyRow = 12;
   const lastDailyRow = 377;
-  const sleepDateRange = "'Sleep Log'!$A$2:$A$5000";
-  const sleepMinutesRange = "'Sleep Log'!$D$2:$D$5000";
   const sleepHoursFormulas = [];
   const productiveHoursFormulas = [];
   const sleepRangeFormulas = [];
@@ -1509,16 +1594,22 @@ function initializeDashboardSleepSection_(dashboard) {
     .setFontWeight('bold');
   dashboard.hideColumns(24, 15);
 
-  dashboard.getRange('AF10').setValue('sleep-productivity-v2');
+  dashboard.getRange('AF10').setValue('sleep-productivity-v3');
 }
 
 function clearLegacyDashboardAnalytics_(dashboard) {
   const sleepMarker = dashboard.getRange('AF10').getValue();
   const sleepTitle = dashboard.getRange('A45').getValue();
-  if (['sleep-productivity-v1', 'sleep-productivity-v2'].indexOf(sleepMarker) !== -1 &&
+  if (['sleep-productivity-v1', 'sleep-productivity-v2', 'sleep-productivity-v3'].indexOf(sleepMarker) !== -1 &&
       sleepTitle === 'Sleep & productivity (selected period)') {
     dashboard.getRange('A45:H45').breakApart();
     dashboard.getRange('A45:H53').clearContent().clearFormat();
+  }
+  const oldAnalyticsTitle = dashboard.getRange('AM45').getValue();
+  if (['sleep-productivity-v2', 'sleep-productivity-v3'].indexOf(sleepMarker) !== -1 &&
+      oldAnalyticsTitle === 'Sleep & productivity (selected period)') {
+    dashboard.getRange('AM45:AT45').breakApart();
+    dashboard.getRange('AM45:AT53').clearContent().clearFormat();
   }
 
   const productivityTitle = dashboard.getRange('A55').getValue();
@@ -1531,7 +1622,9 @@ function clearLegacyDashboardAnalytics_(dashboard) {
     'productivity-analytics-v4',
     'productivity-analytics-v5',
     'productivity-analytics-v6',
-    'productivity-analytics-v7'
+    'productivity-analytics-v7',
+    'productivity-analytics-v8',
+    'productivity-analytics-v9'
   ];
   if (knownProductivityMarkers.indexOf(productivityMarker) !== -1 &&
       productivityTitle === 'Productivity classification (selected period)' &&
@@ -1543,8 +1636,8 @@ function clearLegacyDashboardAnalytics_(dashboard) {
 }
 
 function ensureDashboardAnalyticsLayout_(dashboard) {
-  if (dashboard.getRange('AF10').getValue() !== 'sleep-productivity-v2' ||
-      dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v7') {
+  if (dashboard.getRange('AF10').getValue() !== 'sleep-productivity-v3' ||
+      dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v9') {
     initializeDashboardSleepSection_(dashboard);
     initializeDashboardProductivitySection_(dashboard);
   }
@@ -1552,16 +1645,24 @@ function ensureDashboardAnalyticsLayout_(dashboard) {
 }
 
 function initializeDashboardProductivitySection_(dashboard) {
-  const marker = 'productivity-analytics-v7';
+  const marker = 'productivity-analytics-v9';
   const markerCell = dashboard.getRange('AL10');
   const existingMarker = markerCell.getValue();
+  const summaryValues = dashboard.getRange('AM1:AT6').getValues();
+  const summaryHasValues = summaryValues.some(function (row) {
+    return row.some(function (value) { return value !== '' && value !== null; });
+  });
+  const summaryIsExpected =
+    dashboard.getRange('AM1').getValue() === 'Productivity classification (selected period)';
   const knownPreviousMarker = [
     'productivity-analytics-v1',
     'productivity-analytics-v2',
     'productivity-analytics-v3',
     'productivity-analytics-v4',
     'productivity-analytics-v5',
-    'productivity-analytics-v6'
+    'productivity-analytics-v6',
+    'productivity-analytics-v7',
+    'productivity-analytics-v8'
   ].indexOf(existingMarker) !== -1;
   const oldSectionValues = dashboard.getRange('A75:H87').getValues();
   const oldSectionHasValues = oldSectionValues.some(function (row) {
@@ -1572,7 +1673,8 @@ function initializeDashboardProductivitySection_(dashboard) {
     compactSectionValues[0][0] === 'Productivity classification (selected period)' &&
     compactSectionValues[10][0] === 'Morning routine analysis (selected period)';
   const currentSectionCanMove =
-    existingMarker === 'productivity-analytics-v6' && compactSectionIsExpected;
+    ['productivity-analytics-v5', 'productivity-analytics-v6'].indexOf(existingMarker) !== -1 &&
+    compactSectionIsExpected;
   const oldSectionIsExpected =
     oldSectionValues[0][0] === 'Productivity classification (selected period)' &&
     oldSectionValues[10][0] === 'Morning routine analysis (selected period)';
@@ -1594,13 +1696,16 @@ function initializeDashboardProductivitySection_(dashboard) {
     const unsafePreviousSection =
       knownPreviousMarker && oldSectionHasValues && !oldSectionIsExpected;
     const unexpectedVisibleData = !knownPreviousMarker && oldSectionHasValues;
-    if ((compactSectionHasValues && !currentSectionCanMove) || unsafePreviousSection ||
+    if ((summaryHasValues && !summaryIsExpected) ||
+        (compactSectionHasValues && !currentSectionCanMove) || unsafePreviousSection ||
         (analyticsSectionHasValues && !analyticsSectionIsExpected) ||
         (!knownPreviousMarker && (hiddenHasValues || unexpectedVisibleData))) {
       throw new Error('The Dashboard analytics columns contain existing data and were left unchanged.');
     }
   }
 
+  dashboard.getRange('AM1:AT6').breakApart();
+  dashboard.getRange('AM1:AT6').clearContent().clearFormat();
   dashboard.getRange('AM55:AT6000').breakApart();
   dashboard.getRange('AM55:AT6000').clearContent().clearFormat();
 
@@ -1618,16 +1723,17 @@ function initializeDashboardProductivitySection_(dashboard) {
     'Productive hours',
     'Unproductive hours',
     'Personal hours',
-    'Total classified hours'
+    'Total classified hours',
+    'Untracked hours'
   ];
-  const existingHeaders = dashboard.getRange('AG11:AJ11').getValues()[0];
+  const existingHeaders = dashboard.getRange('AG11:AK11').getValues()[0];
   if (existingMarker === marker &&
       !helperHeaders.every(function (header, index) {
         return existingHeaders[index] === header;
       })) {
     throw new Error('The Dashboard productivity analytics schema does not match.');
   }
-  dashboard.getRange('AG11:AJ11').setValues([helperHeaders]);
+  dashboard.getRange('AG11:AK11').setValues([helperHeaders]);
   const dailyRows = 366;
   const dailyFormulas = [];
   const personalCategories = getPersonalCategories_().filter(function (category) {
@@ -1653,16 +1759,18 @@ function initializeDashboardProductivitySection_(dashboard) {
   );
   for (let index = 0; index < dailyRows; index += 1) {
     const row = index + 12;
+    const availableHours = 'MAX(0,(MIN($D$5,NOW(),$X' + row + '+1)-MAX($B$5,$X' + row + '))*24)';
     dailyFormulas.push([
       '=IF($X' + row + '="","",' + productiveExpression.replace(/\{row\}/g, row) + ')',
       '=IF($X' + row + '="","",' + unproductiveExpression.replace(/\{row\}/g, row) + ')',
       '=IF($X' + row + '="","",' + personalExpression.replace(/\{row\}/g, row) + ')',
-      '=IF($X' + row + '="","",SUM(AG' + row + ':AI' + row + '))'
+      '=IF($X' + row + '="","",SUM(AG' + row + ':AI' + row + '))',
+      '=IF($X' + row + '="","",MAX(0,' + availableHours + '-N($Z' + row + ')-$AJ' + row + '))'
     ]);
   }
-  dashboard.getRange(12, 33, dailyRows, 4).setFormulas(dailyFormulas);
-  dashboard.getRange('AG11:AJ11').setBackground('#edf1f4').setFontWeight('bold');
-  dashboard.getRange('AG12:AJ377').setNumberFormat('0.000');
+  dashboard.getRange(12, 33, dailyRows, 5).setFormulas(dailyFormulas);
+  dashboard.getRange('AG11:AK11').setBackground('#edf1f4').setFontWeight('bold');
+  dashboard.getRange('AG12:AK377').setNumberFormat('0.000');
 
   const segmentStart = "'Session Segments'!$C$2:$C$5000";
   const segmentEnd = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
@@ -1674,14 +1782,14 @@ function initializeDashboardProductivitySection_(dashboard) {
     rangeEnd + ')-IF(' + sleepStart + '>$B$5,' + sleepStart + ',' + '$B$5))*24)';
   const wakingHours = 'MAX(0,(' + rangeEnd + '-$B$5)*24-' + sleepOverlap + ')';
 
-  dashboard.getRange('AM55:AT55').merge()
+  dashboard.getRange('AM1:AT1').merge()
     .setValue('Productivity classification (selected period)')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.getRange('AM56:AP56').setValues([[
+  dashboard.getRange('AM2:AP2').setValues([[
     'Classification', 'Total time', '% of waking time', 'Average per day'
   ]]).setBackground('#edf1f4').setFontWeight('bold');
-  dashboard.getRange('AM57:AM59').setValues([
+  dashboard.getRange('AM3:AM5').setValues([
     ['Productive'],
     ['Unproductive'],
     ['Personal']
@@ -1690,14 +1798,14 @@ function initializeDashboardProductivitySection_(dashboard) {
     '=IF(OR(NOT(ISNUMBER($B$5)),NOT(ISNUMBER($D$5))),"",'+ wakingHours + ')'
   ).setNumberFormat('0.00');
   const classes = [
-    { row: 57, helperColumn: 'AG' },
-    { row: 58, helperColumn: 'AH' },
-    { row: 59, helperColumn: 'AI' }
+    { row: 3, helperColumn: 'AG' },
+    { row: 4, helperColumn: 'AH' },
+    { row: 5, helperColumn: 'AI' }
   ];
   classes.forEach(function (item) {
-    const classTotals = item.row === 57
+    const classTotals = item.row === 3
       ? buildCategoryHoursExpression_(PRODUCTIVE_CATEGORIES, '$B$5', '$D$5')
-      : item.row === 58
+      : item.row === 4
         ? buildCategoryHoursExpression_(UNPRODUCTIVE_CATEGORIES, '$B$5', '$D$5')
         : buildCategoryHoursExpression_(personalCategories, '$B$5', '$D$5');
     const qualifiedDays = 'COUNTIFS($X$12:$X$377,">="&$B$5,$X$12:$X$377,"<"&$D$5,$AJ$12:$AJ$377,">0")';
@@ -1713,7 +1821,7 @@ function initializeDashboardProductivitySection_(dashboard) {
       item.helperColumn + '$12:$' + item.helperColumn + '$377)/' + qualifiedDays + '/24,"")'
     ).setNumberFormat('[h]:mm:ss');
   });
-  dashboard.getRange('AM61:AT61').merge().setFormula(
+  dashboard.getRange('AM6:AT6').merge().setFormula(
     '=IF(COUNTIF($AJ$12:$AJ$377,">0")=0,"No productivity records in the selected period",' +
     '"Daily averages include "&COUNTIFS($X$12:$X$377,">="&$B$5,$X$12:$X$377,"<"&$D$5,' +
     '$AJ$12:$AJ$377,">0")&" eligible days. Custom-range daily averages include the first 366 days.")'
@@ -1742,8 +1850,8 @@ function initializeDashboardProductivitySection_(dashboard) {
   dashboard.getRange('AN67:AO6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('AP67:AR6000').setNumberFormat('0.00');
   dashboard.getRange('AM65:AR66').setWrap(true);
-  dashboard.getRange('AM55:AP61').setVerticalAlignment('middle');
-  dashboard.getRange('AM56:AP59').setBorder(
+  dashboard.getRange('AM1:AP6').setVerticalAlignment('middle');
+  dashboard.getRange('AM2:AP5').setBorder(
     true, true, true, true, true, true, '#d6dce1', SpreadsheetApp.BorderStyle.SOLID
   );
   dashboard.getRange('E4').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');

@@ -42,7 +42,6 @@ struct TimeTrackerLiveActivity: Widget {
                 alignment: .leading
             )
             .padding(.leading, 16)
-            .padding(.trailing, 16)
             .activityBackgroundTint(Color(uiColor: .systemBackground))
             .activitySystemActionForegroundColor(.primary)
         } dynamicIsland: { context in
@@ -72,6 +71,7 @@ struct TimeTrackerLiveActivity: Widget {
                         .minimumScaleFactor(0.65)
                         .foregroundStyle(accent)
                         .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .center)
                 }
             } compactLeading: {
@@ -115,14 +115,20 @@ struct TimeTrackerLiveActivity: Widget {
         state: TimerActivityAttributes.ContentState,
         accent: Color
     ) -> some View {
-        Image(state.timerDurationSeconds == nil ? "StopwatchIslandIcon" : "TimerIslandIcon")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(accent)
-            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-            .offset(y: state.timerDurationSeconds == nil ? TimerDialMetrics.verticalOffset : 0)
-            .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
+        Group {
+            if state.timerDurationSeconds == nil {
+                StopwatchDial(elapsed: 0, accent: accent)
+            } else {
+                CountdownDial(
+                    remainingFraction: 1,
+                    remainingDuration: 0,
+                    isRunning: false,
+                    accent: accent
+                )
+            }
+        }
+        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+        .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
     }
 
     @ViewBuilder
