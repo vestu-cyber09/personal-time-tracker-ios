@@ -74,10 +74,12 @@ manual runs can opt into that extra build. The Simulator build is validation
 only and is not required to install the IPA on an iPhone. Superseded runs on
 the same branch are cancelled. The workflow does not sign the app or access
 Apple credentials. iPASide can sign and install the unsigned IPA using your
-Apple ID. The workflow uses the `macos-15-intel` runner, which a previous
-workflow in this repository successfully used with Xcode 16.4 and the iOS
-18.5 SDK. It prints the versions actually used. This CI build does not by
-itself certify compatibility with iOS 27.
+Apple ID. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the repeatable GitHub Actions
+and iPASide procedure, including the required Live Activity extension checks.
+The workflow currently uses the `macos-15` runner. A previous workflow in
+this repository successfully used Xcode 16.4 and the iOS 18.5 SDK. It prints
+the versions actually used. This CI build does not by itself certify
+compatibility with iOS 27.
 
 The deployment minimum is iOS 16.2 because this starter uses Apple's
 `ActivityContent` API. The bundle IDs in `project.yml` use `com.skariyan2` as a unique project prefix.
@@ -101,9 +103,10 @@ IPA automatically. From the repository root, run:
 The script waits for the Actions run for the current `main` commit, stops with
 an error if that build fails or times out, and downloads the IPA into a unique
 `BuildArtifacts\ios-build-<commit>-run-<id>` folder. It requires GitHub CLI
-(`gh`) to be installed and authenticated once with `gh auth login`. After
-reconnecting the iPhone, load the downloaded IPA in iPASide and complete
-Apple's signing/install prompts there.
+(`gh`) to be installed and authenticated once with `gh auth login`. Before
+installing it, follow [DEPLOYMENT.md](./DEPLOYMENT.md) and make sure iPASide
+keeps `TimeTrackerLiveActivity.appex`; otherwise the app installs without its
+Lock Screen and Dynamic Island timer.
 
 Before using Google sync, configure the iOS and web OAuth client IDs and the
 Apps Script web app URL in the app configuration, and configure the matching

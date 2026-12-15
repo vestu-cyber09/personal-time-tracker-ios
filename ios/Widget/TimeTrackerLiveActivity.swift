@@ -62,15 +62,14 @@ struct TimeTrackerLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                         .font(.system(
-                            size: 36,
+                            size: 30,
                             weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
                             design: .rounded
                         ))
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.65)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(accent)
-                        .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .center)
                 }
@@ -90,7 +89,7 @@ struct TimeTrackerLiveActivity: Widget {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .frame(minWidth: 50, alignment: .trailing)
+                    .frame(width: 50, alignment: .trailing)
                     .foregroundStyle(compactAccent)
             } minimal: {
                 compactModeIcon(
@@ -274,10 +273,10 @@ struct TimeTrackerLiveActivity: Widget {
 }
 
 enum TimerDialMetrics {
-    static let iconSize: CGFloat = 18
+    static let iconSize: CGFloat = 20
     static let dialSize: CGFloat = 15
-    static let outlineWidth: CGFloat = 1.8
-    static let handWidth: CGFloat = 1.5
+    static let outlineWidth: CGFloat = 2.2
+    static let handWidth: CGFloat = 1.8
     static let handLength: CGFloat = 8
     static let handInnerGap: CGFloat = 1.2
     static let verticalOffset: CGFloat = 1.5

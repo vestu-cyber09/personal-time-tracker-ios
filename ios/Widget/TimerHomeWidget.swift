@@ -140,14 +140,25 @@ private struct TimerHomeWidgetRow: View {
 private struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
-    var body: some View {
+    private var glyph: some View {
         Image(mode == .stopwatch ? "StopwatchIslandIcon" : "TimerIslandIcon")
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
             .foregroundStyle(.orange)
-            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-            .offset(y: mode == .stopwatch ? TimerDialMetrics.verticalOffset : 0)
-            .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        ZStack {
+            // Slightly offset copies add weight without altering the vector shape.
+            glyph
+            glyph.offset(x: -0.35)
+            glyph.offset(x: 0.35)
+            glyph.offset(y: -0.35)
+            glyph.offset(y: 0.35)
+        }
+        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+        .offset(y: mode == .stopwatch ? TimerDialMetrics.verticalOffset : 0)
+        .accessibilityHidden(true)
     }
 }
