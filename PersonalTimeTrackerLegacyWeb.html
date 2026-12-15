@@ -694,35 +694,6 @@
         }
       }
 
-      async function togglePauseTracking() {
-        const active = makeViewData().activeSession;
-        if (!active) {
-          return;
-        }
-        if (!state.online) {
-          setStatus('Connect to the internet before pausing or resuming.', 'error');
-          return;
-        }
-
-        state.actionInProgress = true;
-        render();
-        try {
-          const requestedTime = new Date().toISOString();
-          await callServer(
-            active.status === 'Paused' ? 'resumeSession' : 'pauseSession',
-            active.id,
-            requestedTime
-          );
-          await refreshFromCloud();
-          setStatus(active.status === 'Paused' ? 'Timer resumed.' : 'Timer paused.', 'normal');
-        } catch (error) {
-          setStatus('Could not update the timer: ' + error.message, 'error');
-        } finally {
-          state.actionInProgress = false;
-          render();
-        }
-      }
-
       @media (min-width: 700px) {
         .metrics-grid {
           grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1411,6 +1382,15 @@
           }
           const dayStart = new Date(dateString + 'T00:00:00+05:30').getTime();
           const dayEnd = dayStart + 24 * 60 * 60 * 1000;
+          const isSleep = session.category === 'Sleep';
+          if (isSleep) {
+            const wakeUpTime = session.endTime
+              ? new Date(session.endTime)
+              : new Date(nowMilliseconds);
+            if (getKolkataDateString(wakeUpTime) !== dateString) {
+              return [];
+            }
+          }
           return segments.map(function (segment) {
             const segmentStart = new Date(segment.startTime).getTime();
             const segmentEnd = segment.endTime
@@ -1418,8 +1398,8 @@
               : session.status === 'Active'
                 ? nowMilliseconds
                 : segmentStart;
-            const start = Math.max(segmentStart, dayStart);
-            const end = Math.min(segmentEnd, dayEnd);
+            const start = isSleep ? segmentStart : Math.max(segmentStart, dayStart);
+            const end = isSleep ? segmentEnd : Math.min(segmentEnd, dayEnd);
             return end > start
               ? { start: start, end: end, minutes: (end - start) / 60000 }
               : null;
@@ -1550,11 +1530,19 @@
               item.className = 'timeline-item';
               const time = document.createElement('div');
               time.className = 'timeline-time';
-              const startTime = formatClock(new Date(entry.interval.start).toISOString());
+              const startDate = new Date(entry.interval.start);
+              const endDate = new Date(entry.interval.end);
+              const crossesDate = getKolkataDateString(startDate) !==
+                getKolkataDateString(endDate);
+              const startTime = (crossesDate
+                ? formatDate(startDate.toISOString()) + ' '
+                : '') + formatClock(startDate.toISOString());
               const endTime = entry.session.status === 'Active' &&
                 entry.interval.end === nowMilliseconds
                 ? 'Now'
-                : formatClock(new Date(entry.interval.end).toISOString());
+                : (crossesDate
+                  ? formatDate(endDate.toISOString()) + ' '
+                  : '') + formatClock(endDate.toISOString());
               time.textContent = startTime + ' – ' + endTime;
 
               const details = document.createElement('div');
@@ -1962,7 +1950,9 @@
             return b.startTime.localeCompare(a.startTime);
           });
           const activeSession = sessions.find(function (session) {
-            return session.status === 'Active' || session.status === 'Paused';
+            return session.status === 'Active';
+          }) || sessions.find(function (session) {
+            return session.status === 'Paused';
           }) || null;
           const recentlyStopped = sessions.find(function (session) {
             return session.syncPending && session.status === 'Completed';
@@ -2208,6 +2198,35 @@
             } else {
               setStatus('Could not start the session: ' + error.message, 'error');
             }
+          } finally {
+            state.actionInProgress = false;
+            render();
+          }
+        }
+
+        async function togglePauseTracking() {
+          const active = makeViewData().activeSession;
+          if (!active) {
+            return;
+          }
+          if (!state.online) {
+            setStatus('Connect to the internet before pausing or resuming.', 'error');
+            return;
+          }
+
+          state.actionInProgress = true;
+          render();
+          try {
+            const requestedTime = new Date().toISOString();
+            await callServer(
+              active.status === 'Paused' ? 'resumeSession' : 'pauseSession',
+              active.id,
+              requestedTime
+            );
+            await refreshFromCloud();
+            setStatus(active.status === 'Paused' ? 'Timer resumed.' : 'Timer paused.', 'normal');
+          } catch (error) {
+            setStatus('Could not update the timer: ' + error.message, 'error');
           } finally {
             state.actionInProgress = false;
             render();

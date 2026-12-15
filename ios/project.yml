@@ -72,6 +72,8 @@ targets:
         buildPhase: resources
       - path: App/TimerVibrationAlarm.wav
         buildPhase: resources
+      - path: Widget/Assets.xcassets
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.skariyan2.PersonalTimeTracker.LiveActivity

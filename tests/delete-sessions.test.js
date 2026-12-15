@@ -15,7 +15,7 @@ function createHarness(records, segments, sleepRows = []) {
       assert.deepEqual([row, column, rowCount, columnCount], [2, 1, sleepRows.length, 11]);
       return { getValues() { return sleepRows; } };
     },
-    deleteRow(row) { deletedSleepRows.push(row); }
+    deleteRows(startRow, rowCount) { deletedSleepRows.push([startRow, rowCount]); }
   };
   const context = {
     LockService: {
@@ -37,10 +37,10 @@ function createHarness(records, segments, sleepRows = []) {
   vm.runInContext(script, context);
 
   context.getSessionsSheet_ = () => ({
-    deleteRow(row) { deletedRows.push(['session', row]); }
+    deleteRows(startRow, rowCount) { deletedRows.push(['session', startRow, rowCount]); }
   });
   context.getSessionSegmentsSheet_ = () => ({
-    deleteRow(row) { deletedRows.push(['segment', row]); }
+    deleteRows(startRow, rowCount) { deletedRows.push(['segment', startRow, rowCount]); }
   });
   context.readSessionRecords_ = () => records;
   context.readSessionSegments_ = () => segments;
@@ -96,10 +96,10 @@ function createSessionSheet(headerRow) {
   const result = context.deleteCompletedSessions_(['session-one', 'session-two']);
   assert.equal(result.deletedCount, 2);
   assert.deepEqual(deletedRows, [
-    ['segment', 4],
-    ['segment', 2],
-    ['session', 5],
-    ['session', 3]
+    ['segment', 4, 1],
+    ['segment', 2, 1],
+    ['session', 5, 1],
+    ['session', 3, 1]
   ]);
   assert.deepEqual(lockCalls, [['wait', 10000], ['release']]);
 }
@@ -116,7 +116,33 @@ function createSessionSheet(headerRow) {
 
   const result = context.deleteCompletedSessions_(['sleep-one']);
   assert.equal(result.deletedCount, 1);
-  assert.deepEqual(deletedSleepRows, [2]);
+  assert.deepEqual(deletedSleepRows, [[2, 1]]);
+}
+
+{
+  const { context, deletedRows } = createHarness(
+    [
+      { id: 'session-one', status: 'Completed', rowNumber: 3 },
+      { id: 'session-two', status: 'Completed', rowNumber: 4 },
+      { id: 'session-three', status: 'Completed', rowNumber: 5 }
+    ],
+    [
+      { sessionId: 'session-one', rowNumber: 2 },
+      { sessionId: 'session-two', rowNumber: 3 },
+      { sessionId: 'session-three', rowNumber: 4 }
+    ]
+  );
+
+  const result = context.deleteCompletedSessions_([
+    'session-one',
+    'session-two',
+    'session-three'
+  ]);
+  assert.equal(result.deletedCount, 3);
+  assert.deepEqual(deletedRows, [
+    ['segment', 2, 3],
+    ['session', 3, 3]
+  ]);
 }
 
 {

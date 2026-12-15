@@ -13,14 +13,16 @@ func testSession(
     id: String,
     category: String,
     start: Date,
-    end: Date?
+    end: Date?,
+    segments: [TrackedSegment] = []
 ) -> TrackedSession {
     TrackedSession(
         id: id,
         activity: id,
         category: category,
         startedAt: start,
-        endedAt: end
+        endedAt: end,
+        segments: segments
     )
 }
 
@@ -91,6 +93,78 @@ let olderRecordResult = MorningRoutineResolver.resolve(
 precondition(olderRecordResult.firstActivityAt == nextDayActivity.startedAt)
 precondition(olderRecordResult.duration == 16 * 60 * 60 + 10 * 60)
 
+let activityStartedBeforeWake = testSession(
+    id: "ongoing-at-wake",
+    category: "Business",
+    start: wake.addingTimeInterval(-15 * 60),
+    end: wake.addingTimeInterval(10 * 60)
+)
+let ongoingActivityResult = MorningRoutineResolver.resolve(
+    after: wake,
+    sessions: [activityStartedBeforeWake],
+    now: now
+)
+precondition(ongoingActivityResult.firstActivityAt == wake)
+
+let resumedBusinessEnd = wake.addingTimeInterval(30 * 60)
+let resumedBusiness = testSession(
+    id: "resumed-business",
+    category: "Business",
+    start: wake.addingTimeInterval(-30 * 60),
+    end: resumedBusinessEnd,
+    segments: [
+        TrackedSegment(
+            startedAt: wake.addingTimeInterval(-30 * 60),
+            endedAt: wake.addingTimeInterval(-20 * 60)
+        ),
+        TrackedSegment(
+            startedAt: wake.addingTimeInterval(10 * 60),
+            endedAt: resumedBusinessEnd
+        )
+    ]
+)
+let resumedBusinessResult = MorningRoutineResolver.resolve(
+    after: wake,
+    sessions: [resumedBusiness],
+    now: now
+)
+precondition(resumedBusinessResult.firstActivityAt == wake.addingTimeInterval(10 * 60))
+
+let interruptionStart = wake.addingTimeInterval(60 * 60)
+let interruptionEnd = interruptionStart.addingTimeInterval(30 * 60)
+let interruptedBusiness = testSession(
+    id: "interrupted-business",
+    category: "Business",
+    start: interruptionStart,
+    end: interruptionEnd,
+    segments: [
+        TrackedSegment(
+            startedAt: interruptionStart,
+            endedAt: interruptionStart.addingTimeInterval(10 * 60)
+        ),
+        TrackedSegment(
+            startedAt: interruptionStart.addingTimeInterval(20 * 60),
+            endedAt: interruptionEnd
+        )
+    ]
+)
+let recordedEntertainment = testSession(
+    id: "recorded-entertainment",
+    category: "Entertainment",
+    start: interruptionStart.addingTimeInterval(10 * 60),
+    end: interruptionStart.addingTimeInterval(20 * 60),
+    segments: [
+        TrackedSegment(
+            startedAt: interruptionStart.addingTimeInterval(10 * 60),
+            endedAt: interruptionStart.addingTimeInterval(20 * 60)
+        )
+    ]
+)
+precondition(interruptedBusiness.interruption(at: interruptionEnd) == 10 * 60)
+precondition(
+    interruptedBusiness.interruption(at: interruptionEnd, excluding: [recordedEntertainment]) == 0
+)
+
 let invalidSession = testSession(
     id: "invalid",
     category: "Business",
@@ -151,6 +225,9 @@ precondition(TimerClockFormatter.stopwatchSeconds(from: .infinity) == "0:00")
 precondition(TimerClockFormatter.compactStopwatch(from: 4.88) == "0:04")
 precondition(TimerClockFormatter.compactStopwatch(from: 65.71) == "1:05")
 precondition(TimerClockFormatter.compactStopwatch(from: 3_600.07) == "1:00:00")
+precondition(TimerClockFormatter.timerCountdown(from: 0) == "0:00")
+precondition(TimerClockFormatter.timerCountdown(from: 63) == "1:03")
+precondition(TimerClockFormatter.timerCountdown(from: 3_603) == "1:00:03")
 
 var chartZoom = ChartZoomState()
 let chartStart = 0.0

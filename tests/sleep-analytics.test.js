@@ -113,6 +113,61 @@ function makeSleepSheet(headers, existingRow = []) {
 }
 
 {
+  const context = makeContext();
+  context.Utilities.formatDate = date => {
+    return new Date(date.getTime() + 330 * 60 * 1000).toISOString().slice(0, 10);
+  };
+  const sleepStart = new Date('2026-12-10T18:00:00.000Z');
+  const wakeUp = new Date('2026-12-11T02:00:00.000Z');
+  const record = context.sleepRecordFromSession_({
+    id: '11111111-1111-4111-8111-111111111111',
+    category: 'Sleep',
+    startTime: sleepStart,
+    endTime: wakeUp
+  });
+
+  assert.equal(record.wakeUpDate, '2026-12-11');
+  assert.equal(record.durationMinutes, 480);
+  assert.equal(record.sleepStart.getTime(), sleepStart.getTime());
+  assert.equal(record.wakeUp.getTime(), wakeUp.getTime());
+  assert.equal(context.sessionDateFor_('Sleep', sleepStart, wakeUp), '2026-12-11');
+  assert.equal(context.sessionDateFor_('Business', sleepStart, wakeUp), '2026-12-10');
+}
+
+{
+  const context = makeContext();
+  const business = {
+    id: 'business',
+    startTime: '2026-12-11T03:30:00.000Z',
+    endTime: '2026-12-11T04:00:00.000Z',
+    durationMinutes: 20,
+    interruptionMinutes: 10,
+    status: 'Completed',
+    segments: [
+      { startTime: '2026-12-11T03:30:00.000Z', endTime: '2026-12-11T03:40:00.000Z' },
+      { startTime: '2026-12-11T03:50:00.000Z', endTime: '2026-12-11T04:00:00.000Z' }
+    ]
+  };
+  const entertainment = {
+    id: 'entertainment',
+    startTime: '2026-12-11T03:40:00.000Z',
+    endTime: '2026-12-11T03:50:00.000Z',
+    durationMinutes: 10,
+    interruptionMinutes: 0,
+    status: 'Completed',
+    segments: [
+      { startTime: '2026-12-11T03:40:00.000Z', endTime: '2026-12-11T03:50:00.000Z' }
+    ]
+  };
+
+  assert.equal(context.sessionInterruptionMinutes_(business, [business]), 10);
+  assert.equal(
+    context.sessionInterruptionMinutes_(business, [business, entertainment]),
+    0
+  );
+}
+
+{
   const legacyHeaders = [
     'Wake-up Date',
     'Sleep Start',
@@ -204,6 +259,15 @@ function makeSleepSheet(headers, existingRow = []) {
 }
 
 {
+  const context = makeContext();
+  const formula = context.buildSegmentTimelineFormula_('$B$5', '$D$5', true);
+  assert.match(formula, /'Session Segments'!\$C\$2:\$C\$5000/);
+  assert.match(formula, /VLOOKUP/);
+  assert.match(formula, /"Sleep"/);
+  assert.match(formula, /'Session Segments'!\$D\$2:\$D\$5000/);
+}
+
+{
   const formulas = new Map();
   const values = new Map();
   const headers = [];
@@ -259,6 +323,7 @@ function makeSleepSheet(headers, existingRow = []) {
         setBackground() { return this; },
         setFontWeight() { return this; },
         setFontColor() { return this; },
+        setFontFamily() { return this; },
         setFontSize() { return this; },
         setNumberFormat() { return this; },
         setVerticalAlignment() { return this; },
@@ -311,10 +376,10 @@ function makeSleepSheet(headers, existingRow = []) {
 
   context.initializeDashboardProductivitySection_(dashboard);
 
-  assert.equal(values.get('AL10'), 'productivity-analytics-v5');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v7');
   assert.equal(charts.length, 0);
   assert.equal(builtCharts.length, 0);
-  assert.equal(values.get('A55:H55'), 'Productivity classification (selected period)');
+  assert.equal(values.get('AM55:AT55'), 'Productivity classification (selected period)');
   assert.equal(context.dashboardCategoryColor_('Business'), '#22C55E');
   assert.equal(context.dashboardCategoryColor_('Studies'), '#F28C28');
   assert.equal(context.dashboardCategoryColor_('Family'), '#2563EB');
@@ -325,13 +390,82 @@ function makeSleepSheet(headers, existingRow = []) {
   assert.match(formulas.get('R12C33'), /"Business"/);
   assert.match(formulas.get('R12C34'), /"Entertainment"/);
   assert.match(formulas.get('R12C35'), /"Older custom category"/);
-  assert.match(formulas.get('A67'), /'Sleep Log'!\$G\$2:\$G\$5000/);
+  assert.match(formulas.get('AM67'), /'Sleep Log'!\$G\$2:\$G\$5000/);
   assert.match(formulas.get('AK55'), /'Sleep Log'!\$B\$2:\$B\$5000/);
 
   values.set('AL10', 'productivity-analytics-v4');
   context.initializeDashboardProductivitySection_(dashboard);
-  assert.equal(values.get('AL10'), 'productivity-analytics-v5');
+  assert.equal(values.get('AL10'), 'productivity-analytics-v7');
   assert.equal(charts.length, 0);
+}
+
+{
+  const context = makeContext();
+  const values = new Map();
+  const formulas = new Map();
+  const dashboard = {
+    getRange(first, second) {
+      const key = typeof second === 'number' ? `R${first}C${second}` : first;
+      return {
+        getValue() { return values.get(key) ?? ''; },
+        getValues() {
+          if (key === 'AM45:AT53') {
+            return Array.from({ length: 9 }, () => Array(8).fill(''));
+          }
+          return [[]];
+        },
+        setValue(value) { values.set(key, value); return this; },
+        setValues() { return this; },
+        setFormula(formula) { formulas.set(key, formula); return this; },
+        setFormulas() { return this; },
+        merge() { return this; },
+        breakApart() { return this; },
+        clearContent() { return this; },
+        clearFormat() { return this; },
+        setBackground() { return this; },
+        setFontColor() { return this; },
+        setFontWeight() { return this; },
+        setFontSize() { return this; },
+        setHorizontalAlignment() { return this; },
+        setVerticalAlignment() { return this; },
+        setNumberFormat() { return this; },
+        setWrap() { return this; }
+      };
+    },
+    hideColumns() {}
+  };
+
+  context.initializeDashboardSleepSection_(dashboard);
+
+  assert.equal(values.get('AM45:AT45'), 'Sleep & productivity (selected period)');
+  assert.equal(values.get('AF10'), 'sleep-productivity-v2');
+  assert.match(formulas.get('R51C40'), /\$AM51/);
+}
+
+{
+  const context = makeContext();
+  const clearedRanges = [];
+  const values = new Map([
+    ['AF10', 'sleep-productivity-v2'],
+    ['A45', 'Sleep & productivity (selected period)'],
+    ['AL10', 'productivity-analytics-v7'],
+    ['A55', 'Productivity classification (selected period)'],
+    ['A65', 'Morning routine analysis (selected period)']
+  ]);
+  const dashboard = {
+    getRange(range) {
+      return {
+        getValue() { return values.get(range) ?? ''; },
+        breakApart() { return this; },
+        clearContent() { clearedRanges.push(range); return this; },
+        clearFormat() { return this; }
+      };
+    }
+  };
+
+  context.clearLegacyDashboardAnalytics_(dashboard);
+
+  assert.deepEqual(clearedRanges, ['A45:H53', 'A55:H6000']);
 }
 
 {

@@ -261,8 +261,12 @@ enum TimerAlarmNotifications {
         if #available(iOS 26.0, *),
            let alarmID = UUID(uuidString: sessionID) {
             do {
-                if try AlarmManager.shared.alarms.contains(where: { $0.id == alarmID }) {
-                    try AlarmManager.shared.cancel(id: alarmID)
+                if let alarm = try AlarmManager.shared.alarms.first(where: { $0.id == alarmID }) {
+                    if alarm.state == .alerting {
+                        try AlarmManager.shared.stop(id: alarmID)
+                    } else {
+                        try AlarmManager.shared.cancel(id: alarmID)
+                    }
                 }
             } catch {
                 return "The scheduled iPhone alarm could not be cancelled: \(error.localizedDescription)"
@@ -688,8 +692,21 @@ enum TimerActivityController {
         sessionID: UUID,
         activity: Activity<TimerActivityAttributes>?
     ) async throws -> TimerActivityToggleResult {
-        guard var session = try TimerPersistence.loadActiveSession(),
-              UUID(uuidString: session.id) == sessionID else {
+        var session: TrackedSession
+        let storedActiveSession = try TimerPersistence.loadActiveSession()
+        if let storedActiveSession,
+           UUID(uuidString: storedActiveSession.id) == sessionID {
+            session = storedActiveSession
+        } else {
+            let storedSessions = try TimerPersistence.loadSessions()
+            guard let pausedSession = storedSessions.first(where: {
+                UUID(uuidString: $0.id) == sessionID && $0.isPaused && $0.endedAt == nil
+            }) else {
+                throw TimerPersistenceError.activeSessionNotFound
+            }
+            session = pausedSession
+        }
+        guard UUID(uuidString: session.id) == sessionID else {
             throw TimerPersistenceError.activeSessionNotFound
         }
 
@@ -745,6 +762,14 @@ enum TimerActivityController {
 
         let activeSessionData = try TimerPersistence.encodeActiveSession(session)
         UserDefaults.standard.set(activeSessionData, forKey: TimerPersistence.activeSessionKey)
+        if !session.isPaused {
+            let storedSessions = try TimerPersistence.loadSessions()
+                .filter { $0.id != session.id }
+            UserDefaults.standard.set(
+                try JSONEncoder().encode(storedSessions),
+                forKey: TimerPersistence.sessionsKey
+            )
+        }
         if session.isPaused {
             if let message = TimerAlarmNotifications.cancel(sessionID: session.id) {
                 notificationResult = .failed(message)

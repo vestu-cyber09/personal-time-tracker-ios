@@ -215,21 +215,24 @@ function getTimerAppData_() {
       return toSessionObject_(record, sessionSegmentsFor_(segmentRecords, record.id));
     }).sort(function (a, b) {
       return b.startTime.localeCompare(a.startTime);
+    }).map(function (session, index, allSessions) {
+      return Object.assign({}, session, {
+        interruptionMinutes: sessionInterruptionMinutes_(session, allSessions)
+      });
     });
     const dashboard = SpreadsheetApp.openById(SPREADSHEET_ID)
       .getSheetByName(DASHBOARD_SHEET_NAME);
     if (!dashboard) {
       throw new Error('The Dashboard sheet was not found.');
     }
-    if (dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v5') {
-      initializeDashboardProductivitySection_(dashboard);
-    }
+    ensureDashboardAnalyticsLayout_(dashboard);
+    initializeDashboardSessionViews_(dashboard);
     const activeSessions = sessions.filter(function (session) {
-      return session.status === 'Active' || session.status === 'Paused';
+      return session.status === 'Active';
     });
 
     if (activeSessions.length > 1) {
-      throw new Error('The Sessions sheet contains more than one active or paused session.');
+      throw new Error('The Sessions sheet contains more than one active session.');
     }
 
     return {
@@ -300,7 +303,8 @@ function resumeSession_(sessionId, requestedResumeTime) {
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
     const segmentRecords = readSessionSegments_(segmentsSheet);
-    const record = readSessionRecords_(sessionsSheet, segmentRecords).find(function (item) {
+    const records = readSessionRecords_(sessionsSheet, segmentRecords);
+    const record = records.find(function (item) {
       return item.id === sessionId;
     });
 
@@ -312,6 +316,9 @@ function resumeSession_(sessionId, requestedResumeTime) {
     }
     if (record.status !== 'Paused') {
       throw new Error('The requested session is not paused.');
+    }
+    if (records.some(function (item) { return item.status === 'Active'; })) {
+      throw new Error('Pause or stop the running activity before resuming this session.');
     }
 
     const resumeTime = requestedResumeTime === undefined
@@ -398,7 +405,7 @@ function importCompletedSession_(payload) {
       return toSessionObject_(existing, sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId));
     }
 
-    const sessionDate = Utilities.formatDate(startTime, TIME_ZONE, 'yyyy-MM-dd');
+    const sessionDate = sessionDateFor_(sessionInput.category, startTime, endTime);
     sessionsSheet.appendRow([
       sessionId,
       sessionInput.activity,
@@ -517,10 +524,10 @@ function refreshActiveSessionDuration_(sessionId) {
     const segmentRecords = readSessionSegments_(segmentsSheet);
     const records = readSessionRecords_(sessionsSheet, segmentRecords);
     const activeRecords = records.filter(function (record) {
-      return record.status === 'Active' || record.status === 'Paused';
+      return record.status === 'Active';
     });
     if (activeRecords.length > 1) {
-      throw new Error('The Sessions sheet contains more than one active or paused session.');
+      throw new Error('The Sessions sheet contains more than one active session.');
     }
 
     const record = sessionId === undefined

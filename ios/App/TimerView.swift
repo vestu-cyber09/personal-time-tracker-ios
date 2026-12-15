@@ -17,10 +17,24 @@ struct TimerView: View {
         case settings
     }
 
+    private struct RecentSessionEntry: Identifiable {
+        let session: TrackedSession
+        let start: Date
+        let end: Date
+
+        var id: String { "\(session.id)-\(start.timeIntervalSince1970)" }
+        var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
+        var date: Date {
+            session.category.caseInsensitiveCompare("Sleep") == .orderedSame
+                ? (session.endedAt ?? end)
+                : start
+        }
+    }
+
     private struct RecentSessionDayGroup: Identifiable {
         let id: String
         let date: Date
-        let sessions: [TrackedSession]
+        let entries: [RecentSessionEntry]
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -80,25 +94,41 @@ struct TimerView: View {
         .tint(TrackerTheme.accent)
         .safeAreaInset(edge: .top, spacing: 0) {
             if alarmService.isAlertPlaying || alarmService.playbackError != nil {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 8) {
                     if alarmService.isAlertPlaying {
-                        HStack {
-                            Label(
-                                store.activeSession?.timerMode == .stopwatch
-                                    ? "Estimate reached"
-                                    : "Timer complete",
-                                systemImage: "bell.badge.fill"
-                            )
-                                .font(.headline)
-                            Spacer()
-                            Button("Stop alert") {
-                                alarmService.stopAlert()
+                        HStack(spacing: 12) {
+                            Image(systemName: "alarm.fill")
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(.blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Truth")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.blue)
+                                Text("Estimate reached")
+                                    .font(.headline.weight(.semibold))
+                                    .foregroundStyle(.blue)
                             }
-                            .font(.subheadline.weight(.semibold))
+                            Spacer(minLength: 8)
+                            Button {
+                                alarmService.stopAlert()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 18, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 44, height: 44)
+                                    .background(.white.opacity(0.16), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Stop alert")
                         }
-                        Text("The session keeps counting overtime.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 8)
+                        .background(.black, in: Capsule())
+                        .overlay {
+                            Capsule()
+                                .stroke(.white.opacity(0.08), lineWidth: 1)
+                        }
                     }
                     if let playbackError = alarmService.playbackError {
                         HStack(alignment: .top) {
@@ -110,11 +140,14 @@ struct TimerView: View {
                             }
                             .font(.caption.weight(.semibold))
                         }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.regularMaterial)
                     }
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.regularMaterial)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
         }
         .onOpenURL { url in
@@ -217,7 +250,7 @@ struct TimerView: View {
                                         .accessibilityLabel("Duration")
                                 }
                             }
-                            Text("Paused time is recorded as interruption.")
+                            Text("Untracked paused time counts as interruption. Other tracked activities do not.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
 
@@ -244,6 +277,7 @@ struct TimerView: View {
                                     Task {
                                         if await store.stop() != nil {
                                             activity = ""
+                                            clearEstimateSelection()
                                         }
                                     }
                                 } label: {
@@ -257,6 +291,17 @@ struct TimerView: View {
                                     .font(.headline)
                                 }
                                 .buttonStyle(.borderedProminent)
+                            }
+
+                            if activeSession.isPaused {
+                                Button {
+                                    Task { await store.parkPausedSession() }
+                                } label: {
+                                    Label("Track another activity", systemImage: "plus.circle")
+                                        .frame(maxWidth: .infinity, minHeight: 44)
+                                        .font(.headline)
+                                }
+                                .buttonStyle(.bordered)
                             }
                         }
                         .padding(.vertical, 8)
@@ -435,6 +480,36 @@ struct TimerView: View {
                         )
                     }
                 }
+                if !store.pausedSessionsForDisplay.isEmpty {
+                    Section("Paused sessions") {
+                        ForEach(store.pausedSessionsForDisplay) { session in
+                            Button {
+                                Task { await store.resumePausedSession(id: session.id) }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(session.activityListTitle)
+                                            .font(.headline)
+                                        Text(session.category)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "play.fill")
+                                        .foregroundStyle(TrackerTheme.accent)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(store.activeSession != nil)
+                            .accessibilityHint(
+                                store.activeSession == nil
+                                    ? "Resume this paused session."
+                                    : "Stop or pause the current activity before resuming."
+                            )
+                        }
+                    }
+                }
                 Section("Recent sessions") {
                     if recentSessions.isEmpty {
                         Text(store.pendingSessionDeletionIDs.isEmpty
@@ -449,7 +524,8 @@ struct TimerView: View {
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
 
-                            ForEach(group.sessions) { session in
+                            ForEach(group.entries) { entry in
+                                let session = entry.session
                                 SwipeToDeleteRow(
                                     isEnabled: !isSelectingRecentSessions &&
                                         !store.isCommittingSessionDeletion,
@@ -469,12 +545,14 @@ struct TimerView: View {
                                                 )
                                         }
                                         VStack(spacing: 3) {
-                                            Text(TrackerCalendar.formatClock(session.startedAt))
-                                            Text(
-                                                TrackerCalendar.formatClock(
-                                                    session.endedAt ?? session.startedAt
-                                                )
-                                            )
+                                            let crossesDate = !TrackerCalendar.calendar
+                                                .isDate(entry.start, inSameDayAs: entry.end)
+                                            Text(crossesDate
+                                                ? TrackerCalendar.formatActivityTimestamp(entry.start)
+                                                : TrackerCalendar.formatClock(entry.start))
+                                            Text(crossesDate
+                                                ? TrackerCalendar.formatActivityTimestamp(entry.end)
+                                                : TrackerCalendar.formatClock(entry.end))
                                         }
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
@@ -487,7 +565,7 @@ struct TimerView: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                         Spacer(minLength: 0)
-                                        Text(TrackerCalendar.formatDuration(session.duration))
+                                        Text(TrackerCalendar.formatDuration(entry.duration))
                                             .font(.caption.monospacedDigit())
                                     }
                                     .padding(.vertical, 4)
@@ -569,7 +647,7 @@ struct TimerView: View {
             .animation(.easeInOut(duration: 0.18), value: store.pendingSessionDeletionIDs)
             .refreshable { await store.synchronize() }
             .sheet(item: $selectedRecentSession) { session in
-                SessionSummarySheet(session: session)
+                SessionSummarySheet(session: session, otherSessions: store.sessionsForAnalysis)
                     .presentationDetents([.medium, .large])
             }
         }
@@ -585,8 +663,21 @@ struct TimerView: View {
         }
     }
 
-    private var recentSessions: [TrackedSession] {
-        store.sessionsForDisplay.sorted { $0.startedAt > $1.startedAt }
+    private var recentSessions: [RecentSessionEntry] {
+        store.sessionsForDisplay
+            .filter { $0.endedAt != nil }
+            .flatMap { session -> [RecentSessionEntry] in
+                let completedSegments = session.segments.compactMap { segment -> RecentSessionEntry? in
+                    guard let end = segment.endedAt, end > segment.startedAt else { return nil }
+                    return RecentSessionEntry(session: session, start: segment.startedAt, end: end)
+                }
+                if !completedSegments.isEmpty {
+                    return completedSegments
+                }
+                guard let end = session.endedAt, end > session.startedAt else { return [] }
+                return [RecentSessionEntry(session: session, start: session.startedAt, end: end)]
+            }
+            .sorted { $0.start > $1.start }
     }
 
     private func showMoreRecentSessions() {
@@ -602,14 +693,14 @@ struct TimerView: View {
         let visibleSessions = Array(recentSessions.prefix(visibleRecentSessionCount))
         let groupedSessions = Dictionary(
             grouping: visibleSessions,
-            by: { TrackerCalendar.dateKey($0.startedAt) }
+            by: { TrackerCalendar.dateKey($0.date) }
         )
-        return groupedSessions.compactMap { dateKey, sessions in
-            guard let firstSession = sessions.first else { return nil }
+        return groupedSessions.compactMap { dateKey, entries in
+            guard let firstEntry = entries.first else { return nil }
             return RecentSessionDayGroup(
                 id: dateKey,
-                date: TrackerCalendar.date(from: dateKey) ?? firstSession.startedAt,
-                sessions: sessions
+                date: TrackerCalendar.date(from: dateKey) ?? firstEntry.date,
+                entries: entries.sorted { $0.start > $1.start }
             )
         }
         .sorted { $0.date > $1.date }

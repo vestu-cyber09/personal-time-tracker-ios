@@ -59,6 +59,19 @@ final class TimerStore: ObservableObject {
         sessions.filter { !pendingSessionDeletionIDs.contains($0.id) }
     }
 
+    var sessionsForAnalysis: [TrackedSession] {
+        guard let activeSession else {
+            return sessionsForDisplay
+        }
+        return sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+    }
+
+    var pausedSessionsForDisplay: [TrackedSession] {
+        sessionsForDisplay
+            .filter { $0.endedAt == nil && $0.isPaused && $0.id != activeSession?.id }
+            .sorted { $0.startedAt > $1.startedAt }
+    }
+
     func setAppIsForeground(_ isForeground: Bool) {
         let wasAppForeground = self.isAppForeground
         isAppForeground = isForeground
@@ -196,6 +209,7 @@ final class TimerStore: ObservableObject {
                 activity: liveActivity
             )
             let completedSession = stopResult.session
+            sessions.removeAll { $0.id == completedSession.id }
             sessions.insert(completedSession, at: 0)
             activeSession = nil
             liveActivity = nil
@@ -208,6 +222,51 @@ final class TimerStore: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             return nil
+        }
+    }
+
+    func parkPausedSession() async {
+        guard let session = activeSession, session.isPaused else {
+            errorMessage = "Pause the current timer before tracking another activity."
+            return
+        }
+
+        await endLiveActivity(for: session)
+        sessions.removeAll { $0.id == session.id }
+        sessions.insert(session, at: 0)
+        activeSession = nil
+        liveActivity = nil
+        saveState()
+        await synchronize()
+    }
+
+    func resumePausedSession(id: String) async {
+        guard activeSession == nil,
+              let session = sessions.first(where: {
+                  $0.id == id && $0.isPaused && $0.endedAt == nil
+              }),
+              let sessionID = UUID(uuidString: session.id) else {
+            errorMessage = "That paused session is no longer available to resume."
+            return
+        }
+
+        do {
+            let result = try await TimerActivityController.togglePause(
+                sessionID: sessionID,
+                activity: nil
+            )
+            sessions.removeAll { $0.id == session.id }
+            activeSession = result.session
+            liveActivity = nil
+            saveState()
+            startLiveActivity(for: result.session)
+            if let message = result.notificationResult.noticeMessage {
+                errorMessage = message
+            }
+            await synchronize()
+        } catch {
+            refreshFromPersistence()
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -417,22 +476,27 @@ final class TimerStore: ObservableObject {
             )
 
             if let localActive = activeSession {
+                let pendingActions = try TimerPersistence.loadPendingActions()
                 if let remoteActive = cloudData.activeSession,
-                   remoteActive.id != localActive.id {
+                   remoteActive.id != localActive.id,
+                   !pendingActions.contains(where: {
+                       $0.type == .pause && $0.sessionID == remoteActive.id
+                   }) {
                     throw GoogleAppsScriptClientError.rejected(
                         "Another session is active in your Google Sheet. Stop or sync that timer before continuing."
                     )
                 }
-                if cloudData.activeSession == nil,
-                   let matchingCompleted = cloudData.sessions.first(where: {
-                       $0.id == localActive.id && $0.status == "Completed"
-                   }) {
+                let matchingRemote = cloudData.sessions.first { $0.id == localActive.id }
+                if matchingRemote?.status == "Completed" {
+                    guard let matchingCompleted = matchingRemote else {
+                        throw GoogleAppsScriptClientError.invalidResponse
+                    }
                     let completed = try makeTrackedSession(from: matchingCompleted)
                     await endLiveActivity(for: completed)
                     sessions.removeAll { $0.id == completed.id }
                     sessions.insert(completed, at: 0)
                     activeSession = nil
-                } else if cloudData.activeSession == nil {
+                } else if matchingRemote == nil && cloudData.activeSession == nil {
                     try await sendStart(for: localActive, idToken: idToken)
                 }
             }
@@ -450,11 +514,10 @@ final class TimerStore: ObservableObject {
             )
 
             if let localActive = activeSession,
-               let remoteActive = cloudData.activeSession,
-               localActive.id == remoteActive.id {
+               let remoteSession = cloudData.sessions.first(where: { $0.id == localActive.id }) {
                 try await reconcilePauseState(
                     local: localActive,
-                    remote: remoteActive,
+                    remote: remoteSession,
                     idToken: idToken
                 )
                 cloudData = try await syncClient.request(
@@ -473,7 +536,15 @@ final class TimerStore: ObservableObject {
 
             let cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
             sessions = cloudSessions
-            activeSession = try cloudData.activeSession.map { try makeTrackedSession(from: $0) }
+            let localPausedSession = activeSession.flatMap { $0.isPaused ? $0 : nil }
+            let remotePausedSession = localPausedSession.flatMap { local in
+                cloudData.sessions.first { $0.id == local.id && $0.status == "Paused" }
+            }
+            if let remotePausedSession {
+                activeSession = try makeTrackedSession(from: remotePausedSession)
+            } else {
+                activeSession = try cloudData.activeSession.map { try makeTrackedSession(from: $0) }
+            }
             categories = ActivityCategory.orderedNames(from: cloudData.categories)
             sleepRecords = cloudData.sleepRecords
             productiveCategories = cloudData.productiveCategories.isEmpty

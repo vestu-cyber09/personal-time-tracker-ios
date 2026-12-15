@@ -130,6 +130,18 @@ enum TimerClockFormatter {
         }
         return "\(seconds)s"
     }
+
+    static func timerCountdown(from duration: TimeInterval) -> String {
+        let safeDuration = min(max(0, duration.isFinite ? duration : 0), 10_000_000_000)
+        let totalSeconds = Int(safeDuration.rounded(.down))
+        let hours = totalSeconds / 3_600
+        let minutes = (totalSeconds % 3_600) / 60
+        let seconds = totalSeconds % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", totalSeconds / 60, seconds)
+    }
 }
 
 struct TrackedSession: Codable, Identifiable {
@@ -207,6 +219,83 @@ struct TrackedSession: Codable, Identifiable {
         max(0, totalElapsed(at: date) - elapsed(at: date))
     }
 
+    func interruption(at date: Date, excluding sessions: [TrackedSession]) -> TimeInterval {
+        let totalInterruption = interruption(at: date)
+        guard totalInterruption > 0, !segments.isEmpty else {
+            return totalInterruption
+        }
+
+        let sessionEnd = min(endedAt ?? date, date)
+        var cursor = startedAt
+        var pausedIntervals: [DateInterval] = []
+        let workIntervals = segments.compactMap { segment -> DateInterval? in
+            let end = min(segment.endedAt ?? (isPaused ? segment.startedAt : date), sessionEnd)
+            guard end > segment.startedAt else { return nil }
+            return DateInterval(start: segment.startedAt, end: end)
+        }
+        .sorted { $0.start < $1.start }
+
+        for interval in workIntervals {
+            let start = max(startedAt, interval.start)
+            let end = min(sessionEnd, interval.end)
+            if start > cursor {
+                pausedIntervals.append(DateInterval(start: cursor, end: start))
+            }
+            cursor = max(cursor, end)
+        }
+        if cursor < sessionEnd {
+            pausedIntervals.append(DateInterval(start: cursor, end: sessionEnd))
+        }
+
+        let otherWorkIntervals = sessions
+            .filter { $0.id != id }
+            .flatMap { session -> [DateInterval] in
+                let sessionIntervals: [DateInterval]
+                if session.segments.isEmpty {
+                    guard !session.isPaused else { return [] }
+                    let end = min(session.endedAt ?? date, date)
+                    sessionIntervals = end > session.startedAt
+                        ? [DateInterval(start: session.startedAt, end: end)]
+                        : []
+                } else {
+                    sessionIntervals = session.segments.compactMap { segment in
+                        let end = min(
+                            segment.endedAt ?? (session.isPaused ? segment.startedAt : date),
+                            date
+                        )
+                        guard end > segment.startedAt else { return nil }
+                        return DateInterval(start: segment.startedAt, end: end)
+                    }
+                }
+                return sessionIntervals
+            }
+
+        let recordedDuringPauses = pausedIntervals.reduce(0.0) { total, pause in
+            let overlaps = otherWorkIntervals.compactMap { interval -> DateInterval? in
+                let start = max(pause.start, interval.start)
+                let end = min(pause.end, interval.end)
+                return end > start ? DateInterval(start: start, end: end) : nil
+            }
+            return total + Self.combinedDuration(of: overlaps)
+        }
+        return max(0, totalInterruption - recordedDuringPauses)
+    }
+
+    private static func combinedDuration(of intervals: [DateInterval]) -> TimeInterval {
+        let sorted = intervals.sorted { $0.start < $1.start }
+        guard var current = sorted.first else { return 0 }
+        var total: TimeInterval = 0
+        for interval in sorted.dropFirst() {
+            if interval.start <= current.end {
+                current = DateInterval(start: current.start, end: max(current.end, interval.end))
+            } else {
+                total += current.duration
+                current = interval
+            }
+        }
+        return total + current.duration
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id
         case activity
@@ -261,14 +350,31 @@ enum MorningRoutineResolver {
                 let category = session.category.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !category.isEmpty,
                       category.caseInsensitiveCompare("Sleep") != .orderedSame,
-                      category.caseInsensitiveCompare("Entertainment") != .orderedSame,
-                      session.startedAt >= wakeUp,
-                      session.startedAt <= now else {
+                      category.caseInsensitiveCompare("Entertainment") != .orderedSame else {
                     return false
                 }
-                return session.elapsed(at: min(now, session.endedAt ?? now)) > 0
+                return true
             }
-            .map(\.startedAt)
+            .flatMap { session -> [Date] in
+                let intervals: [DateInterval]
+                if session.segments.isEmpty {
+                    let end = session.endedAt ?? (session.isPaused ? session.pausedAt : now)
+                    intervals = end.map { $0 > session.startedAt
+                        ? [DateInterval(start: session.startedAt, end: $0)]
+                        : [] } ?? []
+                } else {
+                    intervals = session.segments.compactMap { segment in
+                        let end = segment.endedAt ?? (session.isPaused ? nil : now)
+                        guard let end, end > segment.startedAt else { return nil }
+                        return DateInterval(start: segment.startedAt, end: end)
+                    }
+                }
+                return intervals.compactMap { interval in
+                    let activityAt = max(wakeUp, interval.start)
+                    guard activityAt < interval.end, activityAt <= now else { return nil }
+                    return activityAt
+                }
+            }
             .min()
 
         return MorningRoutineSummary(wakeUp: wakeUp, firstActivityAt: firstActivityAt)
@@ -397,6 +503,7 @@ enum TimerPersistence {
         session.elapsedBeforePause = session.elapsed(at: date)
         session.endedAt = date
         var sessions = try loadSessions()
+        sessions.removeAll { $0.id == session.id }
         sessions.insert(session, at: 0)
         let sessionsData = try JSONEncoder().encode(sessions)
         UserDefaults.standard.set(sessionsData, forKey: sessionsKey)

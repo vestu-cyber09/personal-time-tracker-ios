@@ -16,6 +16,7 @@ struct TimeTrackerLiveActivity: Widget {
                     expandsWidth: false
                 )
                 .frame(width: 108, alignment: .leading)
+                Spacer(minLength: 12)
                 VStack(alignment: .trailing, spacing: 2) {
                     if context.state.timerDurationSeconds != nil {
                         Text(modeLabel(for: context.state))
@@ -33,13 +34,12 @@ struct TimeTrackerLiveActivity: Widget {
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(accent)
                 }
-                .frame(minWidth: 112, alignment: .trailing)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
             }
             .frame(
                 maxWidth: .infinity,
                 minHeight: context.state.timerDurationSeconds == nil ? 64 : 56,
-                alignment: .center
+                alignment: .leading
             )
             .padding(.leading, 16)
             .padding(.trailing, 16)
@@ -71,13 +71,12 @@ struct TimeTrackerLiveActivity: Widget {
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                         .foregroundStyle(accent)
-                        .frame(minWidth: 112, maxWidth: .infinity, alignment: .trailing)
+                        .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .center)
                 }
             } compactLeading: {
-                compactDial(
+                compactModeIcon(
                     state: context.state,
-                    startedAt: context.attributes.startedAt,
                     accent: compactAccent
                 )
                 .frame(width: 20, height: 20)
@@ -94,9 +93,8 @@ struct TimeTrackerLiveActivity: Widget {
                     .frame(minWidth: 50, alignment: .trailing)
                     .foregroundStyle(compactAccent)
             } minimal: {
-                compactDial(
+                compactModeIcon(
                     state: context.state,
-                    startedAt: context.attributes.startedAt,
                     accent: compactAccent
                 )
                 .frame(width: 20, height: 20)
@@ -113,45 +111,18 @@ struct TimeTrackerLiveActivity: Widget {
         state.timerDurationSeconds == nil ? "Stopwatch" : "Timer"
     }
 
-    @ViewBuilder
-    private func compactDial(
+    private func compactModeIcon(
         state: TimerActivityAttributes.ContentState,
-        startedAt: Date,
         accent: Color
     ) -> some View {
-        if let duration = state.timerDurationSeconds {
-            let safeDuration = max(1, duration)
-            if state.isPaused {
-                let remaining = max(0, safeDuration - state.elapsedBeforePause)
-                CountdownDial(
-                    remainingFraction: min(1, remaining / safeDuration),
-                    remainingDuration: 0,
-                    isRunning: false,
-                    accent: accent
-                )
-            } else {
-                let segmentStart = state.segmentStartedAt ?? startedAt
-                let countdownEnd = state.countdownEndDate ??
-                    segmentStart.addingTimeInterval(safeDuration - state.elapsedBeforePause)
-                let remaining = max(0, countdownEnd.timeIntervalSinceNow)
-                CountdownDial(
-                    remainingFraction: min(1, remaining / safeDuration),
-                    remainingDuration: remaining,
-                    isRunning: remaining > 0,
-                    accent: accent
-                )
-                .id(countdownEnd)
-            }
-        } else {
-            StopwatchDial(
-                elapsed: state.elapsedBeforePause,
-                accent: accent,
-                animatesHand: !state.isPaused,
-                segmentStartedAt: state.isPaused
-                    ? nil
-                    : (state.segmentStartedAt ?? startedAt)
-            )
-        }
+        Image(state.timerDurationSeconds == nil ? "StopwatchIslandIcon" : "TimerIslandIcon")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(accent)
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+            .offset(y: state.timerDurationSeconds == nil ? TimerDialMetrics.verticalOffset : 0)
+            .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
     }
 
     @ViewBuilder
@@ -215,8 +186,8 @@ struct TimeTrackerLiveActivity: Widget {
             if state.isPaused {
                 let difference = timerDurationSeconds - state.elapsedBeforePause
                 Text(difference >= 0
-                    ? TimerClockFormatter.string(from: difference)
-                    : "+\(TimerClockFormatter.string(from: -difference))")
+                    ? TimerClockFormatter.timerCountdown(from: difference)
+                    : "+\(TimerClockFormatter.timerCountdown(from: -difference))")
             } else {
                 let segmentStart = state.segmentStartedAt ?? startedAt
                 let countdownEndDate = state.countdownEndDate ??
@@ -304,6 +275,10 @@ enum TimerDialMetrics {
     static let handLength: CGFloat = 8
     static let handInnerGap: CGFloat = 1.2
     static let verticalOffset: CGFloat = 1.5
+}
+
+private enum TimerLiveActivityLayout {
+    static let timeColumnWidth: CGFloat = 160
 }
 
 struct StopwatchDial: View {

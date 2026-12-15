@@ -6,11 +6,10 @@ VESTU website is not part of this project.
 
 ## App features
 
-- Start, pause, resume, and stop one timer, including from the Live Activity
+- Run one timer at a time, with paused sessions resumable after tracking another activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
-- Hear the selected timer sound three times or feel three in-app vibration taps;
-  silence the alarm without ending overtime tracking
-- See a yellow stopwatch hand or countdown dial in the compact Dynamic Island
+- Hear or feel the estimate alert until it is stopped, without ending overtime tracking
+- See fixed Stopwatch and Timer SVG icons in the compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
 - Tap a Daily time bar to open its hourly activity breakdown; tap an activity to view its session details
@@ -19,7 +18,8 @@ VESTU website is not part of this project.
   recent sessions, and date-range filters
 - Swipe or multi-select completed sessions for deletion, with a shared
   three-second Undo window across Session, Time, and Sleep
-- Record sleep duration and quality, and compare sleep with productive time
+- Record sleep duration and quality, assign sleep to the wake-up date in
+  Asia/Kolkata, and compare sleep with productive time
 - Refresh data from the Google Sheet while the app is open
 
 Timer and sleep changes are sent to Apps Script when the action is saved.
@@ -30,10 +30,18 @@ An Apps Script time-driven trigger can update the already-saved active session
 in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
 
-The compact Dynamic Island stopwatch hand receives a one-second ActivityKit
-update while Truth is open. iOS may coalesce these updates, and suspends the app
-in the background, so the custom hand is not guaranteed to keep moving there.
-The system-rendered elapsed-time text can continue updating independently.
+When a timer is paused, choose **Track another activity** to start a separate
+session. The paused session remains available to resume. Each work segment is
+stored and displayed separately; tracked activity during the pause is excluded
+from the original session's interruption time.
+
+Sleep history, statistics, and date filters use the wake-up date in
+Asia/Kolkata. The actual sleep start and wake-up timestamps and duration remain
+unchanged.
+
+The Dynamic Island shows a fixed mode icon; its stopwatch hand and timer
+progress ring do not animate. The system-rendered elapsed-time text continues
+to update independently.
 
 A timer or a stopwatch with an estimate requests notification permission and
 schedules an alert for the estimate; the session keeps counting until stopped.
@@ -44,17 +52,18 @@ or unauthorized; these follow iPhone notification, Silent Mode, and Focus
 settings.
 Choose vibration / buzz, a soft sound, a hard clock sound, or a sea sound in
 the Estimate sheet; vibration / buzz is the default. While Truth is open, the
-selected sound plays three times or vibration taps three times. In the
-background, vibration / buzz uses a bundled vibration-like sound through
+selected sound repeats or vibration taps continue until the alert is stopped.
+In the background, vibration / buzz uses a bundled vibration-like sound through
 AlarmKit only. If AlarmKit is unavailable or unauthorized, no notification
-fallback is scheduled and vibration works only while Truth is open.
-Other background notifications include visible text and the selected sound
-(three repeats) when notification fallback is in use. If a custom sound cannot
-be scheduled, it uses the iPhone's default notification sound.
+fallback is scheduled and vibration works only while Truth is open. Other
+background alerts use AlarmKit when available or a local notification; local
+notifications play their selected sound once. AlarmKit alarms continue until
+stopped from the system alert.
 Notification permissions and iPhone settings, including Focus and mute
 settings, can suppress alerts or sounds, and the app cannot reliably detect
-whether iOS actually played a scheduled sound. Use the in-app Stop alert
-control to silence a foreground alarm without stopping the session.
+whether iOS actually played a scheduled sound. Use the X on the in-app alert
+pill (or lower the volume while Truth is open) to stop a foreground alarm and
+its alert presentation without stopping the session.
 
 ## Build and signing limits
 

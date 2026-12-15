@@ -8,7 +8,7 @@ import UserNotifications
 @MainActor
 final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = TimerAlarmService()
-    private static let completionAlarmPlayCount = 3
+    private static let completionAlertSessionIDKey = "timerCompletionAlertHandledSessionID"
 
     @Published private(set) var isAlertPlaying = false
     @Published private(set) var playbackError: String?
@@ -19,16 +19,19 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
     private var activeNotificationID: String?
     private var activeSessionID: String?
     private var hapticWorkItems: [DispatchWorkItem] = []
+    private var repeatingHapticTask: Task<Void, Never>?
     private var alarmUpdatesTask: Task<Void, Never>?
     private var outputVolumeObservation: NSKeyValueObservation?
+    private var isConfigured = false
 
     private override init() {
         super.init()
     }
 
     func configure() {
+        guard !isConfigured else { return }
+        isConfigured = true
         notificationCenter.delegate = nil
-        guard outputVolumeObservation == nil else { return }
         if #available(iOS 26.0, *) {
             observeAlarmKitUpdates()
         }
@@ -100,6 +103,8 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
     func stopAlert(cancelScheduledAlarm: Bool = true) {
         hapticWorkItems.forEach { $0.cancel() }
         hapticWorkItems.removeAll()
+        repeatingHapticTask?.cancel()
+        repeatingHapticTask = nil
         player?.stop()
         player = nil
         if let activeNotificationID {
@@ -149,6 +154,8 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
     func previewAlarm(style: TimerAlarmStyle) {
         hapticWorkItems.forEach { $0.cancel() }
         hapticWorkItems.removeAll()
+        repeatingHapticTask?.cancel()
+        repeatingHapticTask = nil
         player?.stop()
         player = nil
 
@@ -160,18 +167,19 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
     }
 
     func triggerCompletionAlert(sessionID: String, style: TimerAlarmStyle) {
-        guard activeSessionID != sessionID || !isAlertPlaying else {
+        guard UserDefaults.standard.string(forKey: Self.completionAlertSessionIDKey) != sessionID,
+              (activeSessionID != sessionID || !isAlertPlaying) else {
             return
         }
         if let message = TimerAlarmNotifications.cancel(sessionID: sessionID) {
             playbackError = message
             return
         }
+        UserDefaults.standard.set(sessionID, forKey: Self.completionAlertSessionIDKey)
         beginForegroundAlert(
             notificationID: "foreground-\(sessionID)",
             sessionID: sessionID,
-            alarmStyle: style,
-            playCount: Self.completionAlarmPlayCount
+            alarmStyle: style
         )
     }
 
@@ -213,8 +221,7 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
     private func beginForegroundAlert(
         notificationID: String,
         sessionID: String?,
-        alarmStyle: TimerAlarmStyle,
-        playCount: Int
+        alarmStyle: TimerAlarmStyle
     ) {
         if activeSessionID == sessionID,
            isAlertPlaying,
@@ -227,13 +234,13 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
         playbackError = nil
 
         if alarmStyle == .vibration {
-            scheduleHaptics(ringCount: 3, autoStopsAlert: true)
+            startRepeatingHaptics()
         } else if let soundFileName = alarmStyle.soundFileName {
-            playAlarmSound(fileName: soundFileName, playCount: playCount)
+            playAlarmSound(fileName: soundFileName, playCount: nil)
         }
     }
 
-    private func playAlarmSound(fileName: String, playCount: Int) {
+    private func playAlarmSound(fileName: String, playCount: Int?) {
         do {
             let resourceName = (fileName as NSString).deletingPathExtension
             let fileExtension = (fileName as NSString).pathExtension
@@ -249,7 +256,7 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
             audioSessionIsActive = true
             let alarmPlayer = try AVAudioPlayer(contentsOf: soundURL)
             alarmPlayer.delegate = self
-            alarmPlayer.numberOfLoops = max(0, playCount - 1)
+            alarmPlayer.numberOfLoops = playCount.map { max(0, $0 - 1) } ?? -1
             guard alarmPlayer.prepareToPlay(), alarmPlayer.play() else {
                 throw TimerAlarmPlaybackError.couldNotStart
             }
@@ -288,22 +295,35 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
         }
     }
 
-    private func scheduleHaptics(ringCount: Int, autoStopsAlert: Bool = false) {
+    private func scheduleHaptics(ringCount: Int) {
         let generator = UIImpactFeedbackGenerator(style: .medium)
         generator.prepare()
         for ring in 0..<ringCount {
             let workItem = DispatchWorkItem { [weak self] in
                 generator.impactOccurred()
-                guard autoStopsAlert, ring == ringCount - 1 else { return }
-                Task { @MainActor [weak self] in
-                    self?.stopAlert(cancelScheduledAlarm: false)
-                }
             }
             hapticWorkItems.append(workItem)
             DispatchQueue.main.asyncAfter(
                 deadline: .now() + Double(ring) * 1.5,
                 execute: workItem
             )
+        }
+    }
+
+    private func startRepeatingHaptics() {
+        let generator = UIImpactFeedbackGenerator(style: .medium)
+        generator.prepare()
+        generator.impactOccurred()
+        repeatingHapticTask = Task { [weak self] in
+            while !Task.isCancelled {
+                generator.impactOccurred()
+                do {
+                    try await Task.sleep(nanoseconds: 1_500_000_000)
+                } catch {
+                    return
+                }
+                guard self?.isAlertPlaying == true else { return }
+            }
         }
     }
 }

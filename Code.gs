@@ -133,7 +133,7 @@ function handleDashboardCategoryEdit_(event) {
       editedRange.getNumRows() === 1 &&
       editedRange.getNumColumns() === 1) {
     updateDashboardSummary_(dashboard);
-    initializeDashboardSleepSection_(dashboard);
+    ensureDashboardAnalyticsLayout_(dashboard);
     SpreadsheetApp.flush();
     return;
   }
@@ -252,9 +252,9 @@ function startSession_(payload) {
     }
 
     if (records.some(function (record) {
-      return record.status === 'Active' || record.status === 'Paused';
+      return record.status === 'Active';
     })) {
-      throw new Error('A session is already active. Stop it before starting another.');
+      throw new Error('A session is already running. Pause it before starting another.');
     }
 
     const session = {
@@ -339,10 +339,11 @@ function stopSession_(sessionId, requestedEndTime) {
     }
 
     const activeRecords = records.filter(function (item) {
-      return item.status === 'Active' || item.status === 'Paused';
+      return item.status === 'Active';
     });
-    if (activeRecords.length !== 1) {
-      throw new Error('The Sessions sheet does not contain exactly one active session.');
+    if (activeRecords.length > 1 ||
+        (record.status === 'Active' && activeRecords.length !== 1)) {
+      throw new Error('The Sessions sheet does not contain exactly one running session.');
     }
 
     const endTime = requestedEndTime === undefined
@@ -363,10 +364,11 @@ function stopSession_(sessionId, requestedEndTime) {
     }
 
     const durationMinutes = elapsedMilliseconds / 60000;
+    const sessionDate = sessionDateFor_(record.category, record.startTime, endTime);
     sheet.getRange(record.rowNumber, 5, 1, 3).setValues([[
       endTime,
       durationMinutes,
-      record.date
+      sessionDate
     ]]);
     sheet.getRange(record.rowNumber, 5).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sheet.getRange(record.rowNumber, 6).setNumberFormat('0.00');
@@ -376,6 +378,7 @@ function stopSession_(sessionId, requestedEndTime) {
     const completedRecord = Object.assign({}, record, {
       endTime: endTime,
       durationMinutes: durationMinutes,
+      date: sessionDate,
       status: 'Completed'
     });
     syncCompletedSleepRecord_(completedRecord);
@@ -415,10 +418,9 @@ function deleteCompletedSessions_(sessionIds) {
     });
 
     const sessionIdSet = new Set(uniqueIds);
-    const segmentRowsToDelete = readSessionSegments_(segmentsSheet)
+    const segmentRowsToDelete = segmentRecords
       .filter(function (segment) { return sessionIdSet.has(segment.sessionId); })
-      .map(function (segment) { return segment.rowNumber; })
-      .sort(function (a, b) { return b - a; });
+      .map(function (segment) { return segment.rowNumber; });
 
     const sleepSessionIds = new Set(recordsToDelete
       .filter(function (record) {
@@ -447,23 +449,45 @@ function deleteCompletedSessions_(sessionIds) {
       }
     }
 
-    segmentRowsToDelete.forEach(function (rowNumber) {
-      segmentsSheet.deleteRow(rowNumber);
-    });
-    sleepRowsToDelete.forEach(function (rowNumber) {
-      sleepSheet.deleteRow(rowNumber);
-    });
-
-    recordsToDelete
-      .map(function (record) { return record.rowNumber; })
-      .sort(function (a, b) { return b - a; })
-      .forEach(function (rowNumber) { sessionsSheet.deleteRow(rowNumber); });
+    deleteRowsInBatches_(segmentsSheet, segmentRowsToDelete);
+    if (sleepSheet) {
+      deleteRowsInBatches_(sleepSheet, sleepRowsToDelete);
+    }
+    deleteRowsInBatches_(
+      sessionsSheet,
+      recordsToDelete.map(function (record) { return record.rowNumber; })
+    );
 
     SpreadsheetApp.flush();
     return { deletedCount: uniqueIds.length };
   } finally {
     lock.releaseLock();
   }
+}
+
+function deleteRowsInBatches_(sheet, rowNumbers) {
+  const rows = Array.from(new Set(rowNumbers)).sort(function (a, b) { return a - b; });
+  if (rows.length === 0) {
+    return;
+  }
+
+  const ranges = [];
+  let startRow = rows[0];
+  let endRow = startRow;
+  for (let index = 1; index < rows.length; index += 1) {
+    if (rows[index] === endRow + 1) {
+      endRow = rows[index];
+      continue;
+    }
+    ranges.push({ startRow: startRow, rowCount: endRow - startRow + 1 });
+    startRow = rows[index];
+    endRow = startRow;
+  }
+  ranges.push({ startRow: startRow, rowCount: endRow - startRow + 1 });
+
+  ranges.reverse().forEach(function (range) {
+    sheet.deleteRows(range.startRow, range.rowCount);
+  });
 }
 
 function readSessionRecords_(sheet, sessionSegments) {
@@ -1140,6 +1164,7 @@ function createDashboardSheet_() {
   dashboard.setColumnWidth(18, 165);
   dashboard.setColumnWidths(19, 3, 85);
   dashboard.setColumnWidths(24, 2, 90);
+  dashboard.setColumnWidths(39, 8, 110);
 
   dashboard.getRange('A1:L1').merge()
     .setValue('Personal Time Tracker')
@@ -1209,7 +1234,8 @@ function createDashboardSheet_() {
     .setFontSize(9);
   dashboard.getRange('I8:N9').merge()
     .setFormula(
-      '=IF(COUNTIFS(Sessions!$A$2:$A$5000,"<>",Sessions!$E$2:$E$5000,"")=0,' +
+      '=IF(COUNTIFS(\'Session Segments\'!$A$2:$A$5000,"<>",' +
+      '\'Session Segments\'!$D$2:$D$5000,"")=0,' +
       '"No active session",' + buildActiveSessionDurationFormula_() + ')'
     )
     .setNumberFormat('[h]:mm:ss')
@@ -1259,32 +1285,19 @@ function createDashboardSheet_() {
   dashboard.getRange('AF10').clearContent();
   initializeDashboardSleepSection_(dashboard);
   initializeDashboardProductivitySection_(dashboard);
+  clearLegacyDashboardAnalytics_(dashboard);
 
   dashboard.showColumns(16, 6);
   dashboard.getRange('I11:N11').merge().setValue('Activity timeline (selected range)');
   dashboard.getRange('I12:M12').setValues([[
     'Start time', 'End time', 'Activity', 'Category', 'Duration'
   ]]);
-  dashboard.getRange('I13').setFormula(
-    '=IF(NOT(ISNUMBER($B$5)),"Choose valid custom dates",IFERROR(SORT(FILTER({' +
-    'Sessions!$D$2:$D$5000,Sessions!$E$2:$E$5000,Sessions!$B$2:$B$5000,' +
-    'Sessions!$C$2:$C$5000,IF(Sessions!$E$2:$E$5000="",NOW()-Sessions!$D$2:$D$5000,' +
-    'Sessions!$F$2:$F$5000/1440)},' +
-    'Sessions!$A$2:$A$5000<>"",Sessions!$D$2:$D$5000<$D$5,' +
-    'IF(Sessions!$E$2:$E$5000="",NOW(),Sessions!$E$2:$E$5000)>$B$5),1,TRUE),' +
-    '"No sessions in this date range"))'
-  );
+  dashboard.getRange('I13').setFormula(buildSegmentTimelineFormula_('$B$5', '$D$5', true));
   dashboard.getRange('P11:U11').merge().setValue('Recent sessions (latest 10)');
   dashboard.getRange('P12:T12').setValues([[
     'Start time', 'End time', 'Activity', 'Category', 'Duration'
   ]]);
-  dashboard.getRange('P13').setFormula(
-    '=IFERROR(ARRAY_CONSTRAIN(SORT(FILTER({' +
-    'Sessions!$D$2:$D$5000,Sessions!$E$2:$E$5000,Sessions!$B$2:$B$5000,' +
-    'Sessions!$C$2:$C$5000,IF(Sessions!$E$2:$E$5000="",NOW()-Sessions!$D$2:$D$5000,' +
-    'Sessions!$F$2:$F$5000/1440)},Sessions!$A$2:$A$5000<>""),1,FALSE),10,5),' +
-    '"No sessions yet")'
-  );
+  dashboard.getRange('P13').setFormula(buildSegmentTimelineFormula_(null, null, false));
   dashboard.getRange('I11:N12')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
@@ -1326,7 +1339,9 @@ function applySpreadsheetMaintenance() {
   if (!dashboard) {
     throw new Error('The Dashboard sheet was not found.');
   }
+  initializeDashboardSleepSection_(dashboard);
   initializeDashboardProductivitySection_(dashboard);
+  clearLegacyDashboardAnalytics_(dashboard);
   SpreadsheetApp.flush();
   return {
     removedChartCount: removedChartCount,
@@ -1367,58 +1382,69 @@ function updateDashboardSummary_(dashboard) {
 }
 
 function initializeDashboardSleepSection_(dashboard) {
-  if (dashboard.getRange('AF10').getValue() === 'sleep-productivity-v1') {
+  const marker = dashboard.getRange('AF10');
+  if (marker.getValue() === 'sleep-productivity-v2') {
     return;
   }
+  const analyticsValues = dashboard.getRange('AM45:AT53').getValues();
+  const analyticsAreaHasValues = analyticsValues.some(function (row) {
+    return row.some(function (value) { return value !== '' && value !== null; });
+  });
+  if (analyticsAreaHasValues &&
+      dashboard.getRange('AM45').getValue() !== 'Sleep & productivity (selected period)') {
+    throw new Error('The Dashboard analytics area contains existing data and was left unchanged.');
+  }
+  dashboard.getRange('AM45:AT53').breakApart();
+  dashboard.getRange('AM45:AT53').clearContent().clearFormat();
 
-  dashboard.getRange('A45:H45').merge()
+  dashboard.getRange('AM45:AT45').merge()
     .setValue('Sleep & productivity (selected period)')
     .setBackground('#edf1f4')
     .setFontColor('#56616b')
     .setFontWeight('bold');
-  dashboard.getRange('A46:B46').merge().setValue('Average sleep');
-  dashboard.getRange('C46:D46').merge().setValue('Average productive time');
-  dashboard.getRange('E46:F46').merge().setValue('Days with sleep');
-  dashboard.getRange('A47:B48').merge()
+  dashboard.getRange('AM46:AN46').merge().setValue('Average sleep');
+  dashboard.getRange('AO46:AP46').merge().setValue('Average productive time');
+  dashboard.getRange('AQ46:AR46').merge().setValue('Days with sleep');
+  dashboard.getRange('AM47:AN48').merge()
     .setFormula('=IFERROR(AVERAGE($Z$12:$Z$377),"")')
     .setNumberFormat('0.00 "h"');
-  dashboard.getRange('C47:D48').merge()
+  dashboard.getRange('AO47:AP48').merge()
     .setFormula('=IFERROR(AVERAGE($AA$12:$AA$377),"")')
     .setNumberFormat('0.00 "h"');
-  dashboard.getRange('E47:F48').merge()
+  dashboard.getRange('AQ47:AR48').merge()
     .setFormula('=COUNT($Z$12:$Z$377)')
     .setNumberFormat('0');
-  dashboard.getRange('A46:F46')
+  dashboard.getRange('AM46:AR46')
     .setBackground('#edf1f4')
     .setFontWeight('bold')
     .setHorizontalAlignment('center');
-  dashboard.getRange('A47:F48')
+  dashboard.getRange('AM47:AR48')
     .setBackground('#f7f9fa')
     .setFontSize(15)
     .setFontWeight('bold')
     .setHorizontalAlignment('center');
 
-  dashboard.getRange('A50:C50').setValues([[
+  dashboard.getRange('AM50:AO50').setValues([[
     'Sleep duration range', 'Avg. productive time (hours)', 'Days'
   ]]);
-  dashboard.getRange('A51:A53').setValues([
+  dashboard.getRange('AM51:AM53').setValues([
     ['Less than 6 hours'],
     ['6–8 hours'],
     ['More than 8 hours']
   ]);
   for (let groupIndex = 0; groupIndex < 3; groupIndex += 1) {
     const row = groupIndex + 51;
-    dashboard.getRange(row, 2).setFormula(
-      '=IFERROR(AVERAGEIF($AB$12:$AB$377,$A' + row + ',$AA$12:$AA$377),"")'
+    dashboard.getRange(row, 40).setFormula(
+      '=IFERROR(AVERAGEIF($AB$12:$AB$377,$AM' + row + ',$AA$12:$AA$377),"")'
     ).setNumberFormat('0.00');
-    dashboard.getRange(row, 3).setFormula(
-      '=COUNTIF($AB$12:$AB$377,$A' + row + ')'
+    dashboard.getRange(row, 41).setFormula(
+      '=COUNTIF($AB$12:$AB$377,$AM' + row + ')'
     ).setNumberFormat('0');
   }
-  dashboard.getRange('A50:C50')
+  dashboard.getRange('AM50:AO50')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.getRange('A50:C53').setWrap(true);
+  dashboard.getRange('AM50:AO53').setWrap(true);
 
   dashboard.getRange('Z11:AB11').setValues([[
     'Sleep (hours)', 'Productive time (hours)', 'Sleep range'
@@ -1483,30 +1509,83 @@ function initializeDashboardSleepSection_(dashboard) {
     .setFontWeight('bold');
   dashboard.hideColumns(24, 15);
 
-  dashboard.getRange('AF10').setValue('sleep-productivity-v1');
+  dashboard.getRange('AF10').setValue('sleep-productivity-v2');
+}
+
+function clearLegacyDashboardAnalytics_(dashboard) {
+  const sleepMarker = dashboard.getRange('AF10').getValue();
+  const sleepTitle = dashboard.getRange('A45').getValue();
+  if (['sleep-productivity-v1', 'sleep-productivity-v2'].indexOf(sleepMarker) !== -1 &&
+      sleepTitle === 'Sleep & productivity (selected period)') {
+    dashboard.getRange('A45:H45').breakApart();
+    dashboard.getRange('A45:H53').clearContent().clearFormat();
+  }
+
+  const productivityTitle = dashboard.getRange('A55').getValue();
+  const morningRoutineTitle = dashboard.getRange('A65').getValue();
+  const productivityMarker = dashboard.getRange('AL10').getValue();
+  const knownProductivityMarkers = [
+    'productivity-analytics-v1',
+    'productivity-analytics-v2',
+    'productivity-analytics-v3',
+    'productivity-analytics-v4',
+    'productivity-analytics-v5',
+    'productivity-analytics-v6',
+    'productivity-analytics-v7'
+  ];
+  if (knownProductivityMarkers.indexOf(productivityMarker) !== -1 &&
+      productivityTitle === 'Productivity classification (selected period)' &&
+      morningRoutineTitle === 'Morning routine analysis (selected period)') {
+    dashboard.getRange('A55:H55').breakApart();
+    dashboard.getRange('A65:H65').breakApart();
+    dashboard.getRange('A55:H6000').clearContent().clearFormat();
+  }
+}
+
+function ensureDashboardAnalyticsLayout_(dashboard) {
+  if (dashboard.getRange('AF10').getValue() !== 'sleep-productivity-v2' ||
+      dashboard.getRange('AL10').getValue() !== 'productivity-analytics-v7') {
+    initializeDashboardSleepSection_(dashboard);
+    initializeDashboardProductivitySection_(dashboard);
+  }
+  clearLegacyDashboardAnalytics_(dashboard);
 }
 
 function initializeDashboardProductivitySection_(dashboard) {
-  const marker = 'productivity-analytics-v5';
+  const marker = 'productivity-analytics-v7';
   const markerCell = dashboard.getRange('AL10');
   const existingMarker = markerCell.getValue();
   const knownPreviousMarker = [
     'productivity-analytics-v1',
     'productivity-analytics-v2',
     'productivity-analytics-v3',
-    'productivity-analytics-v4'
+    'productivity-analytics-v4',
+    'productivity-analytics-v5',
+    'productivity-analytics-v6'
   ].indexOf(existingMarker) !== -1;
   const oldSectionValues = dashboard.getRange('A75:H87').getValues();
   const oldSectionHasValues = oldSectionValues.some(function (row) {
     return row.some(function (value) { return value !== '' && value !== null; });
   });
   const compactSectionValues = dashboard.getRange('A55:H67').getValues();
+  const compactSectionIsExpected =
+    compactSectionValues[0][0] === 'Productivity classification (selected period)' &&
+    compactSectionValues[10][0] === 'Morning routine analysis (selected period)';
+  const currentSectionCanMove =
+    existingMarker === 'productivity-analytics-v6' && compactSectionIsExpected;
   const oldSectionIsExpected =
     oldSectionValues[0][0] === 'Productivity classification (selected period)' &&
     oldSectionValues[10][0] === 'Morning routine analysis (selected period)';
   const compactSectionHasValues = compactSectionValues.some(function (row) {
     return row.some(function (value) { return value !== '' && value !== null; });
   });
+  const analyticsSectionValues = dashboard.getRange('AM55:AT6000').getValues();
+  const analyticsSectionHasValues = analyticsSectionValues.some(function (row) {
+    return row.some(function (value) { return value !== '' && value !== null; });
+  });
+  const analyticsSectionIsExpected =
+    dashboard.getRange('AM55').getValue() === 'Productivity classification (selected period)' &&
+    dashboard.getRange('AM65').getValue() === 'Morning routine analysis (selected period)';
   if (existingMarker !== marker) {
     const reservedValues = dashboard.getRange('AG10:AL377').getValues();
     const hiddenHasValues = reservedValues.some(function (row) {
@@ -1515,11 +1594,15 @@ function initializeDashboardProductivitySection_(dashboard) {
     const unsafePreviousSection =
       knownPreviousMarker && oldSectionHasValues && !oldSectionIsExpected;
     const unexpectedVisibleData = !knownPreviousMarker && oldSectionHasValues;
-    if (compactSectionHasValues || unsafePreviousSection ||
+    if ((compactSectionHasValues && !currentSectionCanMove) || unsafePreviousSection ||
+        (analyticsSectionHasValues && !analyticsSectionIsExpected) ||
         (!knownPreviousMarker && (hiddenHasValues || unexpectedVisibleData))) {
       throw new Error('The Dashboard analytics columns contain existing data and were left unchanged.');
     }
   }
+
+  dashboard.getRange('AM55:AT6000').breakApart();
+  dashboard.getRange('AM55:AT6000').clearContent().clearFormat();
 
   if (knownPreviousMarker) {
     dashboard.getRange('A75:H75').breakApart();
@@ -1591,14 +1674,14 @@ function initializeDashboardProductivitySection_(dashboard) {
     rangeEnd + ')-IF(' + sleepStart + '>$B$5,' + sleepStart + ',' + '$B$5))*24)';
   const wakingHours = 'MAX(0,(' + rangeEnd + '-$B$5)*24-' + sleepOverlap + ')';
 
-  dashboard.getRange('A55:H55').merge()
+  dashboard.getRange('AM55:AT55').merge()
     .setValue('Productivity classification (selected period)')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.getRange('A56:D56').setValues([[
+  dashboard.getRange('AM56:AP56').setValues([[
     'Classification', 'Total time', '% of waking time', 'Average per day'
   ]]).setBackground('#edf1f4').setFontWeight('bold');
-  dashboard.getRange('A57:A59').setValues([
+  dashboard.getRange('AM57:AM59').setValues([
     ['Productive'],
     ['Unproductive'],
     ['Personal']
@@ -1618,28 +1701,28 @@ function initializeDashboardProductivitySection_(dashboard) {
         ? buildCategoryHoursExpression_(UNPRODUCTIVE_CATEGORIES, '$B$5', '$D$5')
         : buildCategoryHoursExpression_(personalCategories, '$B$5', '$D$5');
     const qualifiedDays = 'COUNTIFS($X$12:$X$377,">="&$B$5,$X$12:$X$377,"<"&$D$5,$AJ$12:$AJ$377,">0")';
-    dashboard.getRange(item.row, 2).setFormula(
+    dashboard.getRange(item.row, 40).setFormula(
       '=IF(OR(NOT(ISNUMBER($B$5)),' + qualifiedDays + '=0),"",(' + classTotals + ')/24)'
     ).setNumberFormat('[h]:mm:ss');
-    dashboard.getRange(item.row, 3).setFormula(
-      '=IF(OR($B' + item.row + '="",NOT(ISNUMBER($AK$55)),$AK$55=0),"",$B' +
+    dashboard.getRange(item.row, 41).setFormula(
+      '=IF(OR($AN' + item.row + '="",NOT(ISNUMBER($AK$55)),$AK$55=0),"",$AN' +
       item.row + '*24/$AK$55)'
     ).setNumberFormat('0.0%');
-    dashboard.getRange(item.row, 4).setFormula(
+    dashboard.getRange(item.row, 42).setFormula(
       '=IFERROR(SUMPRODUCT(($X$12:$X$377>=$B$5)*($X$12:$X$377<$D$5)*$' +
       item.helperColumn + '$12:$' + item.helperColumn + '$377)/' + qualifiedDays + '/24,"")'
     ).setNumberFormat('[h]:mm:ss');
   });
-  dashboard.getRange('A61:H61').merge().setFormula(
+  dashboard.getRange('AM61:AT61').merge().setFormula(
     '=IF(COUNTIF($AJ$12:$AJ$377,">0")=0,"No productivity records in the selected period",' +
     '"Daily averages include "&COUNTIFS($X$12:$X$377,">="&$B$5,$X$12:$X$377,"<"&$D$5,' +
     '$AJ$12:$AJ$377,">0")&" eligible days. Custom-range daily averages include the first 366 days.")'
   ).setFontColor('#66717c').setFontSize(9);
-  dashboard.getRange('A65:F65').merge()
+  dashboard.getRange('AM65:AR65').merge()
     .setValue('Morning routine analysis (selected period)')
     .setBackground('#edf1f4')
     .setFontWeight('bold');
-  dashboard.getRange('A66:F66').setValues([[
+  dashboard.getRange('AM66:AR66').setValues([[
     'Wake-up date',
     'Wake-up time',
     'First productive activity',
@@ -1647,7 +1730,7 @@ function initializeDashboardProductivitySection_(dashboard) {
     'Recorded activities (minutes)',
     'Entertainment (minutes)'
   ]]).setBackground('#edf1f4').setFontWeight('bold').setWrap(true);
-  dashboard.getRange('A67').setFormula(
+  dashboard.getRange('AM67').setFormula(
     '=IFERROR(SORT(FILTER({' +
     '\'Sleep Log\'!$A$2:$A$5000,\'Sleep Log\'!$C$2:$C$5000,' +
     '\'Sleep Log\'!$G$2:$G$5000,\'Sleep Log\'!$H$2:$H$5000,' +
@@ -1655,19 +1738,19 @@ function initializeDashboardProductivitySection_(dashboard) {
     '\'Sleep Log\'!$C$2:$C$5000>=$B$5,\'Sleep Log\'!$C$2:$C$5000<$D$5),1,FALSE),' +
     '"No sleep records in the selected period")'
   );
-  dashboard.getRange('A67:A6000').setNumberFormat('yyyy-mm-dd');
-  dashboard.getRange('B67:C6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
-  dashboard.getRange('D67:F6000').setNumberFormat('0.00');
-  dashboard.getRange('A65:F66').setWrap(true);
-  dashboard.getRange('A55:D61').setVerticalAlignment('middle');
-  dashboard.getRange('A56:D59').setBorder(
+  dashboard.getRange('AM67:AM6000').setNumberFormat('yyyy-mm-dd');
+  dashboard.getRange('AN67:AO6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('AP67:AR6000').setNumberFormat('0.00');
+  dashboard.getRange('AM65:AR66').setWrap(true);
+  dashboard.getRange('AM55:AP61').setVerticalAlignment('middle');
+  dashboard.getRange('AM56:AP59').setBorder(
     true, true, true, true, true, true, '#d6dce1', SpreadsheetApp.BorderStyle.SOLID
   );
   dashboard.getRange('E4').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('H4').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('I13:J6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
   dashboard.getRange('P13:Q6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
-  dashboard.getRange('B67:C6000').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  dashboard.getRange('AM1:AT1000').setFontFamily('Arial').setVerticalAlignment('middle');
   markerCell.setValue(marker);
   dashboard.hideColumns(24, 15);
 }
@@ -1712,14 +1795,150 @@ function buildSessionCountFormula_(startExpression, endExpression) {
     ',' + segmentEnds + '>' + startExpression + ')),0))';
 }
 
+function initializeDashboardSessionViews_(dashboard) {
+  const segmentIds = "'Session Segments'!$A$2:$A$5000";
+  const segmentEnds = "'Session Segments'!$D$2:$D$5000";
+  dashboard.getRange('I8:N9').setFormula(
+    '=IF(COUNTIFS(' + segmentIds + ',"<>",' + segmentEnds +
+    ',"")=0,"No active session",' + buildActiveSessionDurationFormula_() + ')'
+  );
+  dashboard.getRange('I13').setFormula(
+    buildSegmentTimelineFormula_('$B$5', '$D$5', true)
+  );
+  dashboard.getRange('P13').setFormula(
+    buildSegmentTimelineFormula_(null, null, false)
+  );
+}
+
+function buildSegmentTimelineFormula_(rangeStart, rangeEnd, ascending) {
+  const segmentIds = "'Session Segments'!$A$2:$A$5000";
+  const categories = "'Session Segments'!$B$2:$B$5000";
+  const starts = "'Session Segments'!$C$2:$C$5000";
+  const rawEnds = "'Session Segments'!$D$2:$D$5000";
+  const ends = 'IF(' + rawEnds + '="",NOW(),' + rawEnds + ')';
+  const activityLookup = 'IFERROR(VLOOKUP(' + segmentIds +
+    ',{Sessions!$A$2:$A$5000,Sessions!$B$2:$B$5000},2,FALSE),"")';
+  const sessionEndLookup = 'IFERROR(VLOOKUP(' + segmentIds +
+    ',{Sessions!$A$2:$A$5000,Sessions!$E$2:$E$5000},2,FALSE),"")';
+  const sleepWake = 'IF(' + sessionEndLookup + '="", ' + ends + ',' + sessionEndLookup + ')';
+  const entries = '{' + starts + ',' + ends + ',' + activityLookup + ',' +
+    categories + ',' + ends + '-' + starts + '}';
+  const overlapsRange = '((' + categories + '<>"Sleep")*(' + starts + '<' + rangeEnd +
+    ')*(' + ends + '>' + rangeStart + '))+((' + categories + '="Sleep")*(' +
+    sleepWake + '>=' + rangeStart + ')*(' + sleepWake + '<' + rangeEnd + '))';
+  const filters = segmentIds + '<>"",' + overlapsRange + '>0';
+  const sort = 'SORT(FILTER(' + entries + ',' + filters + '),1,' +
+    (ascending ? 'TRUE' : 'FALSE') + ')';
+  if (rangeStart === null || rangeEnd === null) {
+    return '=IFERROR(ARRAY_CONSTRAIN(' + sort + ',10,5),"No sessions yet")';
+  }
+  return '=IF(NOT(ISNUMBER(' + rangeStart + ')),"Choose valid custom dates",' +
+    'IFERROR(' + sort + ',"No sessions in this date range"))';
+}
+
 function buildActiveSessionDurationFormula_() {
-  const activeSessionId = 'INDEX(FILTER(Sessions!$A$2:$A$5000,' +
-    '(Sessions!$A$2:$A$5000<>"")*(Sessions!$E$2:$E$5000="")),1)';
   const segmentIds = "'Session Segments'!$A$2:$A$5000";
   const segmentStarts = "'Session Segments'!$C$2:$C$5000";
-  const segmentEnds = 'IF(\'Session Segments\'!$D$2:$D$5000="",NOW(),\'Session Segments\'!$D$2:$D$5000)';
+  const segmentEndValues = "'Session Segments'!$D$2:$D$5000";
+  const segmentEnds = 'IF(' + segmentEndValues + '="",NOW(),' + segmentEndValues + ')';
+  const activeSessionId = 'INDEX(FILTER(' + segmentIds + ',' + segmentIds +
+    '<>"",' + segmentEndValues + '=""),1)';
   return 'IFERROR(SUMPRODUCT((' + segmentIds + '=' + activeSessionId + ')*' +
     '(' + segmentStarts + '<NOW())*(' + segmentEnds + '-' + segmentStarts + ')),0)';
+}
+
+function sessionInterruptionMinutes_(session, allSessions) {
+  const now = new Date();
+  const sessionStart = new Date(session.startTime).getTime();
+  const sessionEnd = session.endTime ? new Date(session.endTime).getTime() : now.getTime();
+  if (!Number.isFinite(sessionStart) || !Number.isFinite(sessionEnd) ||
+      sessionEnd <= sessionStart || !Array.isArray(session.segments) ||
+      session.segments.length === 0) {
+    return Math.max(0, Number(session.interruptionMinutes) || 0);
+  }
+
+  const workIntervals = session.segments.map(function (segment) {
+    const start = new Date(segment.startTime).getTime();
+    const end = segment.endTime ? new Date(segment.endTime).getTime() :
+      (session.status === 'Active' ? now.getTime() : start);
+    return { start: start, end: end };
+  }).filter(function (interval) {
+    return Number.isFinite(interval.start) && Number.isFinite(interval.end) &&
+      interval.end > interval.start;
+  }).sort(function (a, b) { return a.start - b.start; });
+
+  let cursor = sessionStart;
+  const pauseIntervals = [];
+  workIntervals.forEach(function (interval) {
+    const start = Math.max(sessionStart, interval.start);
+    const end = Math.min(sessionEnd, interval.end);
+    if (start > cursor) {
+      pauseIntervals.push({ start: cursor, end: start });
+    }
+    cursor = Math.max(cursor, end);
+  });
+  if (cursor < sessionEnd) {
+    pauseIntervals.push({ start: cursor, end: sessionEnd });
+  }
+
+  const otherIntervals = allSessions.filter(function (other) {
+    return other.id !== session.id;
+  }).reduce(function (intervals, other) {
+    const otherStart = new Date(other.startTime).getTime();
+    const otherEnd = other.endTime ? new Date(other.endTime).getTime() : now.getTime();
+    if (!Array.isArray(other.segments) || other.segments.length === 0) {
+      if (other.status !== 'Paused' && Number.isFinite(otherStart) &&
+          Number.isFinite(otherEnd) && otherEnd > otherStart) {
+        intervals.push({ start: otherStart, end: otherEnd });
+      }
+      return intervals;
+    }
+    other.segments.forEach(function (segment) {
+      const start = new Date(segment.startTime).getTime();
+      const end = segment.endTime ? new Date(segment.endTime).getTime() :
+        (other.status === 'Active' ? now.getTime() : start);
+      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+        intervals.push({ start: start, end: end });
+      }
+    });
+    return intervals;
+  }, []);
+
+  const recordedDuringPauses = pauseIntervals.reduce(function (total, pause) {
+    const overlaps = otherIntervals.map(function (interval) {
+      return {
+        start: Math.max(pause.start, interval.start),
+        end: Math.min(pause.end, interval.end)
+      };
+    }).filter(function (interval) { return interval.end > interval.start; })
+      .sort(function (a, b) { return a.start - b.start; });
+    let covered = 0;
+    let current = overlaps[0];
+    if (!current) {
+      return total;
+    }
+    overlaps.slice(1).forEach(function (interval) {
+      if (interval.start <= current.end) {
+        current.end = Math.max(current.end, interval.end);
+      } else {
+        covered += current.end - current.start;
+        current = interval;
+      }
+    });
+    covered += current.end - current.start;
+    return total + covered;
+  }, 0);
+  return Math.max(
+    0,
+    Number(session.interruptionMinutes) - recordedDuringPauses / 60000
+  );
+}
+
+function sessionDateFor_(category, startTime, endTime) {
+  const date = String(category).trim().toLowerCase() === 'sleep' && endTime
+    ? endTime
+    : startTime;
+  return Utilities.formatDate(date, TIME_ZONE, 'yyyy-MM-dd');
 }
 
 function validateSessionInput_(payload) {

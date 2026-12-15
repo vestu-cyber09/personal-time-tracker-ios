@@ -41,8 +41,6 @@ enum TrackerPalette {
             return color(hex: 0x2563EB)
         }
     }
-
-    static var untrackedColor: Color { color(hex: 0x4B5563) }
 }
 
 struct SwipeToDeleteRow<Content: View>: View {
@@ -222,6 +220,15 @@ enum TrackerCalendar {
         return formatter.string(from: date)
     }
 
+    static func formatActivityTimestamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, h:mm a"
+        return formatter.string(from: date)
+    }
+
     static func formatTimestamp(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.calendar = calendar
@@ -320,6 +327,16 @@ enum TrackerCalendar {
                 guard end > segment.startedAt else { return nil }
                 return DateInterval(start: segment.startedAt, end: end)
             }
+        }
+
+        if session.category.caseInsensitiveCompare("Sleep") == .orderedSame {
+            let wakeUp = session.endedAt ?? (session.isPaused ? session.pausedAt : now)
+            guard let wakeUp,
+                  wakeUp >= window.start,
+                  wakeUp < window.end else {
+                return []
+            }
+            return sourceIntervals
         }
 
         return sourceIntervals.compactMap { interval in
@@ -782,13 +799,6 @@ private struct ClassificationTotal: Identifiable {
     var id: String { classification.id }
 }
 
-private enum ProductivityTimeView: String, CaseIterable, Identifiable {
-    case tracked = "Tracked Time"
-    case total = "Total Time"
-
-    var id: String { rawValue }
-}
-
 private struct TimelineItem: Identifiable {
     let session: TrackedSession
     let interval: DateInterval
@@ -826,6 +836,7 @@ private struct DashboardSheet: Identifiable {
 struct SessionSummarySheet: View {
     @Environment(\.dismiss) private var dismiss
     let session: TrackedSession
+    var otherSessions: [TrackedSession] = []
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -874,7 +885,9 @@ struct SessionSummarySheet: View {
                         )
                         SessionMetricCard(
                             title: "Interruption",
-                            value: summaryDuration(session.interruption(at: summaryDate))
+                            value: summaryDuration(
+                                session.interruption(at: summaryDate, excluding: otherSessions)
+                            )
                         )
                         SessionMetricCard(
                             title: "Total duration",
@@ -898,7 +911,7 @@ struct SessionSummarySheet: View {
                         .padding(.top, 4)
                     }
 
-                    Text("Actual work excludes paused time. Paused time is counted as interruption.")
+                    Text("Actual work excludes paused time. Time tracked in another activity is not counted as interruption.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -920,15 +933,11 @@ struct SessionSummarySheet: View {
     }
 }
 
-private struct DailyTimeChartDetailView: View {
+private struct DailyTimeChartView: View {
     let totals: [DayTotal]
     let fullRange: DateInterval
-    let sessions: [TrackedSession]
-    let now: Date
 
     @State private var chartZoom = ChartZoomState()
-    @State private var selectedDay: DayTotal?
-    @State private var isDailyDetailPresented = false
 
     private var chartAxisDayStride: Int {
         let visible = chartZoom.visibleDomain(
@@ -945,72 +954,35 @@ private struct DailyTimeChartDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if totals.isEmpty {
-                    TrackerEmptyState(
-                        title: "No tracked time",
-                        symbol: "chart.bar",
-                        description: "There is no tracked activity in this date range."
-                    )
-                } else {
-                    Chart(totals) { item in
-                        BarMark(
-                            x: .value("Day", item.day.start, unit: .day),
-                            y: .value("Tracked duration", item.seconds)
-                        )
-                        .foregroundStyle(TrackerTheme.accent)
-                        if item.seconds < shortBarThreshold {
-                            PointMark(
-                                x: .value("Day", item.day.start, unit: .day),
-                                y: .value("Tracked duration", item.seconds)
-                            )
-                            .symbolSize(20)
-                            .foregroundStyle(TrackerTheme.accent)
-                        }
-                    }
-                    .zoomableDateChart(
-                        zoom: $chartZoom,
-                        fullRange: fullRange,
-                        minimumSpan: 24 * 60 * 60,
-                        onTap: openDailyTimeDetails(on:)
-                    )
-                    .frame(height: 270)
-                    .chartYAxis { TrackerCalendar.durationAxis() }
-                    .chartXAxis {
-                        AxisMarks(values: .stride(by: .day, count: chartAxisDayStride)) { _ in
-                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                        }
-                    }
-
-                    ChartZoomResetButton(zoom: $chartZoom)
-                    Text("Tap a bar to view that day's activity.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding()
-        }
-        .navigationTitle("Daily time")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $isDailyDetailPresented) {
-            if let selectedDay {
-                DailyTimeDetailView(
-                    day: selectedDay.day,
-                    totalSeconds: selectedDay.seconds,
-                    sessions: sessions,
-                    now: now
+        Chart(totals) { item in
+            BarMark(
+                x: .value("Day", item.day.start, unit: .day),
+                y: .value("Tracked duration", item.seconds)
+            )
+            .foregroundStyle(TrackerTheme.accent)
+            if item.seconds < shortBarThreshold {
+                PointMark(
+                    x: .value("Day", item.day.start, unit: .day),
+                    y: .value("Tracked duration", item.seconds)
                 )
+                .symbolSize(20)
+                .foregroundStyle(TrackerTheme.accent)
             }
         }
-    }
-
-    private func openDailyTimeDetails(on date: Date) {
-        guard let day = totals.first(where: {
-            TrackerCalendar.calendar.isDate($0.day.start, inSameDayAs: date)
-        }) else { return }
-        selectedDay = day
-        isDailyDetailPresented = true
+        .zoomableDateChart(
+            zoom: $chartZoom,
+            fullRange: fullRange,
+            minimumSpan: 24 * 60 * 60,
+            onTap: { _ in }
+        )
+        .frame(height: 270)
+        .chartYAxis { TrackerCalendar.durationAxis() }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: chartAxisDayStride)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+            }
+        }
+        .padding(.vertical, 8)
     }
 }
 
@@ -1058,18 +1030,20 @@ private struct DailyTimeDetailView: View {
         var bucketStarts: [String: Date] = [:]
         let bucketSeconds = chartResolution.bucketSeconds
         for item in timelineItems {
-            var cursor = item.interval.start
-            while cursor < item.interval.end {
-                let elapsed = cursor.timeIntervalSince(day.start)
-                let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
-                let bucketStart = day.start.addingTimeInterval(bucketOffset)
-                let bucketEnd = min(bucketStart.addingTimeInterval(bucketSeconds), day.end)
-                let segmentEnd = min(bucketEnd, item.interval.end)
-                guard segmentEnd > cursor else { break }
-                let key = "\(bucketStart.timeIntervalSince1970)|\(item.session.category)"
-                totals[key, default: 0] += segmentEnd.timeIntervalSince(cursor)
-                bucketStarts[key] = bucketStart
-                cursor = segmentEnd
+            for interval in chartIntervals(for: item) {
+                var cursor = interval.start
+                while cursor < interval.end {
+                    let elapsed = cursor.timeIntervalSince(day.start)
+                    let bucketOffset = floor(elapsed / bucketSeconds) * bucketSeconds
+                    let bucketStart = day.start.addingTimeInterval(bucketOffset)
+                    let bucketEnd = min(bucketStart.addingTimeInterval(bucketSeconds), day.end)
+                    let segmentEnd = min(bucketEnd, interval.end)
+                    guard segmentEnd > cursor else { break }
+                    let key = "\(bucketStart.timeIntervalSince1970)|\(item.session.category)"
+                    totals[key, default: 0] += segmentEnd.timeIntervalSince(cursor)
+                    bucketStarts[key] = bucketStart
+                    cursor = segmentEnd
+                }
             }
         }
         return totals.compactMap { key, seconds in
@@ -1094,12 +1068,35 @@ private struct DailyTimeDetailView: View {
 
     private var selectedBinActivities: [TimeBinActivity] {
         guard let selectedBinRange else { return [] }
-        return timelineItems.compactMap { item in
-            let start = max(item.interval.start, selectedBinRange.start)
-            let end = min(item.interval.end, selectedBinRange.end)
-            guard end > start else { return nil }
-            return TimeBinActivity(session: item.session, start: start, end: end)
+        return timelineItems.flatMap { item in
+            chartIntervals(for: item).compactMap { interval in
+                let start = max(interval.start, selectedBinRange.start)
+                let end = min(interval.end, selectedBinRange.end)
+                guard end > start else { return nil }
+                return TimeBinActivity(session: item.session, start: start, end: end)
+            }
         }
+    }
+
+    private func chartIntervals(for item: TimelineItem) -> [DateInterval] {
+        guard item.session.category.caseInsensitiveCompare("Sleep") == .orderedSame else {
+            return [item.interval]
+        }
+
+        let calendar = TrackerCalendar.calendar
+        var cursor = item.interval.start
+        var intervals: [DateInterval] = []
+        while cursor < item.interval.end {
+            guard let sourceDay = calendar.dateInterval(of: .day, for: cursor) else { break }
+            let sourceEnd = min(item.interval.end, sourceDay.end)
+            let clockOffset = cursor.timeIntervalSince(sourceDay.start)
+            let mappedStart = day.start.addingTimeInterval(clockOffset)
+            let mappedEnd = mappedStart.addingTimeInterval(sourceEnd.timeIntervalSince(cursor))
+            guard mappedEnd > mappedStart else { break }
+            intervals.append(DateInterval(start: mappedStart, end: mappedEnd))
+            cursor = sourceEnd
+        }
+        return intervals
     }
 
     var body: some View {
@@ -1204,10 +1201,6 @@ private struct DailyTimeDetailView: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                    } else {
-                        Text("Tap a chart bar to see the activities recorded during that time.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -1239,7 +1232,7 @@ private struct DailyTimeDetailView: View {
         .navigationTitle(TrackerCalendar.formatDay(day.start))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $selectedSession) { session in
-            SessionSummarySheet(session: session)
+            SessionSummarySheet(session: session, otherSessions: sessions)
                 .presentationDetents([.medium, .large])
         }
     }
@@ -1264,10 +1257,12 @@ private struct DailyTimeDetailView: View {
             HStack {
                 Text(session.category)
                 Spacer()
-                Text(
-                    "\(TrackerCalendar.formatClock(start)) – " +
-                        TrackerCalendar.formatClock(end)
-                )
+                let crossesDate = !TrackerCalendar.calendar.isDate(start, inSameDayAs: end)
+                Text(crossesDate
+                    ? "\(TrackerCalendar.formatActivityTimestamp(start)) – " +
+                        TrackerCalendar.formatActivityTimestamp(end)
+                    : "\(TrackerCalendar.formatClock(start)) – " +
+                        TrackerCalendar.formatClock(end))
                 .monospacedDigit()
             }
             .font(.caption)
@@ -1299,9 +1294,8 @@ private struct SleepDetailSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(TrackerCalendar.formatSleepRecordDay(detail.wakeUp))
-                        .font(.caption)
-                        .fontWeight(.regular)
-                        .foregroundStyle(.secondary)
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
 
@@ -1330,11 +1324,6 @@ private struct SleepDetailSheet: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text("Sleep")
-                        .font(.headline)
-                        .foregroundStyle(TrackerPalette.categoryColor("Sleep"))
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                 }
@@ -1349,7 +1338,6 @@ private struct SleepHistoryChartDetailView: View {
     let fullRange: DateInterval
     let selectedDayID: String?
     let onSelectDay: (Date) -> Void
-    let onClearSelection: () -> Void
 
     @State private var chartZoom = ChartZoomState()
 
@@ -1404,13 +1392,6 @@ private struct SleepHistoryChartDetailView: View {
                 }
 
                 ChartZoomResetButton(zoom: $chartZoom)
-                if selectedDayID != nil {
-                    Button("Clear selection", action: onClearSelection)
-                        .font(.caption)
-                }
-                Text("Tap a bar to view sleep details.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .padding()
         }
@@ -1748,7 +1729,7 @@ struct TrackerDashboardView: View {
     @Binding var customEnd: Date
     @State private var now = Date()
     @State private var selectedCategoryID: String?
-    @State private var isDailyChartDetailPresented = false
+    @State private var isDailyChartExpanded = false
     @State private var activeSheet: DashboardSheet?
     @State private var isSelectingTimelineSessions = false
     @State private var selectedTimelineSessionIDs = Set<String>()
@@ -1819,11 +1800,10 @@ struct TrackerDashboardView: View {
     }
 
     private var allSessions: [TrackedSession] {
-        guard let activeSession = store.activeSession,
-              !store.sessionsForDisplay.contains(where: { $0.id == activeSession.id }) else {
+        guard let activeSession = store.activeSession else {
             return store.sessionsForDisplay
         }
-        return store.sessionsForDisplay + [activeSession]
+        return store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
     }
 
     private var periodSeconds: TimeInterval {
@@ -1899,44 +1879,29 @@ struct TrackerDashboardView: View {
                 if !dailyActivityTotals.isEmpty {
                     Section("Daily time") {
                         Button {
-                            isDailyChartDetailPresented = true
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isDailyChartExpanded.toggle()
+                            }
                         } label: {
-                            VStack(spacing: 8) {
-                                if let dailyChartFullRange {
-                                    Chart(dailyActivityTotals) { item in
-                                        BarMark(
-                                            x: .value("Day", item.day.start, unit: .day),
-                                            y: .value("Tracked duration", item.seconds)
-                                        )
-                                        .foregroundStyle(TrackerTheme.accent)
-                                    }
-                                    .frame(height: 90)
-                                    .chartXScale(domain: dailyChartFullRange.start...dailyChartFullRange.end)
-                                    .chartYAxis(.hidden)
-                                    .chartXAxis {
-                                        AxisMarks(values: .stride(
-                                            by: .day,
-                                            count: max(1, Int(ceil(Double(dailyActivityTotals.count) / 4)))
-                                        )) { _ in
-                                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                                        }
-                                    }
-                                    .allowsHitTesting(false)
-                                }
-
-                                HStack {
-                                    Text("View detailed chart")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
+                            HStack {
+                                Text(isDailyChartExpanded ? "Hide detailed chart" : "View detailed chart")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: isDailyChartExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        if isDailyChartExpanded, let dailyChartFullRange {
+                            DailyTimeChartView(
+                                totals: dailyActivityTotals,
+                                fullRange: dailyChartFullRange
+                            )
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
                     }
                 }
 
@@ -1983,25 +1948,6 @@ struct TrackerDashboardView: View {
                 }
             }
             .navigationTitle("Time")
-            .navigationDestination(isPresented: $isDailyChartDetailPresented) {
-                if let dailyChartFullRange {
-                    DailyTimeChartDetailView(
-                        totals: dailyActivityTotals,
-                        fullRange: dailyChartFullRange,
-                        sessions: allSessions.filter {
-                            !store.pendingSessionDeletionIDs.contains($0.id)
-                        },
-                        now: now
-                    )
-                } else {
-                    TrackerEmptyState(
-                        title: "No activity",
-                        symbol: "clock",
-                        description: "There is no tracked activity for this day."
-                    )
-                    .navigationTitle("Daily time")
-                }
-            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if isSelectingTimelineSessions {
@@ -2020,7 +1966,7 @@ struct TrackerDashboardView: View {
             .sheet(item: $activeSheet) { sheet in
                 switch sheet.content {
                 case .session(let session):
-                    SessionSummarySheet(session: session)
+                    SessionSummarySheet(session: session, otherSessions: allSessions)
                         .presentationDetents([.medium, .large])
                 case .day(let day):
                     DailyActivitySheet(store: store, sessions: allSessions, day: day, now: now)
@@ -2266,7 +2212,6 @@ private struct ProductivityDashboardView: View {
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
-    @State private var selectedTimeView = ProductivityTimeView.tracked
     @State private var now = Date()
     @State private var selectedSliceID: String?
 
@@ -2291,11 +2236,10 @@ private struct ProductivityDashboardView: View {
     }
 
     private var allSessions: [TrackedSession] {
-        guard let activeSession = store.activeSession,
-              !store.sessionsForDisplay.contains(where: { $0.id == activeSession.id }) else {
+        guard let activeSession = store.activeSession else {
             return store.sessionsForDisplay
         }
-        return store.sessionsForDisplay + [activeSession]
+        return store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
     }
 
     private var categoryTotals: [CategoryTotal] {
@@ -2335,26 +2279,15 @@ private struct ProductivityDashboardView: View {
         return intervals
     }
 
-    private var periodSeconds: TimeInterval {
-        selectedDays.reduce(0) { $0 + availableSeconds(in: $1) }
-    }
-
-    private func availableSeconds(in day: DateInterval) -> TimeInterval {
-        max(0, min(day.end, now).timeIntervalSince(day.start))
-    }
-
     private var sleepSeconds: TimeInterval {
         selectedDays.reduce(0) { $0 + sleepSeconds(for: $1) }
     }
 
     private func sleepSeconds(for day: DateInterval) -> TimeInterval {
-        let clippedSleep = sleepIntervals.compactMap { interval -> DateInterval? in
-            let start = max(day.start, interval.start)
-            let end = min(min(day.end, now), interval.end)
-            guard end > start else { return nil }
-            return DateInterval(start: start, end: end)
+        let wakeDateSleep = sleepIntervals.filter {
+            $0.end <= now && $0.end >= day.start && $0.end < day.end && $0.start < $0.end
         }
-        return TrackerCalendar.combinedDuration(of: clippedSleep)
+        return TrackerCalendar.combinedDuration(of: wakeDateSleep)
     }
 
     private var classificationTotals: [ClassificationTotal] {
@@ -2370,16 +2303,12 @@ private struct ProductivityDashboardView: View {
         }
     }
 
-    private var trackedClassificationSeconds: TimeInterval {
-        classificationTotals.reduce(0) { $0 + $1.seconds }
-    }
-
-    private var untrackedSeconds: TimeInterval {
-        max(0, periodSeconds - trackedClassificationSeconds - sleepSeconds)
+    private var trackedSeconds: TimeInterval {
+        classificationTotals.reduce(0) { $0 + $1.seconds } + sleepSeconds
     }
 
     private var trackedDistributionSlices: [DonutSlice] {
-        classificationTotals.map { total in
+        let classifications = classificationTotals.map { total in
             DonutSlice(
                 id: total.classification.id,
                 name: total.classification.rawValue,
@@ -2387,32 +2316,21 @@ private struct ProductivityDashboardView: View {
                 color: TrackerPalette.classificationColor(total.classification)
             )
         }
-    }
-
-    private var totalTimeDistributionSlices: [DonutSlice] {
-        trackedDistributionSlices + [
+        return classifications + [
             DonutSlice(
                 id: "Sleep",
                 name: "Sleep",
                 seconds: sleepSeconds,
                 color: TrackerPalette.categoryColor("Sleep")
-            ),
-            DonutSlice(
-                id: "Untracked",
-                name: "Untracked",
-                seconds: untrackedSeconds,
-                color: TrackerPalette.untrackedColor
             )
         ]
     }
 
     private var distributionSlices: [DonutSlice] {
-        selectedTimeView == .tracked ? trackedDistributionSlices : totalTimeDistributionSlices
+        trackedDistributionSlices
     }
 
-    private var distributionDenominator: TimeInterval {
-        selectedTimeView == .tracked ? trackedClassificationSeconds : periodSeconds
-    }
+    private var distributionDenominator: TimeInterval { trackedSeconds }
 
     private var selectedDistributionSlice: DonutSlice? {
         distributionSlices.first { $0.id == selectedSliceID }
@@ -2426,21 +2344,14 @@ private struct ProductivityDashboardView: View {
         return classificationTotals.first { $0.classification == classification }
     }
 
-    private var eligibleProductivityDays: [DateInterval] {
+    private var eligibleTrackedDays: [DateInterval] {
         selectedDays.filter { day in
-            allSessions.contains { session in
+            let hasClassifiedActivity = allSessions.contains { session in
                 ActivityClassification.forCategory(session.category) != nil &&
                     TrackerCalendar.seconds(for: session, in: day, now: now) > 0
             }
+            return hasClassifiedActivity || sleepSeconds(for: day) > 0
         }
-    }
-
-    private var eligibleTotalTimeDays: [DateInterval] {
-        selectedDays.filter { availableSeconds(in: $0) > 0 }
-    }
-
-    private var averageDays: [DateInterval] {
-        selectedTimeView == .tracked ? eligibleProductivityDays : eligibleTotalTimeDays
     }
 
     private func classificationSeconds(
@@ -2455,28 +2366,18 @@ private struct ProductivityDashboardView: View {
     }
 
     private var averageDailyTotals: [CategoryTotal] {
-        guard !averageDays.isEmpty else { return [] }
-        let divisor = Double(averageDays.count)
+        guard !eligibleTrackedDays.isEmpty else { return [] }
+        let divisor = Double(eligibleTrackedDays.count)
         var totals = ActivityClassification.allCases.map { classification in
-            let seconds = averageDays.reduce(0.0) {
+            let seconds = eligibleTrackedDays.reduce(0.0) {
                 $0 + classificationSeconds(classification, in: $1)
             }
             return CategoryTotal(category: classification.rawValue, seconds: seconds / divisor)
         }
-
-        if selectedTimeView == .total {
-            let averageSleep = averageDays.reduce(0.0) {
-                $0 + sleepSeconds(for: $1)
-            } / divisor
-            let averageUntracked = averageDays.reduce(0.0) { total, day in
-                let classified = ActivityClassification.allCases.reduce(0.0) {
-                    $0 + classificationSeconds($1, in: day)
-                }
-                return total + max(0, availableSeconds(in: day) - classified - sleepSeconds(for: day))
-            } / divisor
-            totals.append(CategoryTotal(category: "Sleep", seconds: averageSleep))
-            totals.append(CategoryTotal(category: "Untracked", seconds: averageUntracked))
-        }
+        let averageSleep = eligibleTrackedDays.reduce(0.0) {
+            $0 + sleepSeconds(for: $1)
+        } / divisor
+        totals.append(CategoryTotal(category: "Sleep", seconds: averageSleep))
         return totals
     }
 
@@ -2496,22 +2397,11 @@ private struct ProductivityDashboardView: View {
             }
 
             Section("Productivity") {
-                Picker("Time view", selection: $selectedTimeView) {
-                    ForEach(ProductivityTimeView.allCases) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-
                 if distributionDenominator <= 0 {
                     TrackerEmptyState(
-                        title: selectedTimeView == .tracked
-                            ? "No productivity records"
-                            : "No time in this period",
+                        title: "No tracked time",
                         symbol: "chart.bar",
-                        description: selectedTimeView == .tracked
-                            ? "Your productivity breakdown will appear here when activities are recorded."
-                            : "Choose a period with available calendar time to see its distribution."
+                        description: "Your tracked-time breakdown will appear here when activities are recorded."
                     )
                 } else {
                     VStack(spacing: 12) {
@@ -2561,11 +2451,9 @@ private struct ProductivityDashboardView: View {
                 }
             }
 
-            Section(selectedTimeView == .tracked ? "AVERAGE DAILY PRODUCTIVITY" : "AVERAGE DAILY TIME") {
+            Section("AVERAGE DAILY TRACKED TIME") {
                 if averageDailyTotals.isEmpty {
-                    Text(selectedTimeView == .tracked
-                        ? "No productivity records in this period."
-                        : "No time in this period.")
+                    Text("No tracked time in this period.")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(averageDailyTotals) { total in
@@ -2574,7 +2462,7 @@ private struct ProductivityDashboardView: View {
                             value: TrackerCalendar.formatDuration(total.seconds)
                         )
                     }
-                    Text("\(averageDays.count) \(averageDays.count == 1 ? "day" : "days") included")
+                    Text("\(eligibleTrackedDays.count) \(eligibleTrackedDays.count == 1 ? "day" : "days") included")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -2643,14 +2531,9 @@ private struct ProductivityDashboardView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text("\(distributionPercentage(item.seconds, of: distributionDenominator)) of \(selectedTimeView == .tracked ? "tracked time" : "total time")")
+            Text("\(distributionPercentage(item.seconds, of: distributionDenominator)) of tracked time")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(item.color)
-            if selectedTimeView == .tracked {
-                Text("\(distributionPercentage(item.seconds, of: periodSeconds)) of total time")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -2740,11 +2623,10 @@ struct SleepTrackerView: View {
     }
 
     private var allSessions: [TrackedSession] {
-        guard let activeSession = store.activeSession,
-              !store.sessionsForDisplay.contains(where: { $0.id == activeSession.id }) else {
+        guard let activeSession = store.activeSession else {
             return store.sessionsForDisplay
         }
-        return store.sessionsForDisplay + [activeSession]
+        return store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
     }
 
     private var activeSleepSession: TrackedSession? {
@@ -2817,6 +2699,44 @@ struct SleepTrackerView: View {
         return completedSleepEntries.map(\.duration).min()
     }
 
+    private var analyticsPageSwitcher: some View {
+        HStack(spacing: 4) {
+            ForEach(AnalyticsDashboardPage.allCases) { page in
+                let isSelected = selectedPage == page
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selectedPage = page
+                    }
+                } label: {
+                    Text(page.rawValue)
+                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(TrackerTheme.accent)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .frame(width: 224)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: Capsule()
+        )
+        .overlay {
+            Capsule()
+                .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -2832,14 +2752,25 @@ struct SleepTrackerView: View {
                 }
             }
             .navigationTitle("")
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !isSelectingSleepSessions {
+                    HStack {
+                        Spacer()
+                        analyticsPageSwitcher
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                    .background(Color(uiColor: .systemBackground))
+                }
+            }
             .navigationDestination(isPresented: $isSleepChartDetailPresented) {
                 if let sleepChartFullRange {
                     SleepHistoryChartDetailView(
                         days: sleepDays,
                         fullRange: sleepChartFullRange,
                         selectedDayID: selectedSleepDayID,
-                        onSelectDay: { date in selectSleepDay(on: date) },
-                        onClearSelection: clearSleepSelection
+                        onSelectDay: { date in selectSleepDay(on: date) }
                     )
                 } else {
                     TrackerEmptyState(
@@ -2864,18 +2795,10 @@ struct SleepTrackerView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if isSelectingSleepSessions {
+                if isSelectingSleepSessions {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button("Cancel", action: cancelSleepSessionSelection)
                             .disabled(store.isCommittingSessionDeletion)
-                    } else {
-                        Picker("Analytics page", selection: $selectedPage) {
-                            ForEach(AnalyticsDashboardPage.allCases) { page in
-                                Text(page.rawValue).tag(page)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 210)
                     }
                 }
             }
@@ -2983,17 +2906,14 @@ struct SleepTrackerView: View {
                         Button {
                             isSleepChartDetailPresented = true
                         } label: {
-                            VStack(spacing: 8) {
-                                sleepHistoryChartPreview
-                                HStack {
-                                    Text("View detailed chart")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.tertiary)
-                                }
+                            HStack {
+                                Text("View detailed chart")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
                             .contentShape(Rectangle())
                         }
@@ -3095,31 +3015,6 @@ struct SleepTrackerView: View {
         clearSleepSelection()
         if selectedSleepSessionIDs.isEmpty {
             isSelectingSleepSessions = false
-        }
-    }
-
-    @ViewBuilder
-    private var sleepHistoryChartPreview: some View {
-        if let sleepChartFullRange {
-            Chart(sleepDays) { day in
-                BarMark(
-                    x: .value("Day", day.date, unit: .day),
-                    y: .value("Sleep duration", day.duration)
-                )
-                .foregroundStyle(TrackerPalette.categoryColor("Sleep"))
-            }
-            .frame(height: 90)
-            .chartXScale(domain: sleepChartFullRange.start...sleepChartFullRange.end)
-            .chartYAxis(.hidden)
-            .chartXAxis {
-                AxisMarks(values: .stride(
-                    by: .day,
-                    count: max(1, Int(ceil(Double(selectedDays.count) / 4)))
-                )) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                }
-            }
-            .allowsHitTesting(false)
         }
     }
 
