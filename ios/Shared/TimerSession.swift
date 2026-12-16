@@ -143,6 +143,12 @@ enum TimerClockFormatter {
         return String(format: "%d:%02d", totalSeconds / 60, seconds)
     }
 
+    static func timerDisplay(from remaining: TimeInterval) -> String {
+        remaining >= 0
+            ? timerCountdown(from: remaining)
+            : "+\(timerCountdown(from: -remaining))"
+    }
+
     static func timerRemaining(
         duration: TimeInterval,
         elapsedBeforePause: TimeInterval,

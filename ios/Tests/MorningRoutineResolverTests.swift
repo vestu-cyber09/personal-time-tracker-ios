@@ -228,6 +228,9 @@ precondition(TimerClockFormatter.compactStopwatch(from: 3_600.07) == "1:00:00")
 precondition(TimerClockFormatter.timerCountdown(from: 0) == "0:00")
 precondition(TimerClockFormatter.timerCountdown(from: 63) == "1:03")
 precondition(TimerClockFormatter.timerCountdown(from: 3_603) == "1:00:03")
+precondition(TimerClockFormatter.timerDisplay(from: 1) == "0:01")
+precondition(TimerClockFormatter.timerDisplay(from: 0) == "0:00")
+precondition(TimerClockFormatter.timerDisplay(from: -31) == "+0:31")
 let timerSegmentStart = Date(timeIntervalSince1970: 1_000)
 precondition(TimerClockFormatter.timerRemaining(
     duration: 60,

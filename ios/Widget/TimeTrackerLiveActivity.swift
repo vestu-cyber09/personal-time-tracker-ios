@@ -120,10 +120,7 @@ struct TimeTrackerLiveActivity: Widget {
                 TimerModeIcon(mode: .timer)
             }
         }
-        .frame(
-            width: TimerDialMetrics.iconSize * (state.timerDurationSeconds == nil ? 1.2 : 1),
-            height: TimerDialMetrics.iconSize
-        )
+        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
     }
 
@@ -187,14 +184,9 @@ struct TimeTrackerLiveActivity: Widget {
         if let timerDurationSeconds = state.timerDurationSeconds {
             if state.isPaused {
                 let difference = timerDurationSeconds - state.elapsedBeforePause
-                Text(difference >= 0
-                    ? TimerClockFormatter.timerCountdown(from: difference)
-                    : "+\(TimerClockFormatter.timerCountdown(from: -difference))")
+                Text(TimerClockFormatter.timerDisplay(from: difference))
             } else {
                 let segmentStart = state.segmentStartedAt ?? startedAt
-                let countdownEndDate = segmentStart.addingTimeInterval(
-                    timerDurationSeconds - state.elapsedBeforePause
-                )
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
                     let remaining = TimerClockFormatter.timerRemaining(
                         duration: timerDurationSeconds,
@@ -202,18 +194,7 @@ struct TimeTrackerLiveActivity: Widget {
                         segmentStartedAt: segmentStart,
                         at: timeline.date
                     )
-                    if remaining >= 0 {
-                        Text(timerInterval: timeline.date...countdownEndDate, countsDown: true, showsHours: true)
-                    } else {
-                        HStack(spacing: 0) {
-                            Text("+")
-                            Text(
-                                timerInterval: countdownEndDate...Date.distantFuture,
-                                countsDown: false,
-                                showsHours: true
-                            )
-                        }
-                    }
+                    Text(TimerClockFormatter.timerDisplay(from: remaining))
                 }
             }
         } else {
