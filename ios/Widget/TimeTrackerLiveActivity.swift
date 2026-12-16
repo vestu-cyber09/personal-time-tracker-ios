@@ -189,12 +189,18 @@ struct TimeTrackerLiveActivity: Widget {
                 let segmentStart = state.segmentStartedAt ?? startedAt
                 let countdownEndDate = state.countdownEndDate ??
                     segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
-                if countdownEndDate > Date() {
-                    Text(timerInterval: Date()...countdownEndDate, countsDown: true, showsHours: true)
-                } else {
-                    HStack(spacing: 0) {
-                        Text("+")
-                        Text(timerInterval: countdownEndDate...Date.distantFuture, countsDown: false, showsHours: true)
+                TimelineView(.explicit([countdownEndDate])) { timeline in
+                    if timeline.date < countdownEndDate {
+                        Text(timerInterval: timeline.date...countdownEndDate, countsDown: true, showsHours: true)
+                    } else {
+                        HStack(spacing: 0) {
+                            Text("+")
+                            Text(
+                                timerInterval: countdownEndDate...Date.distantFuture,
+                                countsDown: false,
+                                showsHours: true
+                            )
+                        }
                     }
                 }
             }
