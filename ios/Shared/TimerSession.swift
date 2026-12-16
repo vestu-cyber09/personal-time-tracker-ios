@@ -480,10 +480,52 @@ struct TimerSyncAction: Codable, Identifiable {
     let timestamp: Date
 }
 
+struct SessionIntervalDeletion: Codable, Identifiable, Equatable {
+    let sessionID: String
+    let start: Date
+    let end: Date
+
+    var id: String {
+        "\(sessionID)-\(Int64(start.timeIntervalSince1970 * 1000))-\(Int64(end.timeIntervalSince1970 * 1000))"
+    }
+}
+
+struct PendingDeletionRequest: Codable, Identifiable, Equatable {
+    let id: String
+    let sessionID: String
+    let interval: SessionIntervalDeletion?
+    var executeAfter: Date
+    var attemptCount: Int
+
+    static func session(_ sessionID: String, executeAfter: Date) -> PendingDeletionRequest {
+        PendingDeletionRequest(
+            id: UUID().uuidString,
+            sessionID: sessionID,
+            interval: nil,
+            executeAfter: executeAfter,
+            attemptCount: 0
+        )
+    }
+
+    static func forInterval(
+        _ interval: SessionIntervalDeletion,
+        executeAfter: Date
+    ) -> PendingDeletionRequest {
+        PendingDeletionRequest(
+            id: UUID().uuidString,
+            sessionID: interval.sessionID,
+            interval: interval,
+            executeAfter: executeAfter,
+            attemptCount: 0
+        )
+    }
+}
+
 enum TimerPersistenceError: LocalizedError {
     case invalidSessions(String)
     case invalidActiveSession(String)
     case invalidPendingActions(String)
+    case invalidPendingDeletions(String)
     case activeSessionNotFound
 
     var errorDescription: String? {
@@ -494,6 +536,8 @@ enum TimerPersistenceError: LocalizedError {
             return "The running timer could not be read: \(reason)"
         case .invalidPendingActions(let reason):
             return "Pending timer changes could not be read: \(reason)"
+        case .invalidPendingDeletions(let reason):
+            return "Pending deletions could not be read: \(reason)"
         case .activeSessionNotFound:
             return "The running timer could not be found. Open the app and check its timer."
         }
@@ -504,6 +548,7 @@ enum TimerPersistence {
     static let sessionsKey = "trackedSessions"
     static let activeSessionKey = "activeTrackedSession"
     static let pendingActionsKey = "pendingTimerActions"
+    static let pendingDeletionsKey = "pendingSessionDeletions"
 
     static func loadSessions() throws -> [TrackedSession] {
         guard let data = UserDefaults.standard.data(forKey: sessionsKey) else { return [] }
@@ -549,6 +594,19 @@ enum TimerPersistence {
     static func removePendingAction(id: String) throws {
         let actions = try loadPendingActions().filter { $0.id != id }
         UserDefaults.standard.set(try JSONEncoder().encode(actions), forKey: pendingActionsKey)
+    }
+
+    static func loadPendingDeletions() throws -> [PendingDeletionRequest] {
+        guard let data = UserDefaults.standard.data(forKey: pendingDeletionsKey) else { return [] }
+        do {
+            return try JSONDecoder().decode([PendingDeletionRequest].self, from: data)
+        } catch {
+            throw TimerPersistenceError.invalidPendingDeletions(error.localizedDescription)
+        }
+    }
+
+    static func savePendingDeletions(_ requests: [PendingDeletionRequest]) throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(requests), forKey: pendingDeletionsKey)
     }
 
     static func save(sessions: [TrackedSession], activeSession: TrackedSession?) throws {

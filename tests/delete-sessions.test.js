@@ -169,6 +169,14 @@ function createSessionSheet(headerRow) {
 }
 
 {
+  const { context, deletedRows } = createHarness([], []);
+  const result = context.deleteCompletedSessions_(['session-gone']);
+
+  assert.equal(result.deletedCount, 1);
+  assert.deepEqual(deletedRows, []);
+}
+
+{
   const headerRow = [
     'Session ID',
     'Activity',
@@ -369,4 +377,225 @@ function createSessionSheet(headerRow) {
   assert.equal(session.interruptionMinutes, 5);
   assert.equal(session.estimatedDurationMinutes, 30);
   assert.equal(session.timerMode, 'timer');
+}
+
+function createIntervalDeletionHarness(initialSegments, status = 'Completed') {
+  const start = new Date('2026-12-16T09:00:00.000Z');
+  const end = new Date('2026-12-16T10:00:00.000Z');
+  const record = {
+    id: 'session-one',
+    taskId: 'session-one',
+    activity: 'Design work',
+    category: 'Business',
+    startTime: start,
+    endTime: end,
+    durationMinutes: 60,
+    date: '2026-12-16',
+    status,
+    rowNumber: 2,
+    timerMode: 'stopwatch'
+  };
+  const records = [record];
+  const segments = initialSegments.map(([segmentStart, segmentEnd]) => ({
+    sessionId: 'session-one',
+    category: 'Business',
+    startTime: new Date(segmentStart),
+    endTime: new Date(segmentEnd),
+    rowNumber: 0
+  }));
+  const deletedRows = [];
+  const refreshSegmentRows = () => {
+    segments.sort((a, b) => a.startTime - b.startTime);
+    segments.forEach((segment, index) => { segment.rowNumber = index + 2; });
+  };
+  refreshSegmentRows();
+
+  const makeRange = (sheetType, row, column) => ({
+    setValue(value) {
+      if (sheetType === 'segments') {
+        const segment = segments.find(item => item.rowNumber === row);
+        if (column === 3) segment.startTime = value;
+        if (column === 4) segment.endTime = value;
+        refreshSegmentRows();
+      }
+    },
+    setValues(values) {
+      if (sheetType === 'segments') {
+        const value = values[0];
+        segments.push({
+          sessionId: value[0],
+          category: value[1],
+          startTime: value[2],
+          endTime: value[3],
+          rowNumber: segments.length + 2
+        });
+        refreshSegmentRows();
+      } else if (sheetType === 'sessions') {
+        record.startTime = values[0][0];
+        record.endTime = values[0][1];
+        record.durationMinutes = values[0][2];
+        record.date = values[0][3];
+      }
+    },
+    setNumberFormat() { return this; },
+    setFormulas() { return this; }
+  });
+  const sessionsSheet = {
+    getRange(row, column) { return makeRange('sessions', row, column); },
+    deleteRows(row, count) {
+      deletedRows.push(['session', row, count]);
+      records.splice(records.findIndex(item => item.rowNumber === row), count);
+    }
+  };
+  const segmentsSheet = {
+    getLastRow() { return segments.length + 1; },
+    getRange(row, column) { return makeRange('segments', row, column); },
+    deleteRows(row, count) {
+      deletedRows.push(['segment', row, count]);
+      segments.splice(row - 2, count);
+      refreshSegmentRows();
+    }
+  };
+  const sleepSheet = { getLastRow() { return 1; } };
+  const context = {
+    Date,
+    TIME_ZONE: 'UTC',
+    SPREADSHEET_ID: 'test-sheet',
+    SLEEP_SHEET_NAME: 'Sleep Log',
+    SLEEP_HEADERS: Array(11).fill(''),
+    SESSION_SEGMENTS_HEADERS: ['Session ID', 'Category', 'Segment Start', 'Segment End'],
+    LockService: {
+      getScriptLock() {
+        return { waitLock() {}, releaseLock() {} };
+      }
+    },
+    SpreadsheetApp: {
+      flush() {},
+      openById() {
+        return { getSheetByName() { return sleepSheet; } };
+      }
+    },
+    Utilities: {
+      formatDate(date) { return date.toISOString().slice(0, 10); }
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(script, context);
+  context.getSessionsSheet_ = () => sessionsSheet;
+  context.getSessionSegmentsSheet_ = () => segmentsSheet;
+  context.backfillSessionSegments_ = () => {};
+  context.readSessionRecords_ = () => records;
+  context.readSessionSegments_ = () => segments
+    .map(segment => ({ ...segment }))
+    .sort((a, b) => a.startTime - b.startTime);
+  context.sessionSegmentsFor_ = (items, sessionID) =>
+    items.filter(item => item.sessionId === sessionID);
+  context.sessionElapsedMilliseconds_ = (items) =>
+    items.reduce((total, item) => total + (item.endTime - item.startTime), 0);
+
+  return { context, record, records, segments, deletedRows };
+}
+
+{
+  const { context, segments, record } = createIntervalDeletionHarness([
+    ['2026-12-16T09:00:00.000Z', '2026-12-16T10:00:00.000Z']
+  ]);
+  const result = context.deleteCompletedSessionInterval_(
+    'session-one',
+    '2026-12-16T09:20:00.000Z',
+    '2026-12-16T09:40:00.000Z'
+  );
+
+  assert.equal(segments.length, 2);
+  assert.deepEqual(segments.map(segment => [
+    segment.startTime.toISOString(),
+    segment.endTime.toISOString()
+  ]), [
+    ['2026-12-16T09:00:00.000Z', '2026-12-16T09:20:00.000Z'],
+    ['2026-12-16T09:40:00.000Z', '2026-12-16T10:00:00.000Z']
+  ]);
+  assert.equal(result.session.durationMinutes, 40);
+  assert.equal(record.durationMinutes, 40);
+}
+
+{
+  const { context, segments, record } = createIntervalDeletionHarness([
+    ['2026-12-16T09:00:00.000Z', '2026-12-16T10:00:00.000Z']
+  ]);
+  const result = context.deleteCompletedSessionInterval_(
+    'session-one',
+    '2026-12-16T09:00:00.000Z',
+    '2026-12-16T09:20:00.000Z'
+  );
+
+  assert.equal(segments.length, 1);
+  assert.equal(segments[0].startTime.toISOString(), '2026-12-16T09:20:00.000Z');
+  assert.equal(segments[0].endTime.toISOString(), '2026-12-16T10:00:00.000Z');
+  assert.equal(result.session.durationMinutes, 40);
+  assert.equal(record.startTime.toISOString(), '2026-12-16T09:20:00.000Z');
+}
+
+{
+  const { context, segments, record } = createIntervalDeletionHarness([
+    ['2026-12-16T09:00:00.000Z', '2026-12-16T09:30:00.000Z'],
+    ['2026-12-16T09:40:00.000Z', '2026-12-16T10:00:00.000Z']
+  ]);
+  const result = context.deleteCompletedSessionInterval_(
+    'session-one',
+    '2026-12-16T09:00:00.000Z',
+    '2026-12-16T09:30:00.000Z'
+  );
+
+  assert.equal(segments.length, 1);
+  assert.equal(segments[0].startTime.toISOString(), '2026-12-16T09:40:00.000Z');
+  assert.equal(result.session.startTime, '2026-12-16T09:40:00.000Z');
+  assert.equal(result.session.durationMinutes, 20);
+  assert.equal(record.startTime.toISOString(), '2026-12-16T09:40:00.000Z');
+}
+
+{
+  const { context, records, segments, deletedRows } = createIntervalDeletionHarness([
+    ['2026-12-16T09:00:00.000Z', '2026-12-16T10:00:00.000Z']
+  ]);
+  const result = context.deleteCompletedSessionInterval_(
+    'session-one',
+    '2026-12-16T09:00:00.000Z',
+    '2026-12-16T10:00:00.000Z'
+  );
+
+  assert.equal(result.session, null);
+  assert.equal(records.length, 0);
+  assert.equal(segments.length, 0);
+  assert.deepEqual(deletedRows, [['segment', 2, 1], ['session', 2, 1]]);
+}
+
+{
+  const { context, segments, record } = createIntervalDeletionHarness([
+    ['2026-12-16T09:00:00.000Z', '2026-12-16T10:00:00.000Z']
+  ]);
+  const start = '2026-12-16T09:20:00.000Z';
+  const end = '2026-12-16T09:40:00.000Z';
+  context.deleteCompletedSessionInterval_('session-one', start, end);
+  const retryResult = context.deleteCompletedSessionInterval_('session-one', start, end);
+
+  assert.equal(segments.length, 2);
+  assert.equal(retryResult.session.durationMinutes, 40);
+  assert.equal(record.durationMinutes, 40);
+}
+
+{
+  const { context, deletedRows } = createIntervalDeletionHarness(
+    [['2026-12-16T09:00:00.000Z', '2026-12-16T10:00:00.000Z']],
+    'Active'
+  );
+
+  assert.throws(
+    () => context.deleteCompletedSessionInterval_(
+      'session-one',
+      '2026-12-16T09:20:00.000Z',
+      '2026-12-16T09:40:00.000Z'
+    ),
+    /Only completed activity intervals can be deleted/
+  );
+  assert.deepEqual(deletedRows, []);
 }

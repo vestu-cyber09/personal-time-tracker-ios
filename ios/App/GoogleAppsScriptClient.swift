@@ -71,6 +71,11 @@ struct DeletedSessionsResult: Decodable {
     let deletedCount: Int
 }
 
+struct DeletedSessionIntervalResult: Decodable {
+    let deleted: Bool
+    let session: CloudSession?
+}
+
 private struct APIEnvelope<Value: Decodable>: Decodable {
     let ok: Bool
     let result: Value?

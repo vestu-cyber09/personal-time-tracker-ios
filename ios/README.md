@@ -19,8 +19,8 @@ VESTU website is not part of this project.
   task-level session metrics cumulative
 - View time summaries, category distribution, daily totals, activity timeline,
   recent sessions, and date-range filters
-- Swipe or multi-select completed sessions for deletion, with a shared
-  three-second Undo window across Session, Time, and Sleep
+- Swipe or multi-select completed sessions or timeline intervals for deletion,
+  with a shared three-second Undo window across Session, Time, and Sleep
 - Record sleep duration and quality, assign sleep to the wake-up date in
   Asia/Kolkata, and compare sleep with productive time
 - Refresh data from the Google Sheet while the app is open
@@ -32,6 +32,11 @@ minute. iOS does not keep the app running for continuous background polling.
 An Apps Script time-driven trigger can update the already-saved active session
 in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
+
+Deletion requests are saved on the phone before the Undo window starts and are
+retried when the app returns to the foreground or launches again. iOS may allow
+a short background transfer after the app is closed, but a powered-off device
+cannot contact Google Sheets until it is turned on and the app can run again.
 
 When a timer is paused, choose **Track another activity** to start a separate
 session. The paused session remains available to resume. Each work segment is

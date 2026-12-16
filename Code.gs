@@ -428,13 +428,13 @@ function deleteCompletedSessions_(sessionIds) {
     const recordsToDelete = uniqueIds.map(function (sessionId) {
       const record = recordsById.get(sessionId);
       if (!record) {
-        throw new Error('A selected session was not found. Refresh the session list and try again.');
+        return null;
       }
       if (record.status !== 'Completed') {
         throw new Error('Only completed sessions can be deleted.');
       }
       return record;
-    });
+    }).filter(Boolean);
 
     const sessionIdSet = new Set(uniqueIds);
     const segmentRowsToDelete = segmentRecords
@@ -482,6 +482,159 @@ function deleteCompletedSessions_(sessionIds) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function deleteCompletedSessionInterval_(sessionId, requestedStart, requestedEnd) {
+  validateSessionId_(sessionId);
+  const intervalStart = parseClientTimestamp_(requestedStart, 'activity start time');
+  const intervalEnd = parseClientTimestamp_(requestedEnd, 'activity end time');
+  if (intervalEnd.getTime() <= intervalStart.getTime()) {
+    throw new Error('The selected activity interval is invalid.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sessionsSheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    backfillSessionSegments_(sessionsSheet, segmentsSheet);
+    const segmentRecords = readSessionSegments_(segmentsSheet);
+    const records = readSessionRecords_(sessionsSheet, segmentRecords);
+    const record = records.find(function (item) { return String(item.id) === sessionId; });
+    if (!record) {
+      deleteRowsInBatches_(
+        segmentsSheet,
+        segmentRecords
+          .filter(function (segment) { return segment.sessionId === sessionId; })
+          .map(function (segment) { return segment.rowNumber; })
+      );
+      deleteSleepRecordsForSession_(sessionId);
+      SpreadsheetApp.flush();
+      return { deleted: true, session: null };
+    }
+    if (record.status !== 'Completed') {
+      throw new Error('Only completed activity intervals can be deleted.');
+    }
+
+    const sessionSegments = sessionSegmentsFor_(segmentRecords, sessionId);
+    const target = sessionSegments.find(function (segment) {
+      return segment.endTime &&
+        intervalStart.getTime() >= segment.startTime.getTime() &&
+        intervalEnd.getTime() <= segment.endTime.getTime();
+    });
+    if (!target) {
+      if (sessionSegments.length === 0) {
+        deleteRowsInBatches_(sessionsSheet, [record.rowNumber]);
+        deleteSleepRecordsForSession_(sessionId);
+        SpreadsheetApp.flush();
+        return { deleted: true, session: null };
+      }
+      return {
+        deleted: true,
+        session: updateCompletedSessionAfterIntervalDeletion_(
+          sessionsSheet,
+          record,
+          sessionSegments
+        )
+      };
+    }
+
+    const targetStart = target.startTime.getTime();
+    const targetEnd = target.endTime.getTime();
+    const selectedStart = intervalStart.getTime();
+    const selectedEnd = intervalEnd.getTime();
+    let rowsToDelete = [];
+    if (selectedStart === targetStart && selectedEnd === targetEnd) {
+      rowsToDelete = [target.rowNumber];
+    } else if (selectedStart === targetStart) {
+      segmentsSheet.getRange(target.rowNumber, 3).setValue(intervalEnd);
+    } else if (selectedEnd === targetEnd) {
+      segmentsSheet.getRange(target.rowNumber, 4).setValue(intervalStart);
+    } else {
+      segmentsSheet.getRange(target.rowNumber, 4).setValue(intervalStart);
+      const insertedRow = segmentsSheet.getLastRow() + 1;
+      segmentsSheet.getRange(insertedRow, 1, 1, SESSION_SEGMENTS_HEADERS.length)
+        .setValues([[
+          target.sessionId,
+          target.category,
+          intervalEnd,
+          target.endTime
+        ]]);
+      segmentsSheet.getRange(insertedRow, 3, 1, 2)
+        .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+    }
+
+    deleteRowsInBatches_(segmentsSheet, rowsToDelete);
+    const remainingSegments = sessionSegmentsFor_(
+      readSessionSegments_(segmentsSheet),
+      sessionId
+    );
+    if (remainingSegments.length === 0) {
+      deleteRowsInBatches_(sessionsSheet, [record.rowNumber]);
+      deleteSleepRecordsForSession_(sessionId);
+      SpreadsheetApp.flush();
+      return { deleted: true, session: null };
+    }
+
+    return {
+      deleted: true,
+      session: updateCompletedSessionAfterIntervalDeletion_(
+        sessionsSheet,
+        record,
+        remainingSegments
+      )
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateCompletedSessionAfterIntervalDeletion_(sessionsSheet, record, segments) {
+  const newStart = segments[0].startTime;
+  const newEnd = segments[segments.length - 1].endTime;
+  if (!newEnd) {
+    throw new Error('A completed session interval cannot remain open.');
+  }
+  const durationMinutes = sessionElapsedMilliseconds_(segments, newEnd) / 60000;
+  const sessionDate = sessionDateFor_(record.category, newStart, newEnd);
+  sessionsSheet.getRange(record.rowNumber, 4, 1, 4).setValues([[
+    newStart,
+    newEnd,
+    durationMinutes,
+    sessionDate
+  ]]);
+  sessionsSheet.getRange(record.rowNumber, 4, 1, 2)
+    .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+  sessionsSheet.getRange(record.rowNumber, 6).setNumberFormat('0.00');
+  sessionsSheet.getRange(record.rowNumber, 7).setNumberFormat('yyyy-mm-dd');
+  writeSessionCalculatedFormulas_(sessionsSheet, record.rowNumber, 1);
+  SpreadsheetApp.flush();
+
+  const updatedRecord = Object.assign({}, record, {
+    startTime: newStart,
+    endTime: newEnd,
+    durationMinutes: durationMinutes,
+    date: sessionDate,
+    status: 'Completed'
+  });
+  syncCompletedSleepRecord_(updatedRecord);
+  return toSessionObject_(updatedRecord, segments);
+}
+
+function deleteSleepRecordsForSession_(sessionId) {
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const sheet = spreadsheet.getSheetByName(SLEEP_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) {
+    return;
+  }
+  const rowsToDelete = sheet.getRange(2, 1, sheet.getLastRow() - 1, SLEEP_HEADERS.length)
+    .getValues()
+    .map(function (row, index) {
+      return { rowNumber: index + 2, sessionId: String(row[5] || '') };
+    })
+    .filter(function (row) { return row.sessionId === sessionId; })
+    .map(function (row) { return row.rowNumber; });
+  deleteRowsInBatches_(sheet, rowsToDelete);
 }
 
 function deleteRowsInBatches_(sheet, rowNumbers) {

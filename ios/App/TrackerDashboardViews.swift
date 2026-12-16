@@ -125,7 +125,8 @@ struct SessionDeletionUndoBar: View {
     @ObservedObject var store: TimerStore
 
     var body: some View {
-        if store.isSessionDeletionUndoAvailable && !store.undoableSessionDeletionIDs.isEmpty {
+        if store.isSessionDeletionUndoAvailable &&
+            (!store.undoableSessionDeletionIDs.isEmpty || !store.undoableIntervalDeletionIDs.isEmpty) {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TrackerTheme.accent)
@@ -152,8 +153,8 @@ struct SessionDeletionUndoBar: View {
     }
 
     private var deletionStatus: String {
-        let count = store.undoableSessionDeletionIDs.count
-        return count == 1 ? "1 session queued" : "\(count) sessions queued"
+        let count = store.undoableSessionDeletionIDs.count + store.undoableIntervalDeletionIDs.count
+        return count == 1 ? "1 deletion queued" : "\(count) deletions queued"
     }
 }
 
@@ -976,6 +977,13 @@ private struct TimelineItem: Identifiable {
     let interval: DateInterval
 
     var id: String { "\(session.id)-\(interval.start.timeIntervalSince1970)" }
+    var deletionKey: String {
+        SessionIntervalDeletion(
+            sessionID: session.id,
+            start: interval.start,
+            end: interval.end
+        ).id
+    }
 }
 
 private struct TimeBinActivity: Identifiable {
@@ -1325,8 +1333,8 @@ private struct DailyTimeDetailView: View {
     @State private var selectedBinStart: Date?
     @State private var selectedSession: TrackedSession?
     @State private var isSelectingSessions = false
-    @State private var selectedSessionIDs = Set<String>()
-    @State private var pendingDeletionIDs = Set<String>()
+    @State private var selectedDeletionIntervals = [String: SessionIntervalDeletion]()
+    @State private var pendingIntervalDeletionItemIDs = Set<String>()
     @State private var isDeleteConfirmationPresented = false
 
     private var timelineItems: [TimelineItem] {
@@ -1335,6 +1343,7 @@ private struct DailyTimeDetailView: View {
                 TrackerCalendar.intervals(for: session, in: day, now: now)
                     .map { TimelineItem(session: session, interval: $0) }
             }
+            .filter { !store.pendingIntervalDeletionKeys.contains($0.deletionKey) }
             .sorted { $0.interval.start < $1.interval.start }
     }
 
@@ -1568,8 +1577,8 @@ private struct DailyTimeDetailView: View {
                     SessionDeletionUndoBar(store: store)
                 }
                 if isSelectingSessions {
-                    SessionSelectionBar(selectedCount: selectedSessionIDs.count) {
-                        pendingDeletionIDs = selectedSessionIDs
+                    SessionSelectionBar(selectedCount: selectedDeletionIntervals.count) {
+                        pendingIntervalDeletionItemIDs = Set(selectedDeletionIntervals.keys)
                         isDeleteConfirmationPresented = true
                     }
                 }
@@ -1589,17 +1598,20 @@ private struct DailyTimeDetailView: View {
             SessionSummarySheet(session: session, otherSessions: visibleSessions)
                 .presentationDetents([.medium, .large])
         }
-        .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
+        .alert("Delete activity intervals?", isPresented: $isDeleteConfirmationPresented) {
             Button("Delete", role: .destructive, action: deletePendingSessions)
             Button("Cancel", role: .cancel) {
-                pendingDeletionIDs.removeAll()
+                pendingIntervalDeletionItemIDs.removeAll()
             }
         } message: {
             Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
         }
         .onChange(of: visibleSessions.map(\.id)) { sessionIDs in
-            selectedSessionIDs.formIntersection(Set(sessionIDs))
-            if selectedSessionIDs.isEmpty {
+            for key in Array(selectedDeletionIntervals.keys)
+            where !sessionIDs.contains(selectedDeletionIntervals[key]?.sessionID ?? "") {
+                selectedDeletionIntervals.removeValue(forKey: key)
+            }
+            if selectedDeletionIntervals.isEmpty {
                 isSelectingSessions = false
             }
         }
@@ -1648,10 +1660,11 @@ private struct DailyTimeDetailView: View {
         duration: TimeInterval
     ) -> some View {
         let isDeletable = session.endedAt != nil
+        let deletion = SessionIntervalDeletion(sessionID: session.id, start: start, end: end)
         return SwipeToDeleteRow(
             isEnabled: isDeletable && !isSelectingSessions,
             onDelete: {
-                queueSessionDeletion([session.id])
+                store.queueSessionIntervalDeletion([deletion])
             },
             onContinue: isDeletable && store.activeSession == nil
                 ? { store.continueCompletedSession(session) }
@@ -1659,11 +1672,11 @@ private struct DailyTimeDetailView: View {
         ) {
             HStack(spacing: 12) {
                 if isSelectingSessions {
-                    Image(systemName: selectedSessionIDs.contains(session.id)
+                    Image(systemName: selectedDeletionIntervals[deletion.id] != nil
                         ? "checkmark.circle.fill"
                         : "circle")
                         .foregroundStyle(
-                            selectedSessionIDs.contains(session.id)
+                            selectedDeletionIntervals[deletion.id] != nil
                                 ? TrackerTheme.accent
                                 : Color.secondary
                         )
@@ -1676,7 +1689,7 @@ private struct DailyTimeDetailView: View {
                 onTap: {
                     if isSelectingSessions {
                         if isDeletable {
-                            toggleSessionSelection(session.id)
+                            toggleSessionSelection(deletion)
                         }
                     } else {
                         selectedSession = session
@@ -1685,7 +1698,7 @@ private struct DailyTimeDetailView: View {
                 onLongPress: {
                     guard isDeletable else { return }
                     isSelectingSessions = true
-                    selectedSessionIDs.insert(session.id)
+                    selectedDeletionIntervals[deletion.id] = deletion
                 }
             )
             .accessibilityElement(children: .combine)
@@ -1693,33 +1706,33 @@ private struct DailyTimeDetailView: View {
         }
     }
 
-    private func toggleSessionSelection(_ sessionID: String) {
-        if selectedSessionIDs.contains(sessionID) {
-            selectedSessionIDs.remove(sessionID)
-            if selectedSessionIDs.isEmpty {
+    private func toggleSessionSelection(_ interval: SessionIntervalDeletion) {
+        if selectedDeletionIntervals[interval.id] != nil {
+            selectedDeletionIntervals.removeValue(forKey: interval.id)
+            if selectedDeletionIntervals.isEmpty {
                 isSelectingSessions = false
             }
         } else {
-            selectedSessionIDs.insert(sessionID)
+            selectedDeletionIntervals[interval.id] = interval
         }
     }
 
     private func cancelSessionSelection() {
-        selectedSessionIDs.removeAll()
-        pendingDeletionIDs.removeAll()
+        selectedDeletionIntervals.removeAll()
+        pendingIntervalDeletionItemIDs.removeAll()
         isSelectingSessions = false
     }
 
     private func deletePendingSessions() {
-        queueSessionDeletion(pendingDeletionIDs)
-    }
-
-    private func queueSessionDeletion(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty else { return }
-        store.queueSessionDeletion(sessionIDs)
-        selectedSessionIDs.subtract(sessionIDs)
-        pendingDeletionIDs.removeAll()
-        if selectedSessionIDs.isEmpty {
+        let intervals = pendingIntervalDeletionItemIDs.compactMap {
+            selectedDeletionIntervals[$0]
+        }
+        store.queueSessionIntervalDeletion(intervals)
+        pendingIntervalDeletionItemIDs.removeAll()
+        for interval in intervals {
+            selectedDeletionIntervals.removeValue(forKey: interval.id)
+        }
+        if selectedDeletionIntervals.isEmpty {
             isSelectingSessions = false
         }
     }
@@ -1882,8 +1895,8 @@ private struct DailyActivitySheet: View {
     let day: DateInterval
     let now: Date
     @State private var isSelectingSessions = false
-    @State private var selectedSessionIDs = Set<String>()
-    @State private var pendingDeletionIDs = Set<String>()
+    @State private var selectedTimelineItemIDs = Set<String>()
+    @State private var pendingIntervalDeletionItemIDs = Set<String>()
     @State private var isDeleteConfirmationPresented = false
     @State private var categoryChartZoom = ChartZoomState()
     @State private var selectedChartCategoryID: String?
@@ -1895,6 +1908,7 @@ private struct DailyActivitySheet: View {
                 TrackerCalendar.intervals(for: session, in: day, now: now)
                     .map { TimelineItem(session: session, interval: $0) }
             }
+            .filter { !store.pendingIntervalDeletionKeys.contains($0.deletionKey) }
             .sorted { $0.interval.start < $1.interval.start }
     }
 
@@ -2031,7 +2045,13 @@ private struct DailyActivitySheet: View {
                             SwipeToDeleteRow(
                                 isEnabled: item.session.endedAt != nil && !isSelectingSessions,
                                 onDelete: {
-                                    queueSessionDeletion([item.session.id])
+                                    store.queueSessionIntervalDeletion([
+                                        SessionIntervalDeletion(
+                                            sessionID: item.session.id,
+                                            start: item.interval.start,
+                                            end: item.interval.end
+                                        )
+                                    ])
                                 },
                                 onContinue: item.session.endedAt != nil && store.activeSession == nil
                                     ? { store.continueCompletedSession(item.session) }
@@ -2039,11 +2059,11 @@ private struct DailyActivitySheet: View {
                             ) {
                                 HStack(alignment: .top, spacing: 12) {
                                     if isSelectingSessions {
-                                        Image(systemName: selectedSessionIDs.contains(item.session.id)
+                                        Image(systemName: selectedTimelineItemIDs.contains(item.id)
                                             ? "checkmark.circle.fill"
                                             : "circle")
                                             .foregroundStyle(
-                                                selectedSessionIDs.contains(item.session.id)
+                                                selectedTimelineItemIDs.contains(item.id)
                                                     ? TrackerTheme.accent
                                                     : Color.secondary
                                             )
@@ -2071,13 +2091,13 @@ private struct DailyActivitySheet: View {
                                 .onTapOrLongPress(
                                     onTap: {
                                         if isSelectingSessions, item.session.endedAt != nil {
-                                            toggleSessionSelection(item.session.id)
+                                            toggleTimelineItemSelection(item.id)
                                         }
                                     },
                                     onLongPress: {
                                         guard item.session.endedAt != nil else { return }
                                         isSelectingSessions = true
-                                        selectedSessionIDs.insert(item.session.id)
+                                        selectedTimelineItemIDs.insert(item.id)
                                     }
                                 )
                                 .accessibilityElement(children: .combine)
@@ -2093,8 +2113,8 @@ private struct DailyActivitySheet: View {
                         SessionDeletionUndoBar(store: store)
                     }
                     if isSelectingSessions {
-                        SessionSelectionBar(selectedCount: selectedSessionIDs.count) {
-                            pendingDeletionIDs = selectedSessionIDs
+                        SessionSelectionBar(selectedCount: selectedTimelineItemIDs.count) {
+                            pendingIntervalDeletionItemIDs = selectedTimelineItemIDs
                             isDeleteConfirmationPresented = true
                         }
                     }
@@ -2110,12 +2130,12 @@ private struct DailyActivitySheet: View {
                 }
             }
             .animation(.easeInOut(duration: 0.18), value: items.map(\.id))
-            .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
+            .alert("Delete activity intervals?", isPresented: $isDeleteConfirmationPresented) {
                 Button("Delete", role: .destructive) {
-                    queueSessionDeletion(pendingDeletionIDs)
+                    deletePendingTimelineItems()
                 }
                 Button("Cancel", role: .cancel) {
-                    pendingDeletionIDs.removeAll()
+                    pendingIntervalDeletionItemIDs.removeAll()
                 }
             } message: {
                 Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
@@ -2139,31 +2159,39 @@ private struct DailyActivitySheet: View {
         selectedChartCategoryID = selectedChartCategoryID == category ? nil : category
     }
 
-    private func toggleSessionSelection(_ sessionID: String) {
-        if selectedSessionIDs.contains(sessionID) {
-            selectedSessionIDs.remove(sessionID)
-            if selectedSessionIDs.isEmpty {
+    private func toggleTimelineItemSelection(_ itemID: String) {
+        if selectedTimelineItemIDs.contains(itemID) {
+            selectedTimelineItemIDs.remove(itemID)
+            if selectedTimelineItemIDs.isEmpty {
                 isSelectingSessions = false
             }
         } else {
-            selectedSessionIDs.insert(sessionID)
+            selectedTimelineItemIDs.insert(itemID)
+        }
+    }
+
+    private func deletePendingTimelineItems() {
+        let intervals = items.filter {
+            pendingIntervalDeletionItemIDs.contains($0.id)
+        }.map {
+            SessionIntervalDeletion(
+                sessionID: $0.session.id,
+                start: $0.interval.start,
+                end: $0.interval.end
+            )
+        }
+        store.queueSessionIntervalDeletion(intervals)
+        selectedTimelineItemIDs.subtract(pendingIntervalDeletionItemIDs)
+        pendingIntervalDeletionItemIDs.removeAll()
+        if selectedTimelineItemIDs.isEmpty {
+            isSelectingSessions = false
         }
     }
 
     private func cancelSelection() {
-        selectedSessionIDs.removeAll()
-        pendingDeletionIDs.removeAll()
+        selectedTimelineItemIDs.removeAll()
+        pendingIntervalDeletionItemIDs.removeAll()
         isSelectingSessions = false
-    }
-
-    private func queueSessionDeletion(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty else { return }
-        store.queueSessionDeletion(sessionIDs)
-        selectedSessionIDs.subtract(sessionIDs)
-        pendingDeletionIDs.removeAll()
-        if selectedSessionIDs.isEmpty {
-            isSelectingSessions = false
-        }
     }
 }
 
@@ -2207,8 +2235,8 @@ struct TrackerDashboardView: View {
     @State private var isDailyChartDetailPresented = false
     @State private var activeSheet: DashboardSheet?
     @State private var isSelectingTimelineSessions = false
-    @State private var selectedTimelineSessionIDs = Set<String>()
-    @State private var timelineSessionsPendingDeletion = Set<String>()
+    @State private var selectedTimelineItemIDs = Set<String>()
+    @State private var timelineItemsPendingDeletion = Set<String>()
     @State private var isTimelineDeleteConfirmationPresented = false
 
     private var selectedDays: [DateInterval] {
@@ -2406,8 +2434,8 @@ struct TrackerDashboardView: View {
                         SessionDeletionUndoBar(store: store)
                     }
                     if isSelectingTimelineSessions {
-                        SessionSelectionBar(selectedCount: selectedTimelineSessionIDs.count) {
-                            timelineSessionsPendingDeletion = selectedTimelineSessionIDs
+                        SessionSelectionBar(selectedCount: selectedTimelineItemIDs.count) {
+                            timelineItemsPendingDeletion = selectedTimelineItemIDs
                             isTimelineDeleteConfirmationPresented = true
                         }
                     }
@@ -2456,10 +2484,10 @@ struct TrackerDashboardView: View {
                         .presentationDetents([.large])
                 }
             }
-            .alert("Delete sessions?", isPresented: $isTimelineDeleteConfirmationPresented) {
+            .alert("Delete activity intervals?", isPresented: $isTimelineDeleteConfirmationPresented) {
                 Button("Delete", role: .destructive, action: deletePendingTimelineSessions)
                 Button("Cancel", role: .cancel) {
-                    timelineSessionsPendingDeletion.removeAll()
+                    timelineItemsPendingDeletion.removeAll()
                 }
             } message: {
                 Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
@@ -2482,8 +2510,9 @@ struct TrackerDashboardView: View {
                 }
             }
             .onChange(of: allSessions.map(\.id)) { sessionIDs in
-                selectedTimelineSessionIDs.formIntersection(sessionIDs)
-                if selectedTimelineSessionIDs.isEmpty {
+                let visibleItemIDs = Set(selectedDays.flatMap { timelineItems(for: $0).map(\.id) })
+                selectedTimelineItemIDs.formIntersection(visibleItemIDs)
+                if selectedTimelineItemIDs.isEmpty {
                     isSelectingTimelineSessions = false
                 }
             }
@@ -2577,6 +2606,7 @@ struct TrackerDashboardView: View {
                 TrackerCalendar.intervals(for: session, in: day, now: now)
                     .map { TimelineItem(session: session, interval: $0) }
             }
+            .filter { !store.pendingIntervalDeletionKeys.contains($0.deletionKey) }
             .sorted { $0.interval.start < $1.interval.start }
     }
 
@@ -2588,7 +2618,13 @@ struct TrackerDashboardView: View {
         return SwipeToDeleteRow(
             isEnabled: item.session.endedAt != nil && !isSelectingTimelineSessions,
             onDelete: {
-                deleteTimelineSessionImmediately(item.session.id)
+                store.queueSessionIntervalDeletion([
+                    SessionIntervalDeletion(
+                        sessionID: item.session.id,
+                        start: item.interval.start,
+                        end: item.interval.end
+                    )
+                ])
             },
             onContinue: item.session.endedAt != nil && store.activeSession == nil
                 ? { store.continueCompletedSession(item.session) }
@@ -2596,11 +2632,11 @@ struct TrackerDashboardView: View {
         ) {
             HStack(alignment: .top, spacing: 12) {
                 if isSelectingTimelineSessions {
-                    Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
+                    Image(systemName: selectedTimelineItemIDs.contains(item.id)
                         ? "checkmark.circle.fill"
                         : "circle")
                         .foregroundStyle(
-                            selectedTimelineSessionIDs.contains(item.session.id)
+                            selectedTimelineItemIDs.contains(item.id)
                                 ? TrackerTheme.accent
                                 : Color.secondary
                         )
@@ -2635,7 +2671,7 @@ struct TrackerDashboardView: View {
                 onTap: {
                     if isSelectingTimelineSessions {
                         if item.session.endedAt != nil {
-                            toggleTimelineSessionSelection(item.session.id)
+                            toggleTimelineItemSelection(item.id)
                         }
                     } else {
                         activeSheet = .session(item.session)
@@ -2644,7 +2680,7 @@ struct TrackerDashboardView: View {
                 onLongPress: {
                     guard item.session.endedAt != nil else { return }
                     isSelectingTimelineSessions = true
-                    selectedTimelineSessionIDs.insert(item.session.id)
+                    selectedTimelineItemIDs.insert(item.id)
                 }
             )
             .accessibilityElement(children: .combine)
@@ -2652,37 +2688,37 @@ struct TrackerDashboardView: View {
         }
     }
 
-    private func toggleTimelineSessionSelection(_ sessionID: String) {
-        if selectedTimelineSessionIDs.contains(sessionID) {
-            selectedTimelineSessionIDs.remove(sessionID)
-            if selectedTimelineSessionIDs.isEmpty {
+    private func toggleTimelineItemSelection(_ itemID: String) {
+        if selectedTimelineItemIDs.contains(itemID) {
+            selectedTimelineItemIDs.remove(itemID)
+            if selectedTimelineItemIDs.isEmpty {
                 isSelectingTimelineSessions = false
             }
         } else {
-            selectedTimelineSessionIDs.insert(sessionID)
+            selectedTimelineItemIDs.insert(itemID)
         }
     }
 
     private func cancelTimelineSelection() {
-        selectedTimelineSessionIDs.removeAll()
-        timelineSessionsPendingDeletion.removeAll()
+        selectedTimelineItemIDs.removeAll()
+        timelineItemsPendingDeletion.removeAll()
         isSelectingTimelineSessions = false
     }
 
     private func deletePendingTimelineSessions() {
-        deleteTimelineSessions(timelineSessionsPendingDeletion)
-    }
-
-    private func deleteTimelineSessionImmediately(_ sessionID: String) {
-        deleteTimelineSessions([sessionID])
-    }
-
-    private func deleteTimelineSessions(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty else { return }
-        store.queueSessionDeletion(sessionIDs)
-        selectedTimelineSessionIDs.subtract(sessionIDs)
-        timelineSessionsPendingDeletion.removeAll()
-        if selectedTimelineSessionIDs.isEmpty {
+        let intervals = selectedDays.flatMap { timelineItems(for: $0) }
+            .filter { timelineItemsPendingDeletion.contains($0.id) }
+            .map {
+                SessionIntervalDeletion(
+                    sessionID: $0.session.id,
+                    start: $0.interval.start,
+                    end: $0.interval.end
+                )
+            }
+        store.queueSessionIntervalDeletion(intervals)
+        selectedTimelineItemIDs.subtract(timelineItemsPendingDeletion)
+        timelineItemsPendingDeletion.removeAll()
+        if selectedTimelineItemIDs.isEmpty {
             isSelectingTimelineSessions = false
         }
     }

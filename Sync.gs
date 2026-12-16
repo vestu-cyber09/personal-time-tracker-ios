@@ -99,6 +99,13 @@ function doPost(event) {
     case 'deleteCompletedSessions':
       result = deleteCompletedSessions_(parameters[0]);
       break;
+    case 'deleteCompletedSessionInterval':
+      result = deleteCompletedSessionInterval_(
+        parameters[0],
+        parameters[1],
+        parameters[2]
+      );
+      break;
     case 'pauseSession':
       result = pauseSession_(parameters[0], parameters[1]);
       break;
