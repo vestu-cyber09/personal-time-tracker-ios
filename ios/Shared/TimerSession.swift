@@ -376,6 +376,10 @@ struct TrackedSession: Codable, Identifiable {
 }
 
 enum SessionDisplayOrder {
+    static func shouldDisplayTaskMetrics(sessionCount: Int) -> Bool {
+        sessionCount > 2
+    }
+
     static func prioritizing(
         _ selectedSessionID: String,
         among sessions: [TrackedSession]

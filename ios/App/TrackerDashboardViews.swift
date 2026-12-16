@@ -1027,33 +1027,35 @@ struct SessionSummarySheet: View {
         NavigationStack {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let totalMetrics = metrics(for: taskSessions, at: context.date)
-
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(taskSessions) { taskSession in
                             sessionCard(
                                 taskSession,
-                                isSelected: taskSession.id == session.id,
                                 at: context.date
                             )
                         }
 
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Total Task Metrics")
-                                .font(.headline)
-                            LazyVGrid(columns: columns, spacing: 12) {
-                                SessionMetricCard(
-                                    title: "Actual work",
-                                    value: summaryDuration(totalMetrics.actualWork)
-                                )
-                                SessionMetricCard(
-                                    title: "Interruption",
-                                    value: summaryDuration(totalMetrics.interruption)
-                                )
-                                SessionMetricCard(
-                                    title: "Total duration",
-                                    value: summaryDuration(totalMetrics.totalDuration)
-                                )
+                        if SessionDisplayOrder.shouldDisplayTaskMetrics(
+                            sessionCount: taskSessions.count
+                        ) {
+                            let totalMetrics = metrics(for: taskSessions, at: context.date)
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Total Task Metrics")
+                                    .font(.headline)
+                                LazyVGrid(columns: columns, spacing: 12) {
+                                    SessionMetricCard(
+                                        title: "Actual work",
+                                        value: summaryDuration(totalMetrics.actualWork)
+                                    )
+                                    SessionMetricCard(
+                                        title: "Interruption",
+                                        value: summaryDuration(totalMetrics.interruption)
+                                    )
+                                    SessionMetricCard(
+                                        title: "Total duration",
+                                        value: summaryDuration(totalMetrics.totalDuration)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1090,33 +1092,32 @@ struct SessionSummarySheet: View {
 
     private func sessionCard(
         _ session: TrackedSession,
-        isSelected: Bool,
         at date: Date
     ) -> some View {
         let sessionMetrics = metrics(for: [session], at: date)
         let estimateSeconds = session.estimatedDurationSeconds.map { TimeInterval($0) }
         let difference = estimateSeconds.map { sessionMetrics.actualWork - $0 }
+        let categoryColor = TrackerPalette.categoryColor(session.category)
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .lastTextBaseline, spacing: 10) {
-                Text(isSelected ? "Selected session" : "Session")
-                    .font(.headline)
-                    .foregroundStyle(isSelected ? TrackerTheme.accent : Color.primary)
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                Text(session.activity)
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Text(session.category.uppercased())
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(TrackerPalette.categoryColor(session.category))
+                    .foregroundStyle(categoryColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .overlay {
+                        Capsule()
+                            .stroke(categoryColor, lineWidth: 1)
+                    }
             }
-            Text(session.activity)
-                .font(.subheadline.weight(.semibold))
             Text(sessionDateTime(session))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("Session ID: \(session.id)")
-                .font(.caption2.monospaced())
-                .foregroundStyle(.tertiary)
-                .textSelection(.enabled)
-                .lineLimit(2)
             LazyVGrid(columns: columns, spacing: 10) {
                 if let estimateSeconds {
                     SessionMetricCard(
@@ -1152,16 +1153,10 @@ struct SessionSummarySheet: View {
             }
         }
         .padding(12)
-        .background(
-            isSelected ? TrackerTheme.accent.opacity(0.1) : Color.white.opacity(0.04),
-            in: RoundedRectangle(cornerRadius: 14)
-        )
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
         .overlay {
             RoundedRectangle(cornerRadius: 14)
-                .stroke(
-                    isSelected ? TrackerTheme.accent.opacity(0.7) : Color.white.opacity(0.08),
-                    lineWidth: 1
-                )
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
         }
     }
 

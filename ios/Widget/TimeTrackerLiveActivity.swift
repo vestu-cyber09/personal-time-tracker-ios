@@ -53,16 +53,22 @@ struct TimeTrackerLiveActivity: Widget {
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    fixedTimerText(width: TimerLiveActivityLayout.timeColumnWidth) {
-                        expandedElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        fixedTimerText(width: TimerLiveActivityLayout.timeColumnWidth) {
+                            expandedElapsedTime(
+                                state: context.state,
+                                startedAt: context.attributes.startedAt
+                            )
+                        }
+                        .font(.system(
+                            size: 28,
+                            weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
+                            design: .rounded
+                        ))
+                        .minimumScaleFactor(0.6)
+                        .foregroundStyle(accent)
                     }
-                    .font(.system(
-                        size: 28,
-                        weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
-                        design: .rounded
-                    ))
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(accent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             } compactLeading: {

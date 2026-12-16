@@ -266,6 +266,9 @@ let sessionOrderRecords = [
         startedAt: sessionOrderBase.addingTimeInterval(3)
     )
 ]
+precondition(!SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 1))
+precondition(!SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 2))
+precondition(SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 3))
 precondition(
     SessionDisplayOrder.prioritizing("older", among: sessionOrderRecords).map(\.id) ==
         ["older", "latest", "middle"]

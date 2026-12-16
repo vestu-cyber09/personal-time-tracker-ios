@@ -158,7 +158,7 @@ struct TimerModeIcon: View {
             glyph.offset(y: 0.35)
         }
         .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .scaleEffect(0.9)
+        .scaleEffect(mode == .timer ? 0.9 * 1.15 : 0.9)
         .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         .offset(y: mode == .stopwatch ? TimerDialMetrics.verticalOffset : 0)
         .accessibilityHidden(true)
