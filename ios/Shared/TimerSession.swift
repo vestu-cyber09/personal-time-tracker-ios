@@ -142,6 +142,15 @@ enum TimerClockFormatter {
         }
         return String(format: "%d:%02d", totalSeconds / 60, seconds)
     }
+
+    static func timerRemaining(
+        duration: TimeInterval,
+        elapsedBeforePause: TimeInterval,
+        segmentStartedAt: Date,
+        at date: Date
+    ) -> TimeInterval {
+        duration - elapsedBeforePause - max(0, date.timeIntervalSince(segmentStartedAt))
+    }
 }
 
 struct TrackedSession: Codable, Identifiable {

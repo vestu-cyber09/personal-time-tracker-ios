@@ -228,6 +228,25 @@ precondition(TimerClockFormatter.compactStopwatch(from: 3_600.07) == "1:00:00")
 precondition(TimerClockFormatter.timerCountdown(from: 0) == "0:00")
 precondition(TimerClockFormatter.timerCountdown(from: 63) == "1:03")
 precondition(TimerClockFormatter.timerCountdown(from: 3_603) == "1:00:03")
+let timerSegmentStart = Date(timeIntervalSince1970: 1_000)
+precondition(TimerClockFormatter.timerRemaining(
+    duration: 60,
+    elapsedBeforePause: 10,
+    segmentStartedAt: timerSegmentStart,
+    at: timerSegmentStart.addingTimeInterval(49)
+) == 1)
+precondition(TimerClockFormatter.timerRemaining(
+    duration: 60,
+    elapsedBeforePause: 10,
+    segmentStartedAt: timerSegmentStart,
+    at: timerSegmentStart.addingTimeInterval(50)
+) == 0)
+precondition(TimerClockFormatter.timerRemaining(
+    duration: 60,
+    elapsedBeforePause: 10,
+    segmentStartedAt: timerSegmentStart,
+    at: timerSegmentStart.addingTimeInterval(51)
+) == -1)
 
 var chartZoom = ChartZoomState()
 let chartStart = 0.0

@@ -62,13 +62,13 @@ struct TimeTrackerLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                         .font(.system(
-                            size: 30,
+                            size: 28,
                             weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
                             design: .rounded
                         ))
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(accent)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .frame(maxHeight: .infinity, alignment: .center)
@@ -77,7 +77,6 @@ struct TimeTrackerLiveActivity: Widget {
                 compactModeIcon(
                     state: context.state
                 )
-                .frame(width: 20, height: 20)
             } compactTrailing: {
                 compactElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                     .font(.system(
@@ -94,7 +93,6 @@ struct TimeTrackerLiveActivity: Widget {
                 compactModeIcon(
                     state: context.state
                 )
-                .frame(width: 20, height: 20)
             }
             .keylineTint(compactAccent.opacity(0.35))
         }
@@ -118,7 +116,10 @@ struct TimeTrackerLiveActivity: Widget {
                 TimerModeIcon(mode: .timer)
             }
         }
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+        .frame(
+            width: TimerDialMetrics.iconSize * (state.timerDurationSeconds == nil ? 1.2 : 1),
+            height: TimerDialMetrics.iconSize
+        )
         .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
     }
 
@@ -187,10 +188,17 @@ struct TimeTrackerLiveActivity: Widget {
                     : "+\(TimerClockFormatter.timerCountdown(from: -difference))")
             } else {
                 let segmentStart = state.segmentStartedAt ?? startedAt
-                let countdownEndDate = state.countdownEndDate ??
-                    segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
-                TimelineView(.explicit([countdownEndDate])) { timeline in
-                    if timeline.date < countdownEndDate {
+                let countdownEndDate = segmentStart.addingTimeInterval(
+                    timerDurationSeconds - state.elapsedBeforePause
+                )
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    let remaining = TimerClockFormatter.timerRemaining(
+                        duration: timerDurationSeconds,
+                        elapsedBeforePause: state.elapsedBeforePause,
+                        segmentStartedAt: segmentStart,
+                        at: timeline.date
+                    )
+                    if remaining >= 0 {
                         Text(timerInterval: timeline.date...countdownEndDate, countsDown: true, showsHours: true)
                     } else {
                         HStack(spacing: 0) {
