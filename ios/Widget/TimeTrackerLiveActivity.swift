@@ -32,6 +32,10 @@ struct TimeTrackerLiveActivity: Widget {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .frame(
+                            width: TimerLiveActivityLayout.timeColumnWidth,
+                            alignment: .trailing
+                        )
                         .foregroundStyle(accent)
                 }
                 .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
