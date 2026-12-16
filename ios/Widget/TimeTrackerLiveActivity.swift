@@ -75,8 +75,7 @@ struct TimeTrackerLiveActivity: Widget {
                 }
             } compactLeading: {
                 compactModeIcon(
-                    state: context.state,
-                    accent: compactAccent
+                    state: context.state
                 )
                 .frame(width: 20, height: 20)
             } compactTrailing: {
@@ -93,8 +92,7 @@ struct TimeTrackerLiveActivity: Widget {
                     .foregroundStyle(compactAccent)
             } minimal: {
                 compactModeIcon(
-                    state: context.state,
-                    accent: compactAccent
+                    state: context.state
                 )
                 .frame(width: 20, height: 20)
             }
@@ -111,19 +109,13 @@ struct TimeTrackerLiveActivity: Widget {
     }
 
     private func compactModeIcon(
-        state: TimerActivityAttributes.ContentState,
-        accent: Color
+        state: TimerActivityAttributes.ContentState
     ) -> some View {
         Group {
             if state.timerDurationSeconds == nil {
-                StopwatchDial(elapsed: 0, accent: accent)
+                TimerModeIcon(mode: .stopwatch)
             } else {
-                CountdownDial(
-                    remainingFraction: 1,
-                    remainingDuration: 0,
-                    isRunning: false,
-                    accent: accent
-                )
+                TimerModeIcon(mode: .timer)
             }
         }
         .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)

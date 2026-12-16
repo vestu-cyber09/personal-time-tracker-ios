@@ -522,8 +522,17 @@ private struct TrackerEmptyState: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Label(title, systemImage: symbol)
-                .font(.headline)
+            Label {
+                Text(title)
+            } icon: {
+                if symbol == "chart.pie" {
+                    NoTrackedTimeIcon()
+                        .frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: symbol)
+                }
+            }
+            .font(.headline)
             Text(description)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -531,6 +540,39 @@ private struct TrackerEmptyState: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
+    }
+}
+
+private struct NoTrackedTimeIcon: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let inset: CGFloat = 2
+            let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            let secondDividerEnd = CGPoint(
+                x: geometry.size.width - inset,
+                y: geometry.size.height - inset
+            )
+
+            Path { path in
+                path.addEllipse(
+                    in: CGRect(
+                        x: inset,
+                        y: inset,
+                        width: geometry.size.width - inset * 2,
+                        height: geometry.size.height - inset * 2
+                    )
+                )
+                path.move(to: center)
+                path.addLine(to: CGPoint(x: center.x, y: inset))
+                path.move(to: center)
+                path.addLine(to: secondDividerEnd)
+            }
+            .stroke(
+                TrackerTheme.accent,
+                style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+            )
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -1020,10 +1062,6 @@ private struct DailyTimeChartDetailView: View {
                     onSelectDay: showDailyDetail(for:)
                 )
 
-                Text("Tap a day in the chart or list to view its hourly activity.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 VStack(spacing: 0) {
                     ForEach(totals.reversed()) { item in
                         Button {
@@ -1428,7 +1466,6 @@ private struct SleepDetailSheet: View {
 private struct SleepHistoryChartDetailView: View {
     let days: [SleepDay]
     let fullRange: DateInterval
-    let selectedDayID: String?
     let onSelectDay: (Date) -> Void
 
     @State private var chartZoom = ChartZoomState()
@@ -1452,21 +1489,18 @@ private struct SleepHistoryChartDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Chart(days) { day in
                     let color = TrackerPalette.categoryColor("Sleep")
-                    let barColor = selectedDayID == nil || selectedDayID == day.id
-                        ? color
-                        : color.opacity(0.35)
                     BarMark(
                         x: .value("Day", day.date, unit: .day),
                         y: .value("Sleep duration", day.duration)
                     )
-                    .foregroundStyle(barColor)
+                    .foregroundStyle(color)
                     if day.duration < shortBarThreshold {
                         PointMark(
                             x: .value("Day", day.date, unit: .day),
                             y: .value("Sleep duration", day.duration)
                         )
                         .symbolSize(20)
-                        .foregroundStyle(barColor)
+                        .foregroundStyle(color)
                     }
                 }
                 .zoomableDateChart(
@@ -1484,6 +1518,33 @@ private struct SleepHistoryChartDetailView: View {
                 }
 
                 ChartZoomResetButton(zoom: $chartZoom)
+
+                VStack(spacing: 0) {
+                    ForEach(days) { day in
+                        Button {
+                            onSelectDay(day.date)
+                        } label: {
+                            HStack {
+                                Text(TrackerCalendar.formatDay(day.date))
+                                Spacer()
+                                Text(TrackerCalendar.formatDuration(day.duration))
+                                    .fontWeight(.semibold)
+                                    .monospacedDigit()
+                                    .foregroundStyle(TrackerPalette.categoryColor("Sleep"))
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.leading, 4)
+                            }
+                            .contentShape(Rectangle())
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.plain)
+                        if day.id != days.last?.id {
+                            Divider()
+                        }
+                    }
+                }
             }
             .padding()
         }
@@ -2780,11 +2841,6 @@ struct SleepTrackerView: View {
         .sorted { $0.date > $1.date }
     }
 
-    private var selectedSleepDayID: String? {
-        guard let selectedSleepEntryID else { return nil }
-        return sleepHistoryEntries.first { $0.id == selectedSleepEntryID }?.wakeUpDateKey
-    }
-
     private var eligibleSleepDayCount: Int {
         sleepDays.count
     }
@@ -2835,7 +2891,8 @@ struct SleepTrackerView: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(4)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .frame(width: 224)
         .background(.regularMaterial, in: Capsule())
         .overlay {
@@ -2875,7 +2932,6 @@ struct SleepTrackerView: View {
                     SleepHistoryChartDetailView(
                         days: sleepDays,
                         fullRange: sleepChartFullRange,
-                        selectedDayID: selectedSleepDayID,
                         onSelectDay: { date in selectSleepDay(on: date) }
                     )
                 } else {

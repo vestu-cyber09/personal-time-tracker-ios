@@ -137,7 +137,7 @@ private struct TimerHomeWidgetRow: View {
     }
 }
 
-private struct TimerModeIcon: View {
+struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
     private var glyph: some View {
