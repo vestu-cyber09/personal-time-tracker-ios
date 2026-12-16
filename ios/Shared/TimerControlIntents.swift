@@ -504,8 +504,12 @@ enum TimerAlarmNotifications {
         let currentSegmentStart = session.segments.last(where: { $0.endedAt == nil })?.startedAt
             ?? session.lastResumedAt
             ?? session.startedAt
-        let remaining = max(0, TimeInterval(estimate) - session.elapsedBeforePause)
-        return currentSegmentStart.addingTimeInterval(remaining)
+        return TimerClockFormatter.timerEstimateFireDate(
+            duration: TimeInterval(estimate),
+            elapsedBeforePause: session.elapsedBeforePause,
+            segmentStartedAt: currentSegmentStart,
+            now: Date()
+        )
     }
 
     @MainActor

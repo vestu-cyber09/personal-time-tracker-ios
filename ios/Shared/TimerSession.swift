@@ -157,6 +157,18 @@ enum TimerClockFormatter {
     ) -> TimeInterval {
         duration - elapsedBeforePause - max(0, date.timeIntervalSince(segmentStartedAt))
     }
+
+    static func timerEstimateFireDate(
+        duration: TimeInterval,
+        elapsedBeforePause: TimeInterval,
+        segmentStartedAt: Date,
+        now: Date
+    ) -> Date? {
+        let remaining = duration - elapsedBeforePause
+        guard remaining.isFinite, remaining > 0 else { return nil }
+        let fireDate = segmentStartedAt.addingTimeInterval(remaining)
+        return fireDate > now ? fireDate : nil
+    }
 }
 
 struct TrackedSession: Codable, Identifiable {

@@ -171,6 +171,10 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
               (activeSessionID != sessionID || !isAlertPlaying) else {
             return
         }
+        if TimerAlarmNotifications.wasAlarmKitScheduled(sessionID: sessionID) {
+            UserDefaults.standard.set(sessionID, forKey: Self.completionAlertSessionIDKey)
+            return
+        }
         if let message = TimerAlarmNotifications.cancel(sessionID: sessionID) {
             playbackError = message
             return

@@ -250,6 +250,37 @@ precondition(TimerClockFormatter.timerRemaining(
     segmentStartedAt: timerSegmentStart,
     at: timerSegmentStart.addingTimeInterval(51)
 ) == -1)
+let estimateStart = Date(timeIntervalSince1970: 2_000)
+precondition(TimerClockFormatter.timerEstimateFireDate(
+    duration: 5,
+    elapsedBeforePause: 0,
+    segmentStartedAt: estimateStart,
+    now: estimateStart.addingTimeInterval(4)
+) == estimateStart.addingTimeInterval(5))
+precondition(TimerClockFormatter.timerEstimateFireDate(
+    duration: 5,
+    elapsedBeforePause: 2,
+    segmentStartedAt: estimateStart,
+    now: estimateStart
+) == estimateStart.addingTimeInterval(3))
+precondition(TimerClockFormatter.timerEstimateFireDate(
+    duration: 5,
+    elapsedBeforePause: 5,
+    segmentStartedAt: estimateStart,
+    now: estimateStart
+) == nil)
+precondition(TimerClockFormatter.timerEstimateFireDate(
+    duration: 5,
+    elapsedBeforePause: 0,
+    segmentStartedAt: estimateStart,
+    now: estimateStart.addingTimeInterval(5)
+) == nil)
+precondition(TimerClockFormatter.timerEstimateFireDate(
+    duration: 5,
+    elapsedBeforePause: 2,
+    segmentStartedAt: estimateStart,
+    now: estimateStart.addingTimeInterval(4)
+) == nil)
 
 var chartZoom = ChartZoomState()
 let chartStart = 0.0

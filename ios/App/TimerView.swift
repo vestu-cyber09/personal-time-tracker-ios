@@ -93,61 +93,21 @@ struct TimerView: View {
         }
         .tint(TrackerTheme.accent)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if alarmService.isAlertPlaying || alarmService.playbackError != nil {
-                VStack(spacing: 8) {
-                    if alarmService.isAlertPlaying {
-                        HStack(spacing: 12) {
-                            Image(systemName: "alarm.fill")
-                                .font(.system(size: 30, weight: .semibold))
-                                .foregroundStyle(.blue)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Truth")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.blue)
-                                Text("Estimate reached")
-                                    .font(.headline.weight(.semibold))
-                                    .foregroundStyle(.blue)
-                            }
-                            Spacer(minLength: 8)
-                            Button {
-                                alarmService.stopAlert()
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 18, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
-                                    .background(.white.opacity(0.16), in: Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Stop alert")
-                        }
-                        .padding(.leading, 14)
-                        .padding(.trailing, 8)
-                        .padding(.vertical, 8)
-                        .background(.black, in: Capsule())
-                        .overlay {
-                            Capsule()
-                                .stroke(.white.opacity(0.08), lineWidth: 1)
-                        }
-                    }
-                    if let playbackError = alarmService.playbackError {
-                        HStack(alignment: .top) {
-                            Text(playbackError)
-                                .font(.caption)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("Dismiss") {
-                                alarmService.clearPlaybackError()
-                            }
-                            .font(.caption.weight(.semibold))
-                        }
-                        .padding(12)
+            if let playbackError = alarmService.playbackError {
+                HStack(alignment: .top) {
+                    Text(playbackError)
+                        .font(.caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.regularMaterial)
+                    Button("Dismiss") {
+                        alarmService.clearPlaybackError()
                     }
+                    .font(.caption.weight(.semibold))
                 }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .background(.regularMaterial)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .frame(maxWidth: .infinity, alignment: .center)
             }
         }
         .onOpenURL { url in
