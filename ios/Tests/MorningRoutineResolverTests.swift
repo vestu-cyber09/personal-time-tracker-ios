@@ -267,7 +267,7 @@ let sessionOrderRecords = [
     )
 ]
 precondition(!SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 1))
-precondition(!SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 2))
+precondition(SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 2))
 precondition(SessionDisplayOrder.shouldDisplayTaskMetrics(sessionCount: 3))
 precondition(
     SessionDisplayOrder.prioritizing("older", among: sessionOrderRecords).map(\.id) ==
@@ -297,6 +297,16 @@ precondition(TimerClockFormatter.timerCountdown(from: 3_603) == "1:00:03")
 precondition(TimerClockFormatter.timerDisplay(from: 1) == "0:01")
 precondition(TimerClockFormatter.timerDisplay(from: 0) == "0:00")
 precondition(TimerClockFormatter.timerDisplay(from: -31) == "+0:31")
+let timerTimelineNow = Date(timeIntervalSince1970: 3_000)
+let timerTimelineEnd = timerTimelineNow.addingTimeInterval(30)
+precondition(
+    TimerCountdownTimeline.refreshDates(now: timerTimelineNow, endDate: timerTimelineEnd) ==
+        [timerTimelineNow, timerTimelineEnd]
+)
+precondition(
+    TimerCountdownTimeline.refreshDates(now: timerTimelineEnd, endDate: timerTimelineNow) ==
+        [timerTimelineEnd]
+)
 let timerSegmentStart = Date(timeIntervalSince1970: 1_000)
 precondition(TimerClockFormatter.timerRemaining(
     duration: 60,

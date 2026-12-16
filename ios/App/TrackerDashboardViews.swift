@@ -1050,20 +1050,18 @@ struct SessionSummarySheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Total Task Metrics")
                                     .font(.headline)
-                                LazyVGrid(columns: columns, spacing: 12) {
-                                    SessionMetricCard(
-                                        title: "Actual work",
-                                        value: summaryDuration(totalMetrics.actualWork)
-                                    )
-                                    SessionMetricCard(
-                                        title: "Interruption",
-                                        value: summaryDuration(totalMetrics.interruption)
-                                    )
-                                    SessionMetricCard(
-                                        title: "Total duration",
-                                        value: summaryDuration(totalMetrics.totalDuration)
-                                    )
-                                }
+                                taskMetricRow(
+                                    "Actual work",
+                                    value: summaryDuration(totalMetrics.actualWork)
+                                )
+                                taskMetricRow(
+                                    "Interruption",
+                                    value: summaryDuration(totalMetrics.interruption)
+                                )
+                                taskMetricRow(
+                                    "Total duration",
+                                    value: summaryDuration(totalMetrics.totalDuration)
+                                )
                             }
                         }
                     }
@@ -1117,7 +1115,7 @@ struct SessionSummarySheet: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(categoryColor)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 1)
                     .overlay {
                         Capsule()
                             .stroke(categoryColor, lineWidth: 1)
@@ -1170,6 +1168,17 @@ struct SessionSummarySheet: View {
 
     private func summaryDuration(_ seconds: TimeInterval) -> String {
         return TrackerCalendar.formatDuration(seconds)
+    }
+
+    private func taskMetricRow(_ title: String, value: String) -> some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
     }
 }
 

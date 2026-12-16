@@ -186,7 +186,10 @@ struct TimeTrackerLiveActivity: Widget {
                 let segmentStart = state.segmentStartedAt ?? startedAt
                 let endDate = state.countdownEndDate
                     ?? segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
-                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                let now = Date.now
+                TimelineView(.explicit(
+                    TimerCountdownTimeline.refreshDates(now: now, endDate: endDate)
+                )) { timeline in
                     if timeline.date < endDate {
                         Text(
                             timerInterval: segmentStart...endDate,

@@ -183,6 +183,12 @@ enum TimerClockFormatter {
     }
 }
 
+enum TimerCountdownTimeline {
+    static func refreshDates(now: Date, endDate: Date) -> [Date] {
+        endDate > now ? [now, endDate] : [now]
+    }
+}
+
 struct TrackedSession: Codable, Identifiable {
     let id: String
     let taskID: String
@@ -377,7 +383,7 @@ struct TrackedSession: Codable, Identifiable {
 
 enum SessionDisplayOrder {
     static func shouldDisplayTaskMetrics(sessionCount: Int) -> Bool {
-        sessionCount > 2
+        sessionCount > 1
     }
 
     static func prioritizing(
