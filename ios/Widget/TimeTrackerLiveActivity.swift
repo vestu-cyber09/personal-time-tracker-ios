@@ -53,22 +53,19 @@ struct TimeTrackerLiveActivity: Widget {
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    HStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        fixedTimerText(width: TimerLiveActivityLayout.timeColumnWidth) {
-                            expandedElapsedTime(
-                                state: context.state,
-                                startedAt: context.attributes.startedAt
-                            )
-                        }
-                        .font(.system(
-                            size: 28,
-                            weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
-                            design: .rounded
-                        ))
-                        .minimumScaleFactor(0.6)
-                        .foregroundStyle(accent)
+                    fixedTimerText(width: TimerLiveActivityLayout.expandedTimeColumnWidth) {
+                        expandedElapsedTime(
+                            state: context.state,
+                            startedAt: context.attributes.startedAt
+                        )
                     }
+                    .font(.system(
+                        size: 28,
+                        weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
+                        design: .rounded
+                    ))
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(accent)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             } compactLeading: {
@@ -283,6 +280,7 @@ enum TimerDialMetrics {
 
 private enum TimerLiveActivityLayout {
     static let timeColumnWidth: CGFloat = 160
+    static let expandedTimeColumnWidth: CGFloat = 96
     static let compactTimeColumnWidth: CGFloat = 50
 }
 
