@@ -22,8 +22,8 @@ struct TimerView: View {
         let start: Date
         let end: Date
 
-        var id: String { "\(session.id)-\(start.timeIntervalSince1970)" }
-        var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
+        var id: String { session.id }
+        var duration: TimeInterval { session.duration }
         var date: Date {
             session.category.caseInsensitiveCompare("Sleep") == .orderedSame
                 ? (session.endedAt ?? end)
@@ -181,16 +181,23 @@ struct TimerView: View {
                             Text(activeSession.category)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                            let completedTaskWork = store.completedTaskWork(
+                                for: activeSession,
+                                at: Date()
+                            )
                             TimelineView(
                                 .periodic(
                                     from: .now,
                                     by: activeSession.timerMode == .stopwatch ? 0.01 : 1
                                 )
                             ) { context in
-                                let elapsed = activeSession.elapsed(at: context.date)
+                                let sessionElapsed = activeSession.elapsed(at: context.date)
+                                let elapsed = activeSession.timerMode == .stopwatch
+                                    ? completedTaskWork + sessionElapsed
+                                    : sessionElapsed
                                 if activeSession.timerMode == .timer,
                                    let estimate = activeSession.estimatedDurationSeconds {
-                                    let remaining = Double(estimate) - elapsed
+                                    let remaining = Double(estimate) - sessionElapsed
                                     VStack(spacing: 2) {
                                         Text(remaining >= 0
                                             ? TimerClockFormatter.string(from: remaining)
@@ -476,9 +483,9 @@ struct TimerView: View {
                 }
                 Section("Recent sessions") {
                     if recentSessions.isEmpty {
-                        Text(store.pendingSessionDeletionIDs.isEmpty
-                            ? "Completed sessions will appear here."
-                            : "Your sessions are queued for deletion.")
+                        Text(store.isSessionDeletionUndoAvailable
+                            ? "Your sessions are queued for deletion."
+                            : "Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(recentSessionGroups) { group in
@@ -587,9 +594,9 @@ struct TimerView: View {
                 }
             )
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !store.pendingSessionDeletionIDs.isEmpty {
+                if store.isSessionDeletionUndoAvailable {
                     SessionDeletionUndoBar(store: store)
-                } else if isSelectingRecentSessions {
+                } else if !store.isCommittingSessionDeletion && isSelectingRecentSessions {
                     SessionSelectionBar(
                         selectedCount: selectedRecentSessionIDs.count,
                         isDeleting: store.isCommittingSessionDeletion
@@ -612,6 +619,7 @@ struct TimerView: View {
             }
             .animation(.easeInOut(duration: 0.18), value: store.sessionsForDisplay.map(\.id))
             .animation(.easeInOut(duration: 0.18), value: store.pendingSessionDeletionIDs)
+            .animation(.easeInOut(duration: 0.18), value: store.isSessionDeletionUndoAvailable)
             .refreshable { await store.synchronize() }
             .sheet(item: $selectedRecentSession) { session in
                 SessionSummarySheet(session: session, otherSessions: store.sessionsForAnalysis)
@@ -632,17 +640,9 @@ struct TimerView: View {
 
     private var recentSessions: [RecentSessionEntry] {
         store.sessionsForDisplay
-            .filter { $0.endedAt != nil }
-            .flatMap { session -> [RecentSessionEntry] in
-                let completedSegments = session.segments.compactMap { segment -> RecentSessionEntry? in
-                    guard let end = segment.endedAt, end > segment.startedAt else { return nil }
-                    return RecentSessionEntry(session: session, start: segment.startedAt, end: end)
-                }
-                if !completedSegments.isEmpty {
-                    return completedSegments
-                }
-                guard let end = session.endedAt, end > session.startedAt else { return [] }
-                return [RecentSessionEntry(session: session, start: session.startedAt, end: end)]
+            .compactMap { session -> RecentSessionEntry? in
+                guard let end = session.endedAt, end > session.startedAt else { return nil }
+                return RecentSessionEntry(session: session, start: session.startedAt, end: end)
             }
             .sorted { $0.start > $1.start }
     }

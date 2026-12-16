@@ -173,6 +173,7 @@ enum TimerClockFormatter {
 
 struct TrackedSession: Codable, Identifiable {
     let id: String
+    let taskID: String
     let activity: String
     let category: String
     let startedAt: Date
@@ -186,6 +187,7 @@ struct TrackedSession: Codable, Identifiable {
     var segments: [TrackedSegment]
 
     var isPaused: Bool { pausedAt != nil }
+    var taskIdentifier: String { taskID }
     var activityListTitle: String {
         category.caseInsensitiveCompare(ActivityCategory.sleep.rawValue) == .orderedSame
             ? ActivityCategory.sleepActivityTitle
@@ -198,6 +200,7 @@ struct TrackedSession: Codable, Identifiable {
 
     init(
         id: String,
+        taskID: String? = nil,
         activity: String,
         category: String,
         startedAt: Date,
@@ -211,6 +214,7 @@ struct TrackedSession: Codable, Identifiable {
         segments: [TrackedSegment] = []
     ) {
         self.id = id
+        self.taskID = taskID ?? id
         self.activity = activity
         self.category = category
         self.startedAt = startedAt
@@ -325,6 +329,7 @@ struct TrackedSession: Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id
+        case taskID
         case activity
         case category
         case startedAt
@@ -341,6 +346,7 @@ struct TrackedSession: Codable, Identifiable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
+        taskID = try values.decodeIfPresent(String.self, forKey: .taskID) ?? id
         activity = try values.decode(String.self, forKey: .activity)
         category = try values.decode(String.self, forKey: .category)
         startedAt = try values.decode(Date.self, forKey: .startedAt)

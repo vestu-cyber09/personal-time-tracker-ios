@@ -26,6 +26,29 @@ func testSession(
     )
 }
 
+do {
+    let taskSession = TrackedSession(
+        id: "session-current",
+        taskID: "task-shared",
+        activity: "Draft",
+        category: "Business",
+        startedAt: testDate("2026-12-16T08:00:00+05:30")
+    )
+    let encoded = try JSONEncoder().encode(taskSession)
+    let decoded = try JSONDecoder().decode(TrackedSession.self, from: encoded)
+    precondition(decoded.taskIdentifier == "task-shared")
+
+    guard var legacyObject = try JSONSerialization.jsonObject(with: encoded) as? [String: Any] else {
+        fatalError("The encoded task session was not a JSON object.")
+    }
+    legacyObject.removeValue(forKey: "taskID")
+    let legacyData = try JSONSerialization.data(withJSONObject: legacyObject)
+    let legacyDecoded = try JSONDecoder().decode(TrackedSession.self, from: legacyData)
+    precondition(legacyDecoded.taskIdentifier == "session-current")
+} catch {
+    fatalError("Task session identity did not round-trip: \(error)")
+}
+
 let wake = testDate("2026-12-11T08:00:00+05:30")
 let now = testDate("2026-12-12T12:00:00+05:30")
 

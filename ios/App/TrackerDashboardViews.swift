@@ -125,22 +125,17 @@ struct SessionDeletionUndoBar: View {
     @ObservedObject var store: TimerStore
 
     var body: some View {
-        if !store.pendingSessionDeletionIDs.isEmpty {
+        if store.isSessionDeletionUndoAvailable && !store.pendingSessionDeletionIDs.isEmpty {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TrackerTheme.accent)
-                Text(store.isCommittingSessionDeletion
-                    ? "Deleting…"
-                    : "\(store.pendingSessionDeletionIDs.count) Deleted")
+                Text(deletionStatus)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-
                 Spacer(minLength: 4)
-
                 Button("Undo", action: store.undoPendingSessionDeletion)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(TrackerTheme.accent)
-                    .disabled(store.isCommittingSessionDeletion)
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -154,6 +149,11 @@ struct SessionDeletionUndoBar: View {
             .frame(maxWidth: .infinity)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+
+    private var deletionStatus: String {
+        let count = store.pendingSessionDeletionIDs.count
+        return count == 1 ? "1 session queued" : "\(count) sessions queued"
     }
 }
 
@@ -550,8 +550,13 @@ private struct TrackerEmptyState: View {
                 Text(title)
             } icon: {
                 if symbol == "chart.pie" {
-                    NoTrackedTimeIcon()
+                    Image("ClockIcon")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(TrackerTheme.accent)
                         .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
                 } else {
                     Image(systemName: symbol)
                 }
@@ -564,39 +569,6 @@ private struct TrackerEmptyState: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-    }
-}
-
-private struct NoTrackedTimeIcon: View {
-    var body: some View {
-        GeometryReader { geometry in
-            let inset: CGFloat = 2
-            let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
-            let secondDividerEnd = CGPoint(
-                x: geometry.size.width - inset,
-                y: geometry.size.height - inset
-            )
-
-            Path { path in
-                path.addEllipse(
-                    in: CGRect(
-                        x: inset,
-                        y: inset,
-                        width: geometry.size.width - inset * 2,
-                        height: geometry.size.height - inset * 2
-                    )
-                )
-                path.move(to: center)
-                path.addLine(to: CGPoint(x: center.x, y: inset))
-                path.move(to: center)
-                path.addLine(to: secondDividerEnd)
-            }
-            .stroke(
-                TrackerTheme.accent,
-                style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
-            )
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -909,94 +881,145 @@ struct SessionSummarySheet: View {
         GridItem(.flexible(), spacing: 12)
     ]
 
-    private var summaryDate: Date { session.endedAt ?? Date() }
-    private var estimateSeconds: TimeInterval? {
-        session.estimatedDurationSeconds.map { TimeInterval($0) }
+    private var taskSessions: [TrackedSession] {
+        var seenIDs = Set<String>()
+        return (otherSessions + [session])
+            .filter { $0.taskIdentifier == session.taskIdentifier }
+            .filter { seenIDs.insert($0.id).inserted }
+            .sorted { $0.startedAt > $1.startedAt }
     }
-    private var sessionDateTime: String {
-        let dateTime = TrackerCalendar.formatDateTimeRange(
-            on: session.startedAt,
-            start: session.startedAt,
-            end: session.endedAt
-        )
-        return dateTime.replacingOccurrences(of: " · ", with: ", ")
+
+    private var currentTaskSession: TrackedSession {
+        taskSessions.first(where: { $0.endedAt == nil && !$0.isPaused })
+            ?? taskSessions.first(where: { $0.endedAt == nil })
+            ?? taskSessions.first
+            ?? session
+    }
+
+    private var previousTaskSessions: [TrackedSession] {
+        taskSessions.filter { $0.id != currentTaskSession.id }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .lastTextBaseline, spacing: 10) {
-                        Text(session.activity)
-                            .font(.title2.weight(.bold))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(session.category.uppercased())
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(TrackerPalette.categoryColor(session.category))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                TrackerPalette.categoryColor(session.category).opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: 10)
-                            )
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(
-                                        TrackerPalette.categoryColor(session.category),
-                                        lineWidth: 1.5
-                                    )
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let current = currentTaskSession
+                    let currentMetrics = metrics(for: [current], at: context.date)
+                    let totalMetrics = metrics(for: taskSessions, at: context.date)
+                    let estimateSeconds = current.estimatedDurationSeconds.map { TimeInterval($0) }
+                    let difference = estimateSeconds.map { currentMetrics.actualWork - $0 }
+
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack(alignment: .lastTextBaseline, spacing: 10) {
+                            Text(current.activity)
+                                .font(.title2.weight(.bold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(current.category.uppercased())
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(TrackerPalette.categoryColor(current.category))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    TrackerPalette.categoryColor(current.category).opacity(0.1),
+                                    in: RoundedRectangle(cornerRadius: 10)
+                                )
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(
+                                            TrackerPalette.categoryColor(current.category),
+                                            lineWidth: 1.5
+                                        )
+                                }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(current.endedAt == nil
+                                ? (current.isPaused ? "Current Session · Paused" : "Current Session")
+                                : "Latest Session")
+                                .font(.headline)
+                            Text(sessionDateTime(current))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            if let estimateSeconds {
+                                SessionMetricCard(
+                                    title: "Estimated work",
+                                    value: summaryDuration(estimateSeconds)
+                                )
                             }
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(sessionDateTime)
-                            .font(.caption)
-                            .fontWeight(.regular)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        if let estimateSeconds {
                             SessionMetricCard(
-                                title: "Estimated work",
-                                value: summaryDuration(estimateSeconds)
+                                title: "Actual work",
+                                value: summaryDuration(currentMetrics.actualWork)
+                            )
+                            SessionMetricCard(
+                                title: "Interruption",
+                                value: summaryDuration(currentMetrics.interruption)
+                            )
+                            SessionMetricCard(
+                                title: "Total duration",
+                                value: summaryDuration(currentMetrics.totalDuration)
                             )
                         }
-                        SessionMetricCard(
-                            title: "Actual work",
-                            value: summaryDuration(session.duration)
-                        )
-                        SessionMetricCard(
-                            title: "Interruption",
-                            value: summaryDuration(
-                                session.interruption(at: summaryDate, excluding: otherSessions)
-                            )
-                        )
-                        SessionMetricCard(
-                            title: "Total duration",
-                            value: summaryDuration(session.totalElapsed(at: summaryDate))
-                        )
-                    }
 
-                    if let estimateSeconds {
-                        let difference = session.duration - estimateSeconds
-                        HStack {
-                            Text(difference > 0
-                                ? "Time over estimate"
-                                : difference < 0 ? "Time under estimate" : "On estimate")
-                                .font(.headline)
-                            Spacer()
-                            Text("\(difference >= 0 ? "+" : "−")\(summaryDuration(abs(difference)))")
-                                .font(.headline)
-                                .foregroundStyle(difference > 0 ? .red : TrackerTheme.accent)
-                                .monospacedDigit()
+                        if let difference {
+                            HStack {
+                                Text(difference > 0
+                                    ? "Time over estimate"
+                                    : difference < 0 ? "Time under estimate" : "On estimate")
+                                    .font(.headline)
+                                Spacer()
+                                Text("\(difference >= 0 ? "+" : "−")\(summaryDuration(abs(difference)))")
+                                    .font(.headline)
+                                    .foregroundStyle(difference > 0 ? .red : TrackerTheme.accent)
+                                    .monospacedDigit()
+                            }
+                            .padding(.top, 4)
                         }
-                        .padding(.top, 4)
-                    }
 
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Total Sessions")
+                                .font(.headline)
+                            LazyVGrid(columns: columns, spacing: 12) {
+                                SessionMetricCard(
+                                    title: "Sessions",
+                                    value: "\(taskSessions.count)"
+                                )
+                                SessionMetricCard(
+                                    title: "Actual work",
+                                    value: summaryDuration(totalMetrics.actualWork)
+                                )
+                                SessionMetricCard(
+                                    title: "Interruption",
+                                    value: summaryDuration(totalMetrics.interruption)
+                                )
+                                SessionMetricCard(
+                                    title: "Total duration",
+                                    value: summaryDuration(totalMetrics.totalDuration)
+                                )
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Previous Sessions")
+                                .font(.headline)
+                            if previousTaskSessions.isEmpty {
+                                Text("No previous sessions for this task.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(previousTaskSessions) { previous in
+                                    previousSessionCard(previous, at: context.date)
+                                }
+                            }
+                        }
+                    }
+                    .padding()
                 }
-                .padding()
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -1009,9 +1032,59 @@ struct SessionSummarySheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    private func sessionDateTime(_ session: TrackedSession) -> String {
+        TrackerCalendar.formatDateTimeRange(
+            on: session.startedAt,
+            start: session.startedAt,
+            end: session.endedAt ?? (session.isPaused ? session.pausedAt : nil)
+        )
+    }
+
+    private func metrics(for sessions: [TrackedSession], at date: Date) -> SessionMetricValues {
+        sessions.reduce(into: SessionMetricValues()) { result, session in
+            let metricDate = session.endedAt ?? (session.isPaused ? session.pausedAt ?? date : date)
+            result.actualWork += session.elapsed(at: metricDate)
+            result.interruption += session.interruption(at: metricDate, excluding: otherSessions)
+            result.totalDuration += session.totalElapsed(at: metricDate)
+        }
+    }
+
+    private func previousSessionCard(_ session: TrackedSession, at date: Date) -> some View {
+        let sessionMetrics = metrics(for: [session], at: date)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(session.activity)
+                .font(.subheadline.weight(.semibold))
+            Text(sessionDateTime(session))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: columns, spacing: 10) {
+                SessionMetricCard(
+                    title: "Actual work",
+                    value: summaryDuration(sessionMetrics.actualWork)
+                )
+                SessionMetricCard(
+                    title: "Interruption",
+                    value: summaryDuration(sessionMetrics.interruption)
+                )
+                SessionMetricCard(
+                    title: "Total duration",
+                    value: summaryDuration(sessionMetrics.totalDuration)
+                )
+            }
+        }
+        .padding(12)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+    }
+
     private func summaryDuration(_ seconds: TimeInterval) -> String {
         return TrackerCalendar.formatDuration(seconds)
     }
+}
+
+private struct SessionMetricValues {
+    var actualWork: TimeInterval = 0
+    var interruption: TimeInterval = 0
+    var totalDuration: TimeInterval = 0
 }
 
 private struct DailyTimeChartView: View {
@@ -1811,9 +1884,9 @@ private struct DailyActivitySheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !store.pendingSessionDeletionIDs.isEmpty {
+                if store.isSessionDeletionUndoAvailable {
                     SessionDeletionUndoBar(store: store)
-                } else if isSelectingSessions {
+                } else if !store.isCommittingSessionDeletion && isSelectingSessions {
                     SessionSelectionBar(
                         selectedCount: selectedSessionIDs.count,
                         isDeleting: store.isCommittingSessionDeletion
@@ -2125,9 +2198,9 @@ struct TrackerDashboardView: View {
 
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !store.pendingSessionDeletionIDs.isEmpty {
+                if store.isSessionDeletionUndoAvailable {
                     SessionDeletionUndoBar(store: store)
-                } else if isSelectingTimelineSessions {
+                } else if !store.isCommittingSessionDeletion && isSelectingTimelineSessions {
                     SessionSelectionBar(
                         selectedCount: selectedTimelineSessionIDs.count,
                         isDeleting: store.isCommittingSessionDeletion
@@ -2307,10 +2380,7 @@ struct TrackerDashboardView: View {
     private func timelineRow(_ item: TimelineItem) -> some View {
         let start = item.interval.start
         let end = item.interval.end
-        let timeRange = TrackerCalendar.calendar.isDate(start, inSameDayAs: end)
-            ? "\(TrackerCalendar.formatClock(start)) – \(TrackerCalendar.formatClock(end))"
-            : "\(TrackerCalendar.formatActivityTimestamp(start)) – " +
-                TrackerCalendar.formatActivityTimestamp(end)
+        let crossesDate = !TrackerCalendar.calendar.isDate(start, inSameDayAs: end)
 
         return SwipeToDeleteRow(
             isEnabled: item.session.endedAt != nil &&
@@ -2323,40 +2393,42 @@ struct TrackerDashboardView: View {
                 ? { store.continueCompletedSession(item.session) }
                 : nil
         ) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    if isSelectingTimelineSessions {
-                        Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
-                            ? "checkmark.circle.fill"
-                            : "circle")
-                            .foregroundStyle(
-                                selectedTimelineSessionIDs.contains(item.session.id)
-                                    ? TrackerTheme.accent
-                                    : Color.secondary
-                            )
-                    }
+            HStack(alignment: .top, spacing: 12) {
+                if isSelectingTimelineSessions {
+                    Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
+                        ? "checkmark.circle.fill"
+                        : "circle")
+                        .foregroundStyle(
+                            selectedTimelineSessionIDs.contains(item.session.id)
+                                ? TrackerTheme.accent
+                                : Color.secondary
+                        )
+                }
+                VStack(spacing: 3) {
+                    Text(crossesDate
+                        ? TrackerCalendar.formatActivityTimestamp(start)
+                        : TrackerCalendar.formatClock(start))
+                    Text(crossesDate
+                        ? TrackerCalendar.formatActivityTimestamp(end)
+                        : TrackerCalendar.formatClock(end))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
                     Text(item.session.activityListTitle)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.headline)
                         .lineLimit(2)
                         .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                    Text(TrackerCalendar.formatDuration(item.interval.duration))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.primary)
-                }
-                HStack {
                     Text(item.session.category)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text(timeRange)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(TrackerCalendar.formatDuration(item.interval.duration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.primary)
             }
-            .padding(.vertical, 3)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
             .onTapOrLongPress(
                 onTap: {
@@ -2433,6 +2505,7 @@ private struct ProductivityDashboardView: View {
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
+    let onShowSleep: () -> Void
     @State private var now = Date()
     @State private var selectedSliceID: String?
 
@@ -2457,10 +2530,29 @@ private struct ProductivityDashboardView: View {
     }
 
     private var allSessions: [TrackedSession] {
-        guard let activeSession = store.activeSession else {
-            return store.sessionsForDisplay
+        let currentSessions: [TrackedSession]
+        if let activeSession = store.activeSession {
+            currentSessions = store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+        } else {
+            currentSessions = store.sessionsForDisplay
         }
-        return store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+        var seenIDs = Set<String>()
+        return currentSessions.filter { seenIDs.insert($0.id).inserted }
+    }
+
+    private var productiveActivityNames: [String] {
+        var names = store.productiveCategories.filter {
+            ActivityClassification.forCategory($0) == .productive
+        }
+        for session in allSessions
+        where ActivityClassification.forCategory(session.category) == .productive {
+            if !names.contains(where: {
+                $0.caseInsensitiveCompare(session.category) == .orderedSame
+            }) {
+                names.append(session.category)
+            }
+        }
+        return names
     }
 
     private var categoryTotals: [CategoryTotal] {
@@ -2629,14 +2721,14 @@ private struct ProductivityDashboardView: View {
             }
 
             Section("Productivity") {
-                if distributionDenominator <= 0 {
-                    TrackerEmptyState(
-                        title: "No tracked time",
-                        symbol: "chart.bar",
-                        description: "Your tracked-time breakdown will appear here when activities are recorded."
-                    )
-                } else {
-                    VStack(spacing: 12) {
+                VStack(spacing: 12) {
+                    if distributionDenominator <= 0 {
+                        TrackerEmptyState(
+                            title: "No tracked time",
+                            symbol: "chart.bar",
+                            description: "Your tracked-time breakdown will appear here when activities are recorded."
+                        )
+                    } else {
                         if let selectedDistributionSlice {
                             HStack(spacing: 16) {
                                 distributionChart
@@ -2648,13 +2740,27 @@ private struct ProductivityDashboardView: View {
                             distributionChart
                                 .frame(height: 220)
                         }
+                    }
 
-                        ForEach(distributionSlices) { item in
-                            distributionRow(item)
-                        }
+                    ForEach(distributionSlices) { item in
+                        distributionRow(item)
+                    }
 
-                        if let selectedClassificationTotal,
-                           !selectedClassificationTotal.categories.isEmpty {
+                    if let selectedClassificationTotal {
+                        if selectedClassificationTotal.classification == .productive {
+                            Divider()
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("PRODUCTIVE ACTIVITIES")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(TrackerPalette.classificationColor(selectedClassificationTotal.classification))
+                                ForEach(productiveActivityNames, id: \.self) { category in
+                                    productiveActivityRow(
+                                        category,
+                                        seconds: categorySeconds(category)
+                                    )
+                                }
+                            }
+                        } else if !selectedClassificationTotal.categories.isEmpty {
                             Divider()
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("\(selectedClassificationTotal.classification.rawValue.uppercased()) ACTIVITIES")
@@ -2726,32 +2832,91 @@ private struct ProductivityDashboardView: View {
     }
 
     private func distributionRow(_ item: DonutSlice) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selectedSliceID = selectedSliceID == item.id ? nil : item.id
+        Group {
+            if item.id == "Sleep" {
+                Button(action: onShowSleep) {
+                    distributionRowLabel(item)
+                }
+                .buttonStyle(SubtleNavigationPressStyle())
+            } else if let classification = ActivityClassification(rawValue: item.id) {
+                NavigationLink {
+                    detailPage(
+                        title: classification.rawValue,
+                        filter: .classification(classification)
+                    )
+                } label: {
+                    distributionRowLabel(item)
+                }
+                .buttonStyle(SubtleNavigationPressStyle())
             }
+        }
+    }
+
+    private func distributionRowLabel(_ item: DonutSlice) -> some View {
+        HStack {
+            Circle()
+                .fill(item.color)
+                .frame(width: 8, height: 8)
+            Text(item.name)
+            Spacer()
+            Text(TrackerCalendar.formatDuration(item.seconds))
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .foregroundStyle(item.color)
+            if selectedSliceID == item.id {
+                Image(systemName: "checkmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(TrackerTheme.accent)
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+
+    private func productiveActivityRow(_ category: String, seconds: TimeInterval) -> some View {
+        NavigationLink {
+            detailPage(title: category, filter: .category(category))
         } label: {
             HStack {
-                Circle()
-                    .fill(item.color)
-                    .frame(width: 8, height: 8)
-                Text(item.name)
+                Text(category)
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Text(TrackerCalendar.formatDuration(item.seconds))
-                    .fontWeight(.semibold)
+                Text(TrackerCalendar.formatDuration(seconds))
                     .monospacedDigit()
-                    .foregroundStyle(item.color)
-                if selectedSliceID == item.id {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(TrackerTheme.accent)
-                }
+                Text("\(classificationCategoryPercentage(seconds, in: selectedClassificationTotal?.seconds ?? 0))%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, alignment: .trailing)
             }
-            .padding(.vertical, 4)
+            .font(.subheadline)
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(item.seconds <= 0)
+        .buttonStyle(SubtleNavigationPressStyle())
+    }
+
+    private func categorySeconds(_ category: String) -> TimeInterval {
+        allSessions
+            .filter { $0.category.caseInsensitiveCompare(category) == .orderedSame }
+            .reduce(0) { total, session in
+                total + selectedDays.reduce(0) {
+                    $0 + TrackerCalendar.seconds(for: session, in: $1, now: now)
+                }
+            }
+    }
+
+    private func detailPage(
+        title: String,
+        filter: ProductivityDetailFilter
+    ) -> ProductivityDetailView {
+        ProductivityDetailView(
+            title: title,
+            filter: filter,
+            store: store,
+            selectedDays: selectedDays,
+            now: now,
+            trackedSeconds: distributionDenominator
+        )
     }
 
     private func selectedDistributionDetails(_ item: DonutSlice) -> some View {
@@ -2802,6 +2967,296 @@ private struct ProductivityDashboardView: View {
                 return
             }
         }
+    }
+}
+
+private enum ProductivityDetailFilter {
+    case classification(ActivityClassification)
+    case category(String)
+
+    func includes(_ category: String) -> Bool {
+        switch self {
+        case .classification(let classification):
+            return ActivityClassification.forCategory(category) == classification
+        case .category(let selectedCategory):
+            return category.caseInsensitiveCompare(selectedCategory) == .orderedSame
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .classification(let classification):
+            return TrackerPalette.classificationColor(classification)
+        case .category(let category):
+            return TrackerPalette.categoryColor(category)
+        }
+    }
+
+    var showsProductiveBreakdown: Bool {
+        if case .classification(.productive) = self {
+            return true
+        }
+        return false
+    }
+}
+
+private struct ProductivitySessionRecord: Identifiable {
+    let session: TrackedSession
+    let secondsByDay: [TimeInterval]
+
+    var id: String { session.id }
+    var seconds: TimeInterval { secondsByDay.reduce(0, +) }
+}
+
+private struct ProductivityDetailView: View {
+    let title: String
+    let filter: ProductivityDetailFilter
+    @ObservedObject var store: TimerStore
+    let selectedDays: [DateInterval]
+    let now: Date
+    let trackedSeconds: TimeInterval
+
+    @State private var selectedSession: TrackedSession?
+
+    private var sessions: [TrackedSession] {
+        let currentSessions: [TrackedSession]
+        if let activeSession = store.activeSession {
+            currentSessions = store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+        } else {
+            currentSessions = store.sessionsForDisplay
+        }
+        var seenIDs = Set<String>()
+        return currentSessions.filter { seenIDs.insert($0.id).inserted }
+    }
+
+    private var productiveCategories: [String] {
+        var names = store.productiveCategories.filter {
+            ActivityClassification.forCategory($0) == .productive
+        }
+        for session in sessions
+        where ActivityClassification.forCategory(session.category) == .productive {
+            if !names.contains(where: {
+                $0.caseInsensitiveCompare(session.category) == .orderedSame
+            }) {
+                names.append(session.category)
+            }
+        }
+        return names
+    }
+
+    private var sessionRecords: [ProductivitySessionRecord] {
+        var seenIDs = Set<String>()
+        return sessions.compactMap { session in
+            guard filter.includes(session.category),
+                  seenIDs.insert(session.id).inserted else {
+                return nil
+            }
+            let secondsByDay = selectedDays.map {
+                TrackerCalendar.seconds(for: session, in: $0, now: now)
+            }
+            guard secondsByDay.contains(where: { $0 > 0 }) else { return nil }
+            return ProductivitySessionRecord(session: session, secondsByDay: secondsByDay)
+        }
+        .sorted { $0.session.startedAt > $1.session.startedAt }
+    }
+
+    private var totalSeconds: TimeInterval {
+        sessionRecords.reduce(0) { $0 + $1.seconds }
+    }
+
+    private var percentageOfTrackedTime: String {
+        guard trackedSeconds > 0 else { return "0.0%" }
+        return String(format: "%.1f%%", totalSeconds / trackedSeconds * 100)
+    }
+
+    private var averageSessionDuration: TimeInterval {
+        guard !sessionRecords.isEmpty else { return 0 }
+        return sessionRecords.reduce(0) { $0 + $1.session.duration } /
+            Double(sessionRecords.count)
+    }
+
+    private var longestSessionDuration: TimeInterval {
+        sessionRecords.map(\.session.duration).max() ?? 0
+    }
+
+    private var dailyTotals: [DayTotal] {
+        selectedDays.enumerated().map { index, day in
+            let seconds = sessionRecords.reduce(0) {
+                $0 + $1.secondsByDay[index]
+            }
+            return DayTotal(day: day, seconds: seconds)
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section("\(title) summary") {
+                metricRow("Total \(title.lowercased()) time", value: TrackerCalendar.formatDuration(totalSeconds))
+                metricRow("Percentage of total tracked time", value: percentageOfTrackedTime)
+                if !filter.showsProductiveBreakdown {
+                    metricRow("Number of sessions", value: "\(sessionRecords.count)")
+                    metricRow(
+                        "Average session duration",
+                        value: TrackerCalendar.formatDuration(averageSessionDuration)
+                    )
+                    metricRow(
+                        "Longest session",
+                        value: TrackerCalendar.formatDuration(longestSessionDuration)
+                    )
+                }
+            }
+
+            if filter.showsProductiveBreakdown {
+                Section("Productive activities") {
+                    if productiveCategories.isEmpty {
+                        Text("No productive activities are available.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(productiveCategories, id: \.self) { category in
+                            NavigationLink {
+                                detailPage(title: category, filter: .category(category))
+                            } label: {
+                                HStack {
+                                    Circle()
+                                        .fill(TrackerPalette.categoryColor(category))
+                                        .frame(width: 8, height: 8)
+                                    Text(category)
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(seconds(for: category)))
+                                        .fontWeight(.semibold)
+                                        .monospacedDigit()
+                                        .foregroundStyle(TrackerPalette.categoryColor(category))
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(SubtleNavigationPressStyle())
+                        }
+                    }
+                }
+            } else {
+                Section("\(title) activity timeline") {
+                    if sessionRecords.isEmpty {
+                        TrackerEmptyState(
+                            title: "No activity",
+                            symbol: "chart.bar",
+                            description: "There is no \(title.lowercased()) activity in this date range."
+                        )
+                    } else {
+                        Chart(dailyTotals) { item in
+                            BarMark(
+                                x: .value("Date", item.day.start, unit: .day),
+                                y: .value("Duration", item.seconds)
+                            )
+                            .foregroundStyle(filter.color)
+                        }
+                        .chartYScale(domain: 0...max(1, dailyTotals.map(\.seconds).max() ?? 0))
+                        .chartXAxis {
+                            AxisMarks(values: .automatic(desiredCount: min(6, dailyTotals.count))) {
+                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            }
+                        }
+                        .chartYAxis { TrackerCalendar.durationAxis() }
+                        .frame(height: 190)
+                    }
+                }
+            }
+
+            Section("All \(title.lowercased()) sessions") {
+                if sessionRecords.isEmpty {
+                    TrackerEmptyState(
+                        title: "No sessions",
+                        symbol: "clock",
+                        description: "There are no \(title.lowercased()) sessions in this date range."
+                    )
+                } else {
+                    ForEach(sessionRecords) { record in
+                        sessionRow(record)
+                    }
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $selectedSession) { session in
+            SessionSummarySheet(session: session, otherSessions: sessions)
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func seconds(for category: String) -> TimeInterval {
+        sessionRecords
+            .filter { $0.session.category.caseInsensitiveCompare(category) == .orderedSame }
+            .reduce(0) { $0 + $1.seconds }
+    }
+
+    private func metricRow(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(value)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func sessionRow(_ record: ProductivitySessionRecord) -> some View {
+        let session = record.session
+        let end = session.endedAt ?? now
+        let crossesDate = !TrackerCalendar.calendar.isDate(session.startedAt, inSameDayAs: end)
+        return Button {
+            selectedSession = session
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 3) {
+                    Text(crossesDate
+                        ? TrackerCalendar.formatActivityTimestamp(session.startedAt)
+                        : TrackerCalendar.formatClock(session.startedAt))
+                    Text(crossesDate
+                        ? TrackerCalendar.formatActivityTimestamp(end)
+                        : TrackerCalendar.formatClock(end))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session.activityListTitle)
+                        .font(.headline)
+                        .lineLimit(2)
+                    Text(session.category)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Text(TrackerCalendar.formatDuration(session.duration))
+                    .font(.caption.monospacedDigit())
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens session details.")
+    }
+
+    private func detailPage(
+        title: String,
+        filter: ProductivityDetailFilter
+    ) -> ProductivityDetailView {
+        ProductivityDetailView(
+            title: title,
+            filter: filter,
+            store: store,
+            selectedDays: selectedDays,
+            now: now,
+            trackedSeconds: trackedSeconds
+        )
+    }
+}
+
+private struct SubtleNavigationPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -2935,6 +3390,8 @@ struct SleepTrackerView: View {
                 } label: {
                     Text(page.rawValue)
                         .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(isSelected ? Color.white : Color.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
@@ -2952,7 +3409,7 @@ struct SleepTrackerView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .frame(width: 224)
+        .frame(width: 280)
         .background(.regularMaterial, in: Capsule())
         .overlay {
             Capsule()
@@ -2970,7 +3427,12 @@ struct SleepTrackerView: View {
                         store: store,
                         period: $period,
                         customStart: $customStart,
-                        customEnd: $customEnd
+                        customEnd: $customEnd,
+                        onShowSleep: {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                selectedPage = .sleep
+                            }
+                        }
                     )
                 }
             }
@@ -3003,9 +3465,10 @@ struct SleepTrackerView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !store.pendingSessionDeletionIDs.isEmpty {
+                if store.isSessionDeletionUndoAvailable {
                     SessionDeletionUndoBar(store: store)
-                } else if selectedPage == .sleep && isSelectingSleepSessions {
+                } else if !store.isCommittingSessionDeletion,
+                          selectedPage == .sleep && isSelectingSleepSessions {
                     SessionSelectionBar(
                         selectedCount: selectedSleepSessionIDs.count,
                         isDeleting: store.isCommittingSessionDeletion
@@ -3025,6 +3488,7 @@ struct SleepTrackerView: View {
             }
             .refreshable { await store.synchronize() }
             .animation(.easeInOut(duration: 0.18), value: store.pendingSessionDeletionIDs)
+            .animation(.easeInOut(duration: 0.18), value: store.isSessionDeletionUndoAvailable)
             .environment(\.calendar, TrackerCalendar.calendar)
             .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
             .task(id: store.activeSession?.id) {
@@ -3166,22 +3630,30 @@ struct SleepTrackerView: View {
                 deleteSleepSessions(sessionIDs)
             }
         ) {
-            HStack {
+            HStack(alignment: .top, spacing: 12) {
                 if isSelectingSleepSessions {
                     Image(systemName: isSelectedForDeletion ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(isSelectedForDeletion ? TrackerTheme.accent : Color.secondary)
                 }
+                VStack(spacing: 3) {
+                    Text(TrackerCalendar.formatClock(entry.sleepStart))
+                    Text(TrackerCalendar.formatClock(entry.wakeUp))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(TrackerCalendar.formatSleepRecordDay(entry.wakeUp))
                         .font(.headline)
-                    Text("\(TrackerCalendar.formatClock(entry.sleepStart)) – \(TrackerCalendar.formatClock(entry.wakeUp))")
+                        .lineLimit(2)
+                    Text("Sleep")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 Text(TrackerCalendar.formatDuration(entry.duration))
-                    .font(.subheadline.monospacedDigit())
+                    .font(.caption.monospacedDigit())
             }
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
             .onTapOrLongPress(
                 onTap: {

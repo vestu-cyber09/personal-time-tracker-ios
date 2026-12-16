@@ -2,6 +2,7 @@ import Foundation
 
 struct CloudSession: Decodable {
     let id: String
+    let taskId: String?
     let activity: String
     let category: String
     let startTime: String

@@ -33,7 +33,8 @@ const SESSION_HEADERS = [
   'Tracked Time from Segments (Minutes)',
   'Other Activities During Pauses (Minutes)',
   'Interruption Minutes',
-  'Over/Under Estimate (Minutes)'
+  'Over/Under Estimate (Minutes)',
+  'Task ID'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -229,6 +230,9 @@ function startSession_(payload) {
   const sessionId = payload.sessionId === undefined
     ? Utilities.getUuid()
     : validateSessionId_(payload.sessionId);
+  const taskId = payload.taskId === undefined
+    ? sessionId
+    : validateSessionId_(payload.taskId);
   const startTime = payload.startTime === undefined
     ? new Date()
     : parseClientTimestamp_(payload.startTime, 'start time');
@@ -247,7 +251,8 @@ function startSession_(payload) {
       if (existingSession.activity !== sessionInput.activity ||
           existingSession.category !== sessionInput.category ||
           (existingSession.timerMode || 'stopwatch') !== sessionInput.timerMode ||
-          estimatedSecondsForRecord_(existingSession) !== sessionInput.estimatedDurationSeconds) {
+          estimatedSecondsForRecord_(existingSession) !== sessionInput.estimatedDurationSeconds ||
+          existingSession.taskId !== taskId) {
         throw new Error('This request ID is already associated with a different session.');
       }
       return toSessionObject_(
@@ -264,6 +269,7 @@ function startSession_(payload) {
 
     const session = {
       id: sessionId,
+      taskId: taskId,
       activity: sessionInput.activity,
       category: sessionInput.category,
       timerMode: sessionInput.timerMode,
@@ -286,7 +292,13 @@ function startSession_(payload) {
       session.date,
       session.estimatedDurationMinutes === null ? '' : session.estimatedDurationMinutes,
       session.timerMode,
-      session.estimatedDurationSeconds === null ? '' : session.estimatedDurationSeconds
+      session.estimatedDurationSeconds === null ? '' : session.estimatedDurationSeconds,
+      '',
+      '',
+      '',
+      '',
+      '',
+      session.taskId
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -303,7 +315,8 @@ function startSession_(payload) {
       durationMinutes: '',
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
-      timerMode: sessionInput.timerMode
+      timerMode: sessionInput.timerMode,
+      taskId: taskId
     }), [{
       startTime: startTime,
       endTime: null
@@ -511,7 +524,7 @@ function readSessionRecords_(sheet, sessionSegments) {
     segmentsBySessionId.get(segment.sessionId).push(segment);
   });
 
-  return sessionsSheet.getRange(2, 1, lastRow - 1, SESSION_HEADERS.length)
+  const records = sessionsSheet.getRange(2, 1, lastRow - 1, SESSION_HEADERS.length)
     .getValues()
     .map(function (values, index) {
       const record = {
@@ -525,7 +538,10 @@ function readSessionRecords_(sheet, sessionSegments) {
         date: values[6],
         estimatedDurationMinutes: values[7],
         timerMode: values[8],
-        estimatedDurationSeconds: values[9]
+        estimatedDurationSeconds: values[9],
+        taskId: values[15] === '' || values[15] === null || values[15] === undefined
+          ? String(values[0])
+          : String(values[15])
       };
       const segments = segmentsBySessionId.get(String(record.id)) || [];
       record.status = sessionStatusFrom_(record, segments);
@@ -534,6 +550,15 @@ function readSessionRecords_(sheet, sessionSegments) {
     .filter(function (record) {
       return record.id !== '' && record.id !== null;
     });
+  const sessionIds = new Set();
+  records.forEach(function (record) {
+    const sessionId = String(record.id);
+    if (sessionIds.has(sessionId)) {
+      throw new Error('The Sessions sheet contains duplicate Session IDs.');
+    }
+    sessionIds.add(sessionId);
+  });
+  return records;
 }
 
 function sessionStatusFrom_(record, sessionSegments) {
@@ -587,6 +612,7 @@ function toSessionObject_(record, sessionSegments) {
 
   return {
     id: String(record.id),
+    taskId: String(record.taskId || record.id),
     activity: String(record.activity),
     category: String(record.category),
     startTime: record.startTime.toISOString(),
@@ -714,8 +740,32 @@ function getSessionsSheet_() {
   if (lastRow > 1) {
     sheet.getRange('D:E').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     writeSessionCalculatedFormulas_(sheet, 2, lastRow - 1);
+    backfillSessionTaskIDs_(sheet, lastRow);
   }
   return sheet;
+}
+
+function backfillSessionTaskIDs_(sheet, lastRow) {
+  const rowCount = lastRow - 1;
+  if (rowCount <= 0) {
+    return;
+  }
+  const sessionIds = sheet.getRange(2, 1, rowCount, 1).getValues();
+  const taskIdColumn = SESSION_HEADERS.indexOf('Task ID') + 1;
+  const taskIds = sheet.getRange(2, taskIdColumn, rowCount, 1).getValues();
+  let changed = false;
+  const values = taskIds.map(function (row, index) {
+    const taskId = row[0];
+    if ((taskId === '' || taskId === null || taskId === undefined) &&
+        sessionIds[index][0] !== '' && sessionIds[index][0] !== null) {
+      changed = true;
+      return [String(sessionIds[index][0])];
+    }
+    return [taskId];
+  });
+  if (changed) {
+    sheet.getRange(2, taskIdColumn, rowCount, 1).setValues(values);
+  }
 }
 
 function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {

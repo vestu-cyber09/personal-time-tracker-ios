@@ -15,6 +15,8 @@ VESTU website is not part of this project.
 - Open full-screen Daily time and Sleep charts with pinch-to-zoom; tap a Time
   chart day for its hourly breakdown and an activity to view its session details
 - Preserve active timers locally and retry queued changes when syncing
+- Continue a completed task in a new session while keeping its stopwatch and
+  task-level session metrics cumulative
 - View time summaries, category distribution, daily totals, activity timeline,
   recent sessions, and date-range filters
 - Swipe or multi-select completed sessions for deletion, with a shared
@@ -35,6 +37,13 @@ When a timer is paused, choose **Track another activity** to start a separate
 session. The paused session remains available to resume. Each work segment is
 stored and displayed separately; tracked activity during the pause is excluded
 from the original session's interruption time.
+
+Continuing a completed task creates a new Session ID linked to the earlier
+sessions by a Task ID. Session details show current-session metrics, cumulative
+task metrics, and previous sessions newest first. The Apps Script adds Task ID
+to the Sessions sheet and backfills existing rows on the next sync.
+Older rows without a task link are assigned their own Session ID as Task ID;
+their earlier continuation relationships cannot be inferred reliably.
 
 Sleep history, statistics, and date filters use the wake-up date in
 Asia/Kolkata. The actual sleep start and wake-up timestamps and duration remain

@@ -715,6 +715,10 @@ enum TimerActivityController {
         }
 
         let now = Date()
+        let previousTaskWork = try TimerPersistence.loadSessions()
+            .filter { $0.id != session.id && $0.taskIdentifier == session.taskIdentifier }
+            .reduce(0.0) { $0 + $1.elapsed(at: $1.endedAt ?? now) }
+        let taskElapsedAtNow = previousTaskWork + session.elapsed(at: now)
         let state: TimerActivityAttributes.ContentState
         let alarmStyle = activity?.content.state.alarmStyle ??
             TimerAlarmNotifications.selectedStyle
@@ -728,6 +732,7 @@ enum TimerActivityController {
             state = TimerActivityAttributes.ContentState(
                 isPaused: false,
                 elapsedBeforePause: session.elapsedBeforePause,
+                taskElapsedBeforePause: taskElapsedAtNow,
                 segmentStartedAt: now,
                 timerDurationSeconds: timerDurationSeconds(for: session),
                 countdownEndDate: countdownEndDate(for: session, resumingAt: now),
@@ -752,6 +757,7 @@ enum TimerActivityController {
             state = TimerActivityAttributes.ContentState(
                 isPaused: true,
                 elapsedBeforePause: session.elapsedBeforePause,
+                taskElapsedBeforePause: taskElapsedAtNow,
                 segmentStartedAt: now,
                 timerDurationSeconds: timerDurationSeconds(for: session),
                 alarmStyle: alarmStyle
@@ -800,9 +806,16 @@ enum TimerActivityController {
         let now = Date()
         let completedSession = try TimerPersistence.completeActiveSession(id: sessionID, at: now)
         if let activity {
+            let previousTaskWork = try TimerPersistence.loadSessions()
+                .filter {
+                    $0.id != completedSession.id &&
+                        $0.taskIdentifier == completedSession.taskIdentifier
+                }
+                .reduce(0.0) { $0 + $1.elapsed(at: $1.endedAt ?? now) }
             let finalState = TimerActivityAttributes.ContentState(
                 isPaused: true,
                 elapsedBeforePause: completedSession.duration,
+                taskElapsedBeforePause: previousTaskWork + completedSession.duration,
                 segmentStartedAt: now,
                 timerDurationSeconds: timerDurationSeconds(for: completedSession)
             )

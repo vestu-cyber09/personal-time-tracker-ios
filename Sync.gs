@@ -357,6 +357,9 @@ function importCompletedSession_(payload) {
     throw new Error('Session details are required.');
   }
   const sessionId = validateSessionId_(payload.sessionId);
+  const taskId = payload.taskId === undefined
+    ? sessionId
+    : validateSessionId_(payload.taskId);
   const sessionInput = validateSessionInput_(payload);
   const startTime = parseClientTimestamp_(payload.startTime, 'start time');
   const endTime = parseClientTimestamp_(payload.endTime, 'end time');
@@ -395,7 +398,8 @@ function importCompletedSession_(payload) {
       if (existing.activity !== sessionInput.activity ||
           existing.category !== sessionInput.category ||
           (existing.timerMode || 'stopwatch') !== sessionInput.timerMode ||
-          estimatedSecondsForRecord_(existing) !== sessionInput.estimatedDurationSeconds) {
+          estimatedSecondsForRecord_(existing) !== sessionInput.estimatedDurationSeconds ||
+          existing.taskId !== taskId) {
         throw new Error('This request ID is already associated with a different session.');
       }
       if (existing.status !== 'Completed') {
@@ -416,7 +420,13 @@ function importCompletedSession_(payload) {
       sessionDate,
       sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
       sessionInput.timerMode,
-      sessionInput.estimatedDurationSeconds === null ? '' : sessionInput.estimatedDurationSeconds
+      sessionInput.estimatedDurationSeconds === null ? '' : sessionInput.estimatedDurationSeconds,
+      '',
+      '',
+      '',
+      '',
+      '',
+      taskId
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -437,6 +447,7 @@ function importCompletedSession_(payload) {
     const imported = {
       rowNumber: row,
       id: sessionId,
+      taskId: taskId,
       activity: sessionInput.activity,
       category: sessionInput.category,
       startTime: startTime,

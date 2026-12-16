@@ -27,6 +27,7 @@ struct TimeTrackerLiveActivity: Widget {
                 ))
                 .minimumScaleFactor(0.55)
                 .foregroundStyle(accent)
+                .padding(.trailing, context.state.isPaused ? 16 : 0)
             }
             .frame(
                 maxWidth: .infinity,
@@ -60,7 +61,7 @@ struct TimeTrackerLiveActivity: Widget {
                         weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
                         design: .rounded
                     ))
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(accent)
                     .frame(maxHeight: .infinity, alignment: .center)
                 }
@@ -154,12 +155,12 @@ struct TimeTrackerLiveActivity: Widget {
         startedAt: Date
     ) -> some View {
         if state.isPaused {
-            let formatted = TimerClockFormatter.compactStopwatch(from: state.elapsedBeforePause)
+            let formatted = TimerClockFormatter.compactStopwatch(from: state.taskElapsedBeforePause)
             Text(formatted)
                 .accessibilityLabel("Elapsed time \(formatted)")
         } else {
             let segmentStart = state.segmentStartedAt ?? startedAt
-            let effectiveStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
+            let effectiveStart = segmentStart.addingTimeInterval(-state.taskElapsedBeforePause)
             Text(
                 timerInterval: effectiveStart...Date.distantFuture,
                 countsDown: false,
@@ -209,12 +210,12 @@ struct TimeTrackerLiveActivity: Widget {
         startedAt: Date
     ) -> some View {
         if state.isPaused {
-            let formatted = TimerClockFormatter.stopwatchSeconds(from: state.elapsedBeforePause)
+            let formatted = TimerClockFormatter.stopwatchSeconds(from: state.taskElapsedBeforePause)
             Text(formatted)
                 .accessibilityLabel("Elapsed time \(formatted)")
         } else {
             let segmentStart = state.segmentStartedAt ?? startedAt
-            let effectiveStart = segmentStart.addingTimeInterval(-state.elapsedBeforePause)
+            let effectiveStart = segmentStart.addingTimeInterval(-state.taskElapsedBeforePause)
             Text(
                 timerInterval: effectiveStart...Date.distantFuture,
                 countsDown: false,

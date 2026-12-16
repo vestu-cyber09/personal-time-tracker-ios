@@ -8,6 +8,7 @@ import UIKit
 final class TimerStore: ObservableObject {
     @Published private(set) var sessions: [TrackedSession] = []
     @Published private(set) var pendingSessionDeletionIDs = Set<String>()
+    @Published private(set) var isSessionDeletionUndoAvailable = false
     @Published private(set) var isCommittingSessionDeletion = false
     @Published private(set) var activeSession: TrackedSession? {
         didSet {
@@ -64,6 +65,14 @@ final class TimerStore: ObservableObject {
             return sessionsForDisplay
         }
         return sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+    }
+
+    func taskElapsed(for session: TrackedSession, at date: Date) -> TimeInterval {
+        completedTaskWork(for: session, at: date) + session.elapsed(at: date)
+    }
+
+    func completedTaskWork(for session: TrackedSession, at date: Date) -> TimeInterval {
+        previousTaskWork(for: session, at: date)
     }
 
     var pausedSessionsForDisplay: [TrackedSession] {
@@ -150,7 +159,8 @@ final class TimerStore: ObservableObject {
         activity: String,
         category: String,
         timerMode: SessionTimerMode,
-        estimatedDurationSeconds: Int?
+        estimatedDurationSeconds: Int?,
+        taskID: String? = nil
     ) {
         let trimmedActivity = category == ActivityCategory.sleep.rawValue
             ? ActivityCategory.sleepActivityTitle
@@ -179,8 +189,10 @@ final class TimerStore: ObservableObject {
 
         let startDate = Date()
         let sessionID = UUID()
+        let taskIdentifier = taskID ?? UUID().uuidString
         let session = TrackedSession(
             id: sessionID.uuidString,
+            taskID: taskIdentifier,
             activity: trimmedActivity,
             category: category,
             startedAt: startDate,
@@ -207,7 +219,8 @@ final class TimerStore: ObservableObject {
             activity: session.activity,
             category: session.category,
             timerMode: session.timerMode,
-            estimatedDurationSeconds: estimatedDurationSeconds
+            estimatedDurationSeconds: estimatedDurationSeconds,
+            taskID: session.taskIdentifier
         )
     }
 
@@ -279,6 +292,7 @@ final class TimerStore: ObservableObject {
         }
 
         pendingSessionDeletionIDs.formUnion(sessionIDs)
+        isSessionDeletionUndoAvailable = true
         sessionDeletionTask?.cancel()
         let generation = UUID()
         sessionDeletionGeneration = generation
@@ -293,6 +307,7 @@ final class TimerStore: ObservableObject {
                   self.sessionDeletionGeneration == generation else {
                 return
             }
+            self.isSessionDeletionUndoAvailable = false
             let idsToDelete = self.pendingSessionDeletionIDs
             guard !idsToDelete.isEmpty else {
                 self.sessionDeletionTask = nil
@@ -309,10 +324,11 @@ final class TimerStore: ObservableObject {
     }
 
     func undoPendingSessionDeletion() {
-        guard !isCommittingSessionDeletion else { return }
+        guard !isCommittingSessionDeletion, isSessionDeletionUndoAvailable else { return }
         sessionDeletionGeneration = UUID()
         sessionDeletionTask?.cancel()
         sessionDeletionTask = nil
+        isSessionDeletionUndoAvailable = false
         pendingSessionDeletionIDs.removeAll()
     }
 
@@ -436,6 +452,7 @@ final class TimerStore: ObservableObject {
             let state = activity.content.state
             let reconstructedSession = TrackedSession(
                 id: activity.attributes.sessionID?.uuidString ?? UUID().uuidString,
+                taskID: activity.attributes.taskID,
                 activity: activity.attributes.activity,
                 category: activity.attributes.category,
                 startedAt: activity.attributes.startedAt,
@@ -712,6 +729,7 @@ final class TimerStore: ObservableObject {
     private func sendStart(for session: TrackedSession, idToken: String) async throws {
         let payload: [String: Any] = [
             "sessionId": session.id,
+            "taskId": session.taskIdentifier,
             "activity": session.activity,
             "category": session.category,
             "timerMode": session.timerMode.rawValue,
@@ -750,6 +768,7 @@ final class TimerStore: ObservableObject {
 
             var payload: [String: Any] = [
                 "sessionId": session.id,
+                "taskId": session.taskIdentifier,
                 "activity": session.activity,
                 "category": session.category,
                 "timerMode": session.timerMode.rawValue,
@@ -834,6 +853,7 @@ final class TimerStore: ObservableObject {
             : closedDuration
         return TrackedSession(
             id: cloud.id,
+            taskID: cloud.taskId ?? cloud.id,
             activity: cloud.activity,
             category: cloud.category,
             startedAt: startDate,
@@ -896,7 +916,8 @@ final class TimerStore: ObservableObject {
             activity: session.activity,
             category: session.category,
             startedAt: session.startedAt,
-            sessionID: sessionUUID
+            sessionID: sessionUUID,
+            taskID: session.taskIdentifier
         )
         let now = Date()
         let timerDurationSeconds = session.timerMode == .timer
@@ -905,6 +926,7 @@ final class TimerStore: ObservableObject {
         let contentState = TimerActivityAttributes.ContentState(
             isPaused: session.isPaused,
             elapsedBeforePause: session.elapsedBeforePause,
+            taskElapsedBeforePause: previousTaskWork(for: session, at: now) + session.elapsedBeforePause,
             segmentStartedAt: session.isPaused
                 ? nil
                 : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt),
@@ -924,6 +946,18 @@ final class TimerStore: ObservableObject {
         } catch {
             errorMessage = "The session synced, but its Live Activity could not start: \(error.localizedDescription)"
         }
+    }
+
+    private func previousTaskWork(for session: TrackedSession, at date: Date) -> TimeInterval {
+        var seenSessionIDs = Set<String>()
+        return sessions
+            .filter {
+                $0.id != session.id &&
+                    $0.taskIdentifier == session.taskIdentifier &&
+                    !pendingSessionDeletionIDs.contains($0.id) &&
+                    seenSessionIDs.insert($0.id).inserted
+            }
+            .reduce(0.0) { $0 + $1.elapsed(at: $1.endedAt ?? date) }
     }
 
     private func synchronizeLiveActivityStopwatchRefresh() {
@@ -973,11 +1007,16 @@ final class TimerStore: ObservableObject {
                 }
 
                 if currentSession.isPaused {
+                    let taskElapsedBeforePause =
+                        self.previousTaskWork(for: currentSession, at: Date()) +
+                        currentSession.elapsedBeforePause
                     if !currentActivity.content.state.isPaused ||
-                        currentActivity.content.state.elapsedBeforePause != currentSession.elapsedBeforePause {
+                        currentActivity.content.state.elapsedBeforePause != currentSession.elapsedBeforePause ||
+                        currentActivity.content.state.taskElapsedBeforePause != taskElapsedBeforePause {
                         let pausedState = TimerActivityAttributes.ContentState(
                             isPaused: true,
                             elapsedBeforePause: currentSession.elapsedBeforePause,
+                            taskElapsedBeforePause: taskElapsedBeforePause,
                             segmentStartedAt: currentSession.pausedAt,
                             timerDurationSeconds: currentActivity.content.state.timerDurationSeconds,
                             alarmStyle: currentActivity.content.state.alarmStyle
@@ -997,12 +1036,17 @@ final class TimerStore: ObservableObject {
                     ?? currentSession.lastResumedAt
                     ?? currentSession.startedAt
                 let activityState = currentActivity.content.state
+                let taskElapsedBeforePause =
+                    self.previousTaskWork(for: currentSession, at: Date()) +
+                    currentSession.elapsedBeforePause
                 if activityState.isPaused ||
                    activityState.elapsedBeforePause != currentSession.elapsedBeforePause ||
+                   activityState.taskElapsedBeforePause != taskElapsedBeforePause ||
                    activityState.segmentStartedAt != segmentStartedAt {
                     let refreshedState = TimerActivityAttributes.ContentState(
                         isPaused: false,
                         elapsedBeforePause: currentSession.elapsedBeforePause,
+                        taskElapsedBeforePause: taskElapsedBeforePause,
                         segmentStartedAt: segmentStartedAt,
                         alarmStyle: activityState.alarmStyle
                     )
@@ -1087,6 +1131,7 @@ final class TimerStore: ObservableObject {
         let finalState = TimerActivityAttributes.ContentState(
             isPaused: true,
             elapsedBeforePause: session.duration,
+            taskElapsedBeforePause: taskElapsed(for: session, at: session.endedAt ?? Date()),
             segmentStartedAt: session.endedAt
         )
         await activity.end(

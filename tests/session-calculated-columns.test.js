@@ -9,7 +9,7 @@ vm.createContext(context);
 vm.runInContext(script, context);
 
 assert.deepEqual(
-  JSON.parse(vm.runInContext('JSON.stringify(SESSION_HEADERS.slice(-5))', context)),
+  JSON.parse(vm.runInContext('JSON.stringify(SESSION_HEADERS.slice(10, 15))', context)),
   [
     'Total Elapsed Minutes',
     'Tracked Time from Segments (Minutes)',
@@ -18,6 +18,7 @@ assert.deepEqual(
     'Over/Under Estimate (Minutes)'
   ]
 );
+assert.equal(vm.runInContext('SESSION_HEADERS[15]', context), 'Task ID');
 
 const writtenRanges = [];
 const sheet = {

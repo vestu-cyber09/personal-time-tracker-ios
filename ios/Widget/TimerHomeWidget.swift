@@ -149,8 +149,8 @@ private enum StopwatchSVGGeometry {
         TimerDialMetrics.iconSize / viewBoxHeight
     }
 
-    static var dialPathDiameter: CGFloat {
-        (faceDiameter - ringThickness) * pointScale
+    static var dialFaceDiameter: CGFloat {
+        faceDiameter * pointScale
     }
 
     static var outlineWidth: CGFloat {
@@ -184,10 +184,10 @@ struct TimerModeIcon: View {
         } else {
             ZStack {
                 Circle()
-                    .stroke(.orange, lineWidth: StopwatchSVGGeometry.outlineWidth)
+                    .strokeBorder(.orange, lineWidth: StopwatchSVGGeometry.outlineWidth)
                     .frame(
-                        width: StopwatchSVGGeometry.dialPathDiameter,
-                        height: StopwatchSVGGeometry.dialPathDiameter
+                        width: StopwatchSVGGeometry.dialFaceDiameter,
+                        height: StopwatchSVGGeometry.dialFaceDiameter
                     )
                 Capsule()
                     .fill(.orange)

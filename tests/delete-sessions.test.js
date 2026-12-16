@@ -201,7 +201,8 @@ function createSessionSheet(headerRow) {
       'Tracked Time from Segments (Minutes)',
       'Other Activities During Pauses (Minutes)',
       'Interruption Minutes',
-      'Over/Under Estimate (Minutes)'
+      'Over/Under Estimate (Minutes)',
+      'Task ID'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -220,7 +221,8 @@ function createSessionSheet(headerRow) {
     'Tracked Time from Segments (Minutes)',
     'Other Activities During Pauses (Minutes)',
     'Interruption Minutes',
-    'Over/Under Estimate (Minutes)'
+    'Over/Under Estimate (Minutes)',
+    'Task ID'
   ]);
 }
 
@@ -256,7 +258,8 @@ function createSessionSheet(headerRow) {
       'Tracked Time from Segments (Minutes)',
       'Other Activities During Pauses (Minutes)',
       'Interruption Minutes',
-      'Over/Under Estimate (Minutes)'
+      'Over/Under Estimate (Minutes)',
+      'Task ID'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -268,7 +271,8 @@ function createSessionSheet(headerRow) {
     'Tracked Time from Segments (Minutes)',
     'Other Activities During Pauses (Minutes)',
     'Interruption Minutes',
-    'Over/Under Estimate (Minutes)'
+    'Over/Under Estimate (Minutes)',
+    'Task ID'
   ]);
 }
 
