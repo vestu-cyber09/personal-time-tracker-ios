@@ -46,22 +46,42 @@ enum TrackerPalette {
 struct SwipeToDeleteRow<Content: View>: View {
     let isEnabled: Bool
     let onDelete: () -> Void
+    let onContinue: (() -> Void)?
     let content: Content
 
     init(
         isEnabled: Bool = true,
         onDelete: @escaping () -> Void,
+        onContinue: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.isEnabled = isEnabled
         self.onDelete = onDelete
+        self.onContinue = onContinue
         self.content = content()
     }
 
+    @ViewBuilder
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
+        if isEnabled {
+            if let onContinue {
+                deletableRow
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        Button(action: onContinue) {
+                            Label("Continue", systemImage: "play.fill")
+                        }
+                        .tint(TrackerTheme.accent)
+                    }
+            } else {
+                deletableRow
+            }
+        } else {
+            rowContent
+        }
+    }
+
+    private var deletableRow: some View {
+        rowContent
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
                     onDelete()
@@ -69,10 +89,14 @@ struct SwipeToDeleteRow<Content: View>: View {
                     Label("Delete", systemImage: "trash")
                 }
                 .tint(.green)
-                .disabled(!isEnabled)
             }
     }
 
+    private var rowContent: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(uiColor: .secondarySystemGroupedBackground))
+    }
 }
 
 extension View {
@@ -889,24 +913,42 @@ struct SessionSummarySheet: View {
     private var estimateSeconds: TimeInterval? {
         session.estimatedDurationSeconds.map { TimeInterval($0) }
     }
-    private var categoryAndDateTime: String {
+    private var sessionDateTime: String {
         let dateTime = TrackerCalendar.formatDateTimeRange(
             on: session.startedAt,
             start: session.startedAt,
             end: session.endedAt
         )
-        return "\(session.category) · \(dateTime.replacingOccurrences(of: " · ", with: ", "))"
+        return dateTime.replacingOccurrences(of: " · ", with: ", ")
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .lastTextBaseline, spacing: 10) {
                         Text(session.activity)
                             .font(.title2.weight(.bold))
-                            .lineLimit(2)
-                        Text(categoryAndDateTime)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(session.category.uppercased())
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(TrackerPalette.categoryColor(session.category))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                TrackerPalette.categoryColor(session.category).opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(
+                                        TrackerPalette.categoryColor(session.category),
+                                        lineWidth: 1.5
+                                    )
+                            }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(sessionDateTime)
                             .font(.caption)
                             .fontWeight(.regular)
                             .foregroundStyle(.secondary)
@@ -1712,7 +1754,10 @@ private struct DailyActivitySheet: View {
                                     !store.isCommittingSessionDeletion,
                                 onDelete: {
                                     queueSessionDeletion([item.session.id])
-                                }
+                                },
+                                onContinue: item.session.endedAt != nil && store.activeSession == nil
+                                    ? { store.continueCompletedSession(item.session) }
+                                    : nil
                             ) {
                                 HStack(alignment: .top, spacing: 12) {
                                     if isSelectingSessions {
@@ -2260,44 +2305,58 @@ struct TrackerDashboardView: View {
     }
 
     private func timelineRow(_ item: TimelineItem) -> some View {
-        SwipeToDeleteRow(
+        let start = item.interval.start
+        let end = item.interval.end
+        let timeRange = TrackerCalendar.calendar.isDate(start, inSameDayAs: end)
+            ? "\(TrackerCalendar.formatClock(start)) – \(TrackerCalendar.formatClock(end))"
+            : "\(TrackerCalendar.formatActivityTimestamp(start)) – " +
+                TrackerCalendar.formatActivityTimestamp(end)
+
+        return SwipeToDeleteRow(
             isEnabled: item.session.endedAt != nil &&
                 !isSelectingTimelineSessions &&
                 !store.isCommittingSessionDeletion,
             onDelete: {
                 deleteTimelineSessionImmediately(item.session.id)
-            }
+            },
+            onContinue: item.session.endedAt != nil && store.activeSession == nil
+                ? { store.continueCompletedSession(item.session) }
+                : nil
         ) {
-            HStack(alignment: .top, spacing: 12) {
-                if isSelectingTimelineSessions {
-                    Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
-                        ? "checkmark.circle.fill"
-                        : "circle")
-                        .foregroundStyle(
-                            selectedTimelineSessionIDs.contains(item.session.id)
-                                ? TrackerTheme.accent
-                                : Color.secondary
-                        )
-                }
-                VStack(spacing: 3) {
-                    Text(TrackerCalendar.formatClock(item.interval.start))
-                    Text(TrackerCalendar.formatClock(item.interval.end))
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    if isSelectingTimelineSessions {
+                        Image(systemName: selectedTimelineSessionIDs.contains(item.session.id)
+                            ? "checkmark.circle.fill"
+                            : "circle")
+                            .foregroundStyle(
+                                selectedTimelineSessionIDs.contains(item.session.id)
+                                    ? TrackerTheme.accent
+                                    : Color.secondary
+                            )
+                    }
                     Text(item.session.activityListTitle)
-                        .font(.headline)
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(2)
-                    Text(item.session.category)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                    Text(TrackerCalendar.formatDuration(item.interval.duration))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.primary)
                 }
-                Spacer(minLength: 0)
-                Text(TrackerCalendar.formatDuration(item.interval.duration))
-                    .font(.caption.monospacedDigit())
+                HStack {
+                    Text(item.session.category)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(timeRange)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
             .onTapOrLongPress(
                 onTap: {

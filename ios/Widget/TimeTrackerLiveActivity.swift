@@ -17,19 +17,16 @@ struct TimeTrackerLiveActivity: Widget {
                 )
                 .frame(width: 108, alignment: .leading)
                 Spacer(minLength: 12)
-                VStack(alignment: .trailing, spacing: 2) {
+                fixedTimerText(width: TimerLiveActivityLayout.timeColumnWidth) {
                     elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.system(
-                            size: context.state.timerDurationSeconds == nil ? 40 : 32,
-                            weight: context.state.timerDurationSeconds == nil ? .regular : .medium,
-                            design: .rounded
-                        ))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(accent)
                 }
-                .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
+                .font(.system(
+                    size: context.state.timerDurationSeconds == nil ? 40 : 32,
+                    weight: context.state.timerDurationSeconds == nil ? .regular : .medium,
+                    design: .rounded
+                ))
+                .minimumScaleFactor(0.55)
+                .foregroundStyle(accent)
             }
             .frame(
                 maxWidth: .infinity,
@@ -55,35 +52,33 @@ struct TimeTrackerLiveActivity: Widget {
                     .padding(.leading, 8)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    expandedElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                        .font(.system(
-                            size: 28,
-                            weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
-                            design: .rounded
-                        ))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .foregroundStyle(accent)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .frame(maxHeight: .infinity, alignment: .center)
+                    fixedTimerText(width: TimerLiveActivityLayout.timeColumnWidth) {
+                        expandedElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    }
+                    .font(.system(
+                        size: 28,
+                        weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
+                        design: .rounded
+                    ))
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(accent)
+                    .frame(maxHeight: .infinity, alignment: .center)
                 }
             } compactLeading: {
                 compactModeIcon(
                     state: context.state
                 )
             } compactTrailing: {
-                compactElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
-                    .font(.system(
-                        size: context.state.timerDurationSeconds == nil ? 15 : 13,
-                        weight: .semibold,
-                        design: .rounded
-                    ))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                    .frame(width: 50, alignment: .trailing)
-                    .foregroundStyle(compactAccent)
+                fixedTimerText(width: TimerLiveActivityLayout.compactTimeColumnWidth) {
+                    compactElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                }
+                .font(.system(
+                    size: context.state.timerDurationSeconds == nil ? 15 : 13,
+                    weight: .semibold,
+                    design: .rounded
+                ))
+                .minimumScaleFactor(0.45)
+                .foregroundStyle(compactAccent)
             } minimal: {
                 compactModeIcon(
                     state: context.state
@@ -100,15 +95,26 @@ struct TimeTrackerLiveActivity: Widget {
     private func compactModeIcon(
         state: TimerActivityAttributes.ContentState
     ) -> some View {
-        Group {
-            if state.timerDurationSeconds == nil {
-                TimerModeIcon(mode: .stopwatch)
-            } else {
-                TimerModeIcon(mode: .timer)
-            }
+        Image(systemName: state.timerDurationSeconds == nil ? "stopwatch" : "timer")
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.orange)
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+            .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
+    }
+
+    private func fixedTimerText<Content: View>(
+        width: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        ZStack(alignment: .trailing) {
+            Text("+888:88:88")
+                .hidden()
+                .accessibilityHidden(true)
+            content()
         }
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
+        .frame(width: width, alignment: .trailing)
+        .monospacedDigit()
+        .lineLimit(1)
     }
 
     @ViewBuilder
@@ -270,6 +276,7 @@ enum TimerDialMetrics {
 
 private enum TimerLiveActivityLayout {
     static let timeColumnWidth: CGFloat = 160
+    static let compactTimeColumnWidth: CGFloat = 50
 }
 
 struct StopwatchDial: View {

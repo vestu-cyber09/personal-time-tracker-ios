@@ -137,6 +137,39 @@ private struct TimerHomeWidgetRow: View {
     }
 }
 
+private enum StopwatchSVGGeometry {
+    static let viewBoxHeight: CGFloat = 297.5708
+    static let faceDiameter: CGFloat = 233.05
+    static let ringThickness: CGFloat = 18.18
+    static let handWidth: CGFloat = 16.07
+    static let handHeight: CGFloat = 88.40
+    static let handCenterOffset: CGFloat = -31.74
+
+    private static var pointScale: CGFloat {
+        TimerDialMetrics.iconSize / viewBoxHeight
+    }
+
+    static var dialPathDiameter: CGFloat {
+        (faceDiameter - ringThickness) * pointScale
+    }
+
+    static var outlineWidth: CGFloat {
+        ringThickness * pointScale
+    }
+
+    static var scaledHandWidth: CGFloat {
+        handWidth * pointScale
+    }
+
+    static var scaledHandHeight: CGFloat {
+        handHeight * pointScale
+    }
+
+    static var scaledHandCenterOffset: CGFloat {
+        handCenterOffset * pointScale
+    }
+}
+
 struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
@@ -151,18 +184,18 @@ struct TimerModeIcon: View {
         } else {
             ZStack {
                 Circle()
-                    .stroke(.orange, lineWidth: TimerDialMetrics.outlineWidth)
-                    .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
+                    .stroke(.orange, lineWidth: StopwatchSVGGeometry.outlineWidth)
+                    .frame(
+                        width: StopwatchSVGGeometry.dialPathDiameter,
+                        height: StopwatchSVGGeometry.dialPathDiameter
+                    )
                 Capsule()
                     .fill(.orange)
                     .frame(
-                        width: TimerDialMetrics.handWidth,
-                        height: TimerDialMetrics.dialSize / 2 - TimerDialMetrics.handInnerGap
+                        width: StopwatchSVGGeometry.scaledHandWidth,
+                        height: StopwatchSVGGeometry.scaledHandHeight
                     )
-                    .offset(
-                        y: -(TimerDialMetrics.dialSize / 2 +
-                            TimerDialMetrics.handInnerGap) / 2
-                    )
+                    .offset(y: StopwatchSVGGeometry.scaledHandCenterOffset)
             }
             .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         }

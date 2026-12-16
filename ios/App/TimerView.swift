@@ -495,7 +495,10 @@ struct TimerView: View {
                                         !store.isCommittingSessionDeletion,
                                     onDelete: {
                                         queueRecentSessionDeletion([session.id])
-                                    }
+                                    },
+                                    onContinue: store.activeSession == nil
+                                        ? { store.continueCompletedSession(session) }
+                                        : nil
                                 ) {
                                     HStack(alignment: .top, spacing: 12) {
                                         if isSelectingRecentSessions {

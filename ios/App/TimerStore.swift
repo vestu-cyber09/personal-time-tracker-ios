@@ -196,6 +196,21 @@ final class TimerStore: ObservableObject {
         Task { await synchronize() }
     }
 
+    func continueCompletedSession(_ session: TrackedSession) {
+        guard session.endedAt != nil else {
+            errorMessage = "Only completed sessions can be continued."
+            return
+        }
+        let estimatedDurationSeconds = session.estimatedDurationSeconds
+            ?? session.estimatedDurationMinutes.map { $0 * 60 }
+        start(
+            activity: session.activity,
+            category: session.category,
+            timerMode: session.timerMode,
+            estimatedDurationSeconds: estimatedDurationSeconds
+        )
+    }
+
     func stop() async -> TrackedSession? {
         guard let session = activeSession,
               let sessionID = UUID(uuidString: session.id) else {
