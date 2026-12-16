@@ -140,12 +140,32 @@ private struct TimerHomeWidgetRow: View {
 struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
+    @ViewBuilder
     private var glyph: some View {
-        Image(mode == .stopwatch ? "StopwatchIslandIcon" : "TimerIslandIcon")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.orange)
+        if mode == .stopwatch {
+            Image("StopwatchIslandIcon")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(.orange)
+        } else {
+            ZStack {
+                Circle()
+                    .stroke(.orange, lineWidth: TimerDialMetrics.outlineWidth)
+                    .frame(width: TimerDialMetrics.dialSize, height: TimerDialMetrics.dialSize)
+                Capsule()
+                    .fill(.orange)
+                    .frame(
+                        width: TimerDialMetrics.handWidth,
+                        height: TimerDialMetrics.dialSize / 2 - TimerDialMetrics.handInnerGap
+                    )
+                    .offset(
+                        y: -(TimerDialMetrics.dialSize / 2 +
+                            TimerDialMetrics.handInnerGap) / 2
+                    )
+            }
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
+        }
     }
 
     var body: some View {
@@ -158,7 +178,7 @@ struct TimerModeIcon: View {
             glyph.offset(y: 0.35)
         }
         .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .scaleEffect(mode == .stopwatch ? 0.9 : 0.72)
+        .scaleEffect(0.9)
         .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
         .offset(y: mode == .stopwatch ? TimerDialMetrics.verticalOffset : 0)
         .accessibilityHidden(true)

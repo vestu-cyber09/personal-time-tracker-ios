@@ -18,11 +18,6 @@ struct TimeTrackerLiveActivity: Widget {
                 .frame(width: 108, alignment: .leading)
                 Spacer(minLength: 12)
                 VStack(alignment: .trailing, spacing: 2) {
-                    if context.state.timerDurationSeconds != nil {
-                        Text(modeLabel(for: context.state))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
                     elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
                         .font(.system(
                             size: context.state.timerDurationSeconds == nil ? 40 : 32,
@@ -32,10 +27,6 @@ struct TimeTrackerLiveActivity: Widget {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(
-                            width: TimerLiveActivityLayout.timeColumnWidth,
-                            alignment: .trailing
-                        )
                         .foregroundStyle(accent)
                 }
                 .frame(width: TimerLiveActivityLayout.timeColumnWidth, alignment: .trailing)
@@ -104,10 +95,6 @@ struct TimeTrackerLiveActivity: Widget {
 
     private func activityAccent(for _: TimerActivityAttributes.ContentState) -> Color {
         .orange
-    }
-
-    private func modeLabel(for state: TimerActivityAttributes.ContentState) -> String {
-        state.timerDurationSeconds == nil ? "Stopwatch" : "Timer"
     }
 
     private func compactModeIcon(
@@ -187,14 +174,22 @@ struct TimeTrackerLiveActivity: Widget {
                 Text(TimerClockFormatter.timerDisplay(from: difference))
             } else {
                 let segmentStart = state.segmentStartedAt ?? startedAt
+                let endDate = state.countdownEndDate
+                    ?? segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                    let remaining = TimerClockFormatter.timerRemaining(
-                        duration: timerDurationSeconds,
-                        elapsedBeforePause: state.elapsedBeforePause,
-                        segmentStartedAt: segmentStart,
-                        at: timeline.date
-                    )
-                    Text(TimerClockFormatter.timerDisplay(from: remaining))
+                    if timeline.date < endDate {
+                        Text(
+                            timerInterval: segmentStart...endDate,
+                            countsDown: true,
+                            showsHours: true
+                        )
+                    } else {
+                        Text("+") + Text(
+                            timerInterval: endDate...Date.distantFuture,
+                            countsDown: false,
+                            showsHours: true
+                        )
+                    }
                 }
             }
         } else {
