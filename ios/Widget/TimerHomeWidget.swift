@@ -137,68 +137,15 @@ private struct TimerHomeWidgetRow: View {
     }
 }
 
-private enum StopwatchSVGGeometry {
-    static let viewBoxHeight: CGFloat = 297.5708
-    static let faceDiameter: CGFloat = 233.05
-    static let ringThickness: CGFloat = 18.18
-    static let handWidth: CGFloat = 16.07
-    static let handHeight: CGFloat = 88.40
-    static let handCenterOffset: CGFloat = -31.74
-
-    private static var pointScale: CGFloat {
-        TimerDialMetrics.iconSize / viewBoxHeight
-    }
-
-    static var dialFaceDiameter: CGFloat {
-        faceDiameter * pointScale
-    }
-
-    static var outlineWidth: CGFloat {
-        ringThickness * pointScale
-    }
-
-    static var scaledHandWidth: CGFloat {
-        handWidth * pointScale
-    }
-
-    static var scaledHandHeight: CGFloat {
-        handHeight * pointScale
-    }
-
-    static var scaledHandCenterOffset: CGFloat {
-        handCenterOffset * pointScale
-    }
-}
-
 struct TimerModeIcon: View {
     let mode: SessionTimerMode
 
-    @ViewBuilder
     private var glyph: some View {
-        if mode == .stopwatch {
-            Image("StopwatchIslandIcon")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .foregroundStyle(.orange)
-        } else {
-            ZStack {
-                Circle()
-                    .strokeBorder(.orange, lineWidth: StopwatchSVGGeometry.outlineWidth)
-                    .frame(
-                        width: StopwatchSVGGeometry.dialFaceDiameter,
-                        height: StopwatchSVGGeometry.dialFaceDiameter
-                    )
-                Capsule()
-                    .fill(.orange)
-                    .frame(
-                        width: StopwatchSVGGeometry.scaledHandWidth,
-                        height: StopwatchSVGGeometry.scaledHandHeight
-                    )
-                    .offset(y: StopwatchSVGGeometry.scaledHandCenterOffset)
-            }
-            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        }
+        Image(mode == .stopwatch ? "StopwatchIslandIcon" : "TimerIslandIcon")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.orange)
     }
 
     var body: some View {

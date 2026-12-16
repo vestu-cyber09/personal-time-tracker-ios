@@ -238,6 +238,46 @@ precondition(TimerClockFormatter.stopwatch(from: 65.71) == "01:05.71")
 precondition(TimerClockFormatter.stopwatch(from: 3_600.07) == "01:00:00.07")
 precondition(TimerClockFormatter.stopwatch(from: -1) == "00:00.00")
 precondition(TimerClockFormatter.stopwatch(from: .infinity) == "00:00.00")
+precondition(TimerClockFormatter.hoursAndMinutes(from: 59) == "0m")
+precondition(TimerClockFormatter.hoursAndMinutes(from: 59 * 60 + 59) == "59m")
+precondition(TimerClockFormatter.hoursAndMinutes(from: 3_600 + 5 * 60 + 59) == "1h 05m")
+precondition(TimerClockFormatter.hoursAndMinutes(from: .infinity) == "0m")
+let sessionOrderBase = Date(timeIntervalSince1970: 10_000)
+let sessionOrderRecords = [
+    TrackedSession(
+        id: "middle",
+        taskID: "shared-task",
+        activity: "Work",
+        category: "Business",
+        startedAt: sessionOrderBase.addingTimeInterval(2)
+    ),
+    TrackedSession(
+        id: "older",
+        taskID: "shared-task",
+        activity: "Work",
+        category: "Business",
+        startedAt: sessionOrderBase
+    ),
+    TrackedSession(
+        id: "latest",
+        taskID: "shared-task",
+        activity: "Work",
+        category: "Business",
+        startedAt: sessionOrderBase.addingTimeInterval(3)
+    )
+]
+precondition(
+    SessionDisplayOrder.prioritizing("older", among: sessionOrderRecords).map(\.id) ==
+        ["older", "latest", "middle"]
+)
+precondition(
+    SessionDisplayOrder.prioritizing("middle", among: sessionOrderRecords).map(\.id) ==
+        ["middle", "latest", "older"]
+)
+precondition(
+    SessionDisplayOrder.prioritizing("latest", among: sessionOrderRecords).map(\.id) ==
+        ["latest", "middle", "older"]
+)
 precondition(TimerClockFormatter.stopwatchSeconds(from: 4.88) == "0:04")
 precondition(TimerClockFormatter.stopwatchSeconds(from: 65.71) == "1:05")
 precondition(TimerClockFormatter.stopwatchSeconds(from: 23 * 60 + 32) == "23:32")

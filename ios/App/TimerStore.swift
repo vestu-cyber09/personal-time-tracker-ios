@@ -8,6 +8,7 @@ import UIKit
 final class TimerStore: ObservableObject {
     @Published private(set) var sessions: [TrackedSession] = []
     @Published private(set) var pendingSessionDeletionIDs = Set<String>()
+    @Published private(set) var undoableSessionDeletionIDs = Set<String>()
     @Published private(set) var isSessionDeletionUndoAvailable = false
     @Published private(set) var isCommittingSessionDeletion = false
     @Published private(set) var activeSession: TrackedSession? {
@@ -47,6 +48,8 @@ final class TimerStore: ObservableObject {
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
     private var liveActivityStopwatchRefreshGeneration = UUID()
     private var sessionDeletionTask: Task<Void, Never>?
+    private var sessionDeletionWorkerTask: Task<Void, Never>?
+    private var readySessionDeletionIDs = Set<String>()
     private var sessionDeletionGeneration = UUID()
 
     init() {
@@ -284,14 +287,17 @@ final class TimerStore: ObservableObject {
     }
 
     func queueSessionDeletion(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty, !isCommittingSessionDeletion else { return }
+        guard !sessionIDs.isEmpty else { return }
+        let newSessionIDs = sessionIDs.subtracting(pendingSessionDeletionIDs)
+        guard !newSessionIDs.isEmpty else { return }
         let completedSessionIDs = Set(sessions.filter { $0.endedAt != nil }.map(\.id))
-        guard sessionIDs.isSubset(of: completedSessionIDs) else {
+        guard newSessionIDs.isSubset(of: completedSessionIDs) else {
             errorMessage = "Only completed sessions can be deleted. Refresh the session list and try again."
             return
         }
 
-        pendingSessionDeletionIDs.formUnion(sessionIDs)
+        pendingSessionDeletionIDs.formUnion(newSessionIDs)
+        undoableSessionDeletionIDs.formUnion(newSessionIDs)
         isSessionDeletionUndoAvailable = true
         sessionDeletionTask?.cancel()
         let generation = UUID()
@@ -307,29 +313,48 @@ final class TimerStore: ObservableObject {
                   self.sessionDeletionGeneration == generation else {
                 return
             }
-            self.isSessionDeletionUndoAvailable = false
-            let idsToDelete = self.pendingSessionDeletionIDs
+            let idsToDelete = self.undoableSessionDeletionIDs
             guard !idsToDelete.isEmpty else {
                 self.sessionDeletionTask = nil
                 return
             }
 
-            self.isCommittingSessionDeletion = true
-            _ = await self.deleteSessions(idsToDelete)
-            self.pendingSessionDeletionIDs.subtract(idsToDelete)
-            self.isCommittingSessionDeletion = false
-            guard self.sessionDeletionGeneration == generation else { return }
+            self.undoableSessionDeletionIDs.subtract(idsToDelete)
+            self.isSessionDeletionUndoAvailable = !self.undoableSessionDeletionIDs.isEmpty
+            self.readySessionDeletionIDs.formUnion(idsToDelete)
             self.sessionDeletionTask = nil
+            self.startSessionDeletionWorkerIfNeeded()
         }
     }
 
     func undoPendingSessionDeletion() {
-        guard !isCommittingSessionDeletion, isSessionDeletionUndoAvailable else { return }
+        guard isSessionDeletionUndoAvailable, !undoableSessionDeletionIDs.isEmpty else { return }
         sessionDeletionGeneration = UUID()
         sessionDeletionTask?.cancel()
         sessionDeletionTask = nil
+        pendingSessionDeletionIDs.subtract(undoableSessionDeletionIDs)
+        undoableSessionDeletionIDs.removeAll()
         isSessionDeletionUndoAvailable = false
-        pendingSessionDeletionIDs.removeAll()
+    }
+
+    private func startSessionDeletionWorkerIfNeeded() {
+        guard sessionDeletionWorkerTask == nil, !readySessionDeletionIDs.isEmpty else { return }
+
+        sessionDeletionWorkerTask = Task { [weak self] in
+            guard let self else { return }
+            self.isCommittingSessionDeletion = true
+
+            while !self.readySessionDeletionIDs.isEmpty {
+                let idsToDelete = self.readySessionDeletionIDs
+                self.readySessionDeletionIDs.subtract(idsToDelete)
+                _ = await self.deleteSessions(idsToDelete)
+                self.pendingSessionDeletionIDs.subtract(idsToDelete)
+            }
+
+            self.isCommittingSessionDeletion = false
+            self.sessionDeletionWorkerTask = nil
+            self.startSessionDeletionWorkerIfNeeded()
+        }
     }
 
     func deleteSessions(_ sessionIDs: Set<String>) async -> Bool {

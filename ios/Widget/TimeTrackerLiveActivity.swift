@@ -61,9 +61,9 @@ struct TimeTrackerLiveActivity: Widget {
                         weight: context.state.timerDurationSeconds == nil ? .medium : .semibold,
                         design: .rounded
                     ))
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(accent)
-                    .frame(maxHeight: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             } compactLeading: {
                 compactModeIcon(

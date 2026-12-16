@@ -131,6 +131,18 @@ enum TimerClockFormatter {
         return "\(seconds)s"
     }
 
+    static func hoursAndMinutes(from duration: TimeInterval) -> String {
+        let safeDuration = min(max(0, duration.isFinite ? duration : 0), 10_000_000_000)
+        let totalMinutes = Int(safeDuration / 60)
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+
+        if hours > 0 {
+            return String(format: "%dh %02dm", hours, minutes)
+        }
+        return "\(minutes)m"
+    }
+
     static func timerCountdown(from duration: TimeInterval) -> String {
         let safeDuration = min(max(0, duration.isFinite ? duration : 0), 10_000_000_000)
         let totalSeconds = Int(safeDuration.rounded(.down))
@@ -360,6 +372,28 @@ struct TrackedSession: Codable, Identifiable {
         lastResumedAt = try values.decodeIfPresent(Date.self, forKey: .lastResumedAt)
         pausedAt = try values.decodeIfPresent(Date.self, forKey: .pausedAt)
         segments = try values.decodeIfPresent([TrackedSegment].self, forKey: .segments) ?? []
+    }
+}
+
+enum SessionDisplayOrder {
+    static func prioritizing(
+        _ selectedSessionID: String,
+        among sessions: [TrackedSession]
+    ) -> [TrackedSession] {
+        let chronologicalSessions = sessions.sorted {
+            if $0.startedAt == $1.startedAt {
+                return $0.id < $1.id
+            }
+            return $0.startedAt > $1.startedAt
+        }
+        guard let selectedSession = chronologicalSessions.first(where: {
+            $0.id == selectedSessionID
+        }) else {
+            return chronologicalSessions
+        }
+        return [selectedSession] + chronologicalSessions.filter {
+            $0.id != selectedSessionID
+        }
     }
 }
 

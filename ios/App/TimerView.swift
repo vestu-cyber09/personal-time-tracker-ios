@@ -498,8 +498,7 @@ struct TimerView: View {
                             ForEach(group.entries) { entry in
                                 let session = entry.session
                                 SwipeToDeleteRow(
-                                    isEnabled: !isSelectingRecentSessions &&
-                                        !store.isCommittingSessionDeletion,
+                                    isEnabled: !isSelectingRecentSessions,
                                     onDelete: {
                                         queueRecentSessionDeletion([session.id])
                                     },
@@ -548,7 +547,6 @@ struct TimerView: View {
                                     .accessibilityHint("Tap to view details. Touch and hold to select for deletion.")
                                     .onTapOrLongPress(
                                         onTap: {
-                                            guard !store.isCommittingSessionDeletion else { return }
                                             if isSelectingRecentSessions {
                                                 toggleRecentSessionSelection(session.id)
                                             } else {
@@ -556,7 +554,6 @@ struct TimerView: View {
                                             }
                                         },
                                         onLongPress: {
-                                            guard !store.isCommittingSessionDeletion else { return }
                                             isSelectingRecentSessions = true
                                             selectedRecentSessionIDs.insert(session.id)
                                         }
@@ -594,15 +591,15 @@ struct TimerView: View {
                 }
             )
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.isSessionDeletionUndoAvailable {
-                    SessionDeletionUndoBar(store: store)
-                } else if !store.isCommittingSessionDeletion && isSelectingRecentSessions {
-                    SessionSelectionBar(
-                        selectedCount: selectedRecentSessionIDs.count,
-                        isDeleting: store.isCommittingSessionDeletion
-                    ) {
-                        sessionsPendingDeletion = selectedRecentSessionIDs
-                        isDeleteConfirmationPresented = true
+                VStack(spacing: 0) {
+                    if store.isSessionDeletionUndoAvailable {
+                        SessionDeletionUndoBar(store: store)
+                    }
+                    if isSelectingRecentSessions {
+                        SessionSelectionBar(selectedCount: selectedRecentSessionIDs.count) {
+                            sessionsPendingDeletion = selectedRecentSessionIDs
+                            isDeleteConfirmationPresented = true
+                        }
                     }
                 }
             }
@@ -613,7 +610,6 @@ struct TimerView: View {
                         Button("Cancel") {
                             cancelRecentSessionSelection()
                         }
-                        .disabled(store.isCommittingSessionDeletion)
                     }
                 }
             }
@@ -855,7 +851,7 @@ struct TimerView: View {
     }
 
     private func queueRecentSessionDeletion(_ sessionIDs: Set<String>) {
-        guard !sessionIDs.isEmpty, !store.isCommittingSessionDeletion else { return }
+        guard !sessionIDs.isEmpty else { return }
         store.queueSessionDeletion(sessionIDs)
         selectedRecentSessionIDs.subtract(sessionIDs)
         sessionsPendingDeletion.removeAll()
