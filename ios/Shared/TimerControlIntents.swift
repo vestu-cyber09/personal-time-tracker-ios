@@ -10,19 +10,49 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
     case soft
     case clock
     case sea
+    case bell
+    case digital
+    case chime
+    case radar
+    case marimba
+    case glass
+    case piano
+    case pulse
+    case siren
+    case woodblock
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .vibration:
-            return "Vibration / buzz"
+            return "Vibration"
         case .soft:
             return "Soft sound"
         case .clock:
             return "Hard clock sound"
         case .sea:
             return "Sea sound"
+        case .bell:
+            return "Bell"
+        case .digital:
+            return "Digital"
+        case .chime:
+            return "Chime"
+        case .radar:
+            return "Radar"
+        case .marimba:
+            return "Marimba"
+        case .glass:
+            return "Glass"
+        case .piano:
+            return "Piano"
+        case .pulse:
+            return "Pulse"
+        case .siren:
+            return "Siren"
+        case .woodblock:
+            return "Woodblock"
         }
     }
 
@@ -36,6 +66,26 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
             return "TimerClockAlarm.wav"
         case .sea:
             return "TimerSeaAlarm.wav"
+        case .bell:
+            return "TimerBellAlarm.wav"
+        case .digital:
+            return "TimerDigitalAlarm.wav"
+        case .chime:
+            return "TimerChimeAlarm.wav"
+        case .radar:
+            return "TimerRadarAlarm.wav"
+        case .marimba:
+            return "TimerMarimbaAlarm.wav"
+        case .glass:
+            return "TimerGlassAlarm.wav"
+        case .piano:
+            return "TimerPianoAlarm.wav"
+        case .pulse:
+            return "TimerPulseAlarm.wav"
+        case .siren:
+            return "TimerSirenAlarm.wav"
+        case .woodblock:
+            return "TimerWoodblockAlarm.wav"
         }
     }
 
@@ -49,6 +99,26 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
             return "TimerClockAlarmNotification.wav"
         case .sea:
             return "TimerSeaAlarmNotification.wav"
+        case .bell:
+            return "TimerBellAlarmNotification.wav"
+        case .digital:
+            return "TimerDigitalAlarmNotification.wav"
+        case .chime:
+            return "TimerChimeAlarmNotification.wav"
+        case .radar:
+            return "TimerRadarAlarmNotification.wav"
+        case .marimba:
+            return "TimerMarimbaAlarmNotification.wav"
+        case .glass:
+            return "TimerGlassAlarmNotification.wav"
+        case .piano:
+            return "TimerPianoAlarmNotification.wav"
+        case .pulse:
+            return "TimerPulseAlarmNotification.wav"
+        case .siren:
+            return "TimerSirenAlarmNotification.wav"
+        case .woodblock:
+            return "TimerWoodblockAlarmNotification.wav"
         }
     }
 
@@ -56,7 +126,8 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .vibration:
             return "TimerVibrationAlarm.wav"
-        case .soft, .clock, .sea:
+        case .soft, .clock, .sea, .bell, .digital, .chime, .radar, .marimba,
+             .glass, .piano, .pulse, .siren, .woodblock:
             return notificationSoundFileName
         }
     }
@@ -64,10 +135,30 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
 
 enum TimerAlarmNotifications {
     static let alarmStyleKey = "timerAlarmStyle"
+    static let alarmStyleOrderKey = "timerAlarmStyleOrder"
     private static let alarmKitScheduleKeyPrefix = "timerAlarmKitScheduled."
     static var selectedStyle: TimerAlarmStyle {
         UserDefaults.standard.string(forKey: alarmStyleKey)
             .flatMap(TimerAlarmStyle.init(rawValue:)) ?? .vibration
+    }
+
+    static var orderedStyles: [TimerAlarmStyle] {
+        let savedValues = UserDefaults.standard.string(forKey: alarmStyleOrderKey)?
+            .split(separator: ",")
+            .compactMap { TimerAlarmStyle(rawValue: String($0)) } ?? []
+        var seen = Set<TimerAlarmStyle>()
+        let saved = savedValues.filter { seen.insert($0).inserted }
+        return saved + TimerAlarmStyle.allCases.filter { !seen.contains($0) }
+    }
+
+    static func saveStyleOrder(_ styles: [TimerAlarmStyle]) {
+        var seen = Set<TimerAlarmStyle>()
+        let ordered = styles.filter { seen.insert($0).inserted }
+            + TimerAlarmStyle.allCases.filter { !seen.contains($0) }
+        UserDefaults.standard.set(
+            ordered.map(\.rawValue).joined(separator: ","),
+            forKey: alarmStyleOrderKey
+        )
     }
 
     @MainActor
@@ -723,6 +814,7 @@ enum TimerActivityController {
         let alarmStyle = activity?.content.state.alarmStyle ??
             TimerAlarmNotifications.selectedStyle
         var notificationResult: TimerAlarmNotificationScheduleResult = .notScheduled
+        let duration = timerDurationSeconds(for: session)
         if session.isPaused {
             if !session.segments.isEmpty {
                 session.segments.append(TrackedSegment(startedAt: now))
@@ -734,7 +826,7 @@ enum TimerActivityController {
                 elapsedBeforePause: session.elapsedBeforePause,
                 taskElapsedBeforePause: taskElapsedAtNow,
                 segmentStartedAt: now,
-                timerDurationSeconds: timerDurationSeconds(for: session),
+                timerDurationSeconds: duration,
                 countdownEndDate: countdownEndDate(for: session, resumingAt: now),
                 alarmStyle: alarmStyle
             )
@@ -759,7 +851,7 @@ enum TimerActivityController {
                 elapsedBeforePause: session.elapsedBeforePause,
                 taskElapsedBeforePause: taskElapsedAtNow,
                 segmentStartedAt: now,
-                timerDurationSeconds: timerDurationSeconds(for: session),
+                timerDurationSeconds: duration,
                 alarmStyle: alarmStyle
             )
             try TimerPersistence.enqueue(TimerSyncAction(

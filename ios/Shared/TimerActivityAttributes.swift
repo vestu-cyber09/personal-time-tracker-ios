@@ -9,6 +9,7 @@ struct TimerActivityAttributes: ActivityAttributes {
         var segmentStartedAt: Date?
         var timerDurationSeconds: TimeInterval?
         var countdownEndDate: Date?
+        var refreshDate: Date?
         var alarmStyle: TimerAlarmStyle
 
         init(
@@ -18,6 +19,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             segmentStartedAt: Date? = nil,
             timerDurationSeconds: TimeInterval? = nil,
             countdownEndDate: Date? = nil,
+            refreshDate: Date? = nil,
             alarmStyle: TimerAlarmStyle = .vibration
         ) {
             self.isPaused = isPaused
@@ -26,6 +28,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             self.segmentStartedAt = segmentStartedAt
             self.timerDurationSeconds = timerDurationSeconds
             self.countdownEndDate = countdownEndDate
+            self.refreshDate = refreshDate
             self.alarmStyle = alarmStyle
         }
 
@@ -36,6 +39,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             case segmentStartedAt
             case timerDurationSeconds
             case countdownEndDate
+            case refreshDate
             case alarmStyle
         }
 
@@ -54,6 +58,7 @@ struct TimerActivityAttributes: ActivityAttributes {
             segmentStartedAt = try values.decodeIfPresent(Date.self, forKey: .segmentStartedAt)
             timerDurationSeconds = try values.decodeIfPresent(TimeInterval.self, forKey: .timerDurationSeconds)
             countdownEndDate = try values.decodeIfPresent(Date.self, forKey: .countdownEndDate)
+            refreshDate = try values.decodeIfPresent(Date.self, forKey: .refreshDate)
             if let storedStyle = try values.decodeIfPresent(TimerAlarmStyle.self, forKey: .alarmStyle) {
                 alarmStyle = storedStyle
             } else {

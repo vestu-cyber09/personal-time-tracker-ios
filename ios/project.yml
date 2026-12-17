@@ -41,6 +41,46 @@ targets:
         buildPhase: resources
       - path: App/TimerVibrationAlarm.wav
         buildPhase: resources
+      - path: App/TimerBellAlarm.wav
+        buildPhase: resources
+      - path: App/TimerBellAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerDigitalAlarm.wav
+        buildPhase: resources
+      - path: App/TimerDigitalAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerChimeAlarm.wav
+        buildPhase: resources
+      - path: App/TimerChimeAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerRadarAlarm.wav
+        buildPhase: resources
+      - path: App/TimerRadarAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerMarimbaAlarm.wav
+        buildPhase: resources
+      - path: App/TimerMarimbaAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerGlassAlarm.wav
+        buildPhase: resources
+      - path: App/TimerGlassAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerPianoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerPianoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerPulseAlarm.wav
+        buildPhase: resources
+      - path: App/TimerPulseAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSirenAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSirenAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerWoodblockAlarm.wav
+        buildPhase: resources
+      - path: App/TimerWoodblockAlarmNotification.wav
+        buildPhase: resources
       - path: App/Assets.xcassets
         buildPhase: resources
     dependencies:
@@ -71,6 +111,26 @@ targets:
       - path: App/TimerSeaAlarm.wav
         buildPhase: resources
       - path: App/TimerVibrationAlarm.wav
+        buildPhase: resources
+      - path: App/TimerBellAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerDigitalAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerChimeAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerRadarAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerMarimbaAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerGlassAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerPianoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerPulseAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSirenAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerWoodblockAlarmNotification.wav
         buildPhase: resources
       - path: Widget/Assets.xcassets
         buildPhase: resources

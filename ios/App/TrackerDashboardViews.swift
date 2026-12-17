@@ -125,8 +125,10 @@ struct SessionDeletionUndoBar: View {
     @ObservedObject var store: TimerStore
 
     var body: some View {
-        if store.isSessionDeletionUndoAvailable &&
-            (!store.undoableSessionDeletionIDs.isEmpty || !store.undoableIntervalDeletionIDs.isEmpty) {
+        if store.isCommittingSessionDeletion ||
+            (store.isSessionDeletionUndoAvailable &&
+                (!store.undoableSessionDeletionIDs.isEmpty ||
+                    !store.undoableIntervalDeletionIDs.isEmpty)) {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TrackerTheme.accent)
@@ -134,9 +136,11 @@ struct SessionDeletionUndoBar: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Button("Undo", action: store.undoPendingSessionDeletion)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(TrackerTheme.accent)
+                if !store.isCommittingSessionDeletion {
+                    Button("Undo", action: store.undoPendingSessionDeletion)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TrackerTheme.accent)
+                }
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -153,8 +157,15 @@ struct SessionDeletionUndoBar: View {
     }
 
     private var deletionStatus: String {
-        let count = store.undoableSessionDeletionIDs.count + store.undoableIntervalDeletionIDs.count
-        return count == 1 ? "1 deletion queued" : "\(count) deletions queued"
+        let queued = store.pendingDeletionCount
+        let completed = store.completedDeletionCount
+        let queuedText = queued == 1
+            ? "1 deletion queued"
+            : "\(queued) deletions queued"
+        let completedText = completed == 1
+            ? "1 deleted"
+            : "\(completed) deleted"
+        return "\(queuedText) · \(completedText)"
     }
 }
 
@@ -1036,10 +1047,12 @@ struct SessionSummarySheet: View {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     VStack(alignment: .leading, spacing: 18) {
-                        ForEach(taskSessions) { taskSession in
+                        ForEach(taskSessions.indices, id: \.self) { index in
+                            let taskSession = taskSessions[index]
                             sessionCard(
                                 taskSession,
-                                at: context.date
+                                at: context.date,
+                                sessionNumber: taskSessions.count > 1 ? index + 1 : nil
                             )
                         }
 
@@ -1050,6 +1063,12 @@ struct SessionSummarySheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Total Task Metrics")
                                     .font(.headline)
+                                if let latestEstimate = TimerTaskEstimate.latest(from: taskSessions) {
+                                    taskMetricRow(
+                                        "Total Estimated Work",
+                                        value: summaryDuration(latestEstimate)
+                                    )
+                                }
                                 taskMetricRow(
                                     "Actual work",
                                     value: summaryDuration(totalMetrics.actualWork)
@@ -1098,7 +1117,8 @@ struct SessionSummarySheet: View {
 
     private func sessionCard(
         _ session: TrackedSession,
-        at date: Date
+        at date: Date,
+        sessionNumber: Int?
     ) -> some View {
         let sessionMetrics = metrics(for: [session], at: date)
         let estimateSeconds = session.estimatedDurationSeconds.map { TimeInterval($0) }
@@ -1106,20 +1126,14 @@ struct SessionSummarySheet: View {
         let categoryColor = TrackerPalette.categoryColor(session.category)
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
-                Text(session.activity)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(sessionNumber.map { "\($0)) \(session.activity)" } ?? session.activity)
                     .font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
                 Text(session.category.uppercased())
                     .font(.caption.weight(.bold))
                     .foregroundStyle(categoryColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 1)
-                    .overlay {
-                        Capsule()
-                            .stroke(categoryColor, lineWidth: 1)
-                    }
+                Spacer(minLength: 0)
             }
             Text(sessionDateTime(session))
                 .font(.caption)
@@ -1178,6 +1192,16 @@ struct SessionSummarySheet: View {
             Text(value)
                 .fontWeight(.semibold)
                 .monospacedDigit()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Color.white.opacity(0.06),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                }
         }
     }
 }

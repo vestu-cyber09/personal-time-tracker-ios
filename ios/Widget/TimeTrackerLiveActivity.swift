@@ -103,7 +103,9 @@ struct TimeTrackerLiveActivity: Widget {
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(.orange)
             .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-            .accessibilityLabel(state.timerDurationSeconds == nil ? "Stopwatch" : "Timer")
+            .accessibilityLabel(
+                state.timerDurationSeconds == nil ? "Stopwatch" : "Timer"
+            )
     }
 
     private func fixedTimerText<Content: View>(

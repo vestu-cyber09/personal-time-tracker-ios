@@ -13,6 +13,8 @@ final class TimerStore: ObservableObject {
     @Published private(set) var undoableIntervalDeletionIDs = Set<String>()
     @Published private(set) var isSessionDeletionUndoAvailable = false
     @Published private(set) var isCommittingSessionDeletion = false
+    @Published private(set) var pendingDeletionCount = 0
+    @Published private(set) var completedDeletionCount = 0
     @Published private(set) var activeSession: TrackedSession? {
         didSet {
             if let activeSession {
@@ -91,6 +93,9 @@ final class TimerStore: ObservableObject {
         let wasAppForeground = self.isAppForeground
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
+        if isForeground {
+            refreshTimerLiveActivityOnForeground()
+        }
         if !isForeground {
             if wasAppForeground, let activeSession {
                 TimerAlarmService.shared.prepareForBackgroundDelivery(
@@ -324,6 +329,9 @@ final class TimerStore: ObservableObject {
         }
         pendingSessionDeletionIDs.formUnion(newSessionIDs)
         undoableSessionDeletionIDs.formUnion(newSessionIDs)
+        if !isCommittingSessionDeletion {
+            completedDeletionCount = 0
+        }
         isSessionDeletionUndoAvailable =
             !undoableSessionDeletionIDs.isEmpty || !undoableIntervalDeletionIDs.isEmpty
         scheduleSessionDeletionWorker()
@@ -357,6 +365,9 @@ final class TimerStore: ObservableObject {
         }
         pendingIntervalDeletionKeys.formUnion(newIntervals.map(\.id))
         undoableIntervalDeletionIDs.formUnion(requests.map(\.id))
+        if !isCommittingSessionDeletion {
+            completedDeletionCount = 0
+        }
         isSessionDeletionUndoAvailable = true
         scheduleSessionDeletionWorker()
     }
@@ -385,8 +396,10 @@ final class TimerStore: ObservableObject {
             }
         }
         pendingDeletionRequests = requestsToKeep
+        pendingDeletionCount = requestsToKeep.count
         undoableSessionDeletionIDs.removeAll()
         undoableIntervalDeletionIDs.removeAll()
+        completedDeletionCount = 0
         isSessionDeletionUndoAvailable = false
         sessionDeletionTask?.cancel()
         sessionDeletionTask = nil
@@ -458,6 +471,8 @@ final class TimerStore: ObservableObject {
     private func restorePendingDeletions() {
         do {
             pendingDeletionRequests = try TimerPersistence.loadPendingDeletions()
+            pendingDeletionCount = pendingDeletionRequests.count
+            completedDeletionCount = 0
             pendingSessionDeletionIDs = Set(pendingDeletionRequests
                 .filter { $0.interval == nil }
                 .map(\.sessionID))
@@ -482,6 +497,7 @@ final class TimerStore: ObservableObject {
     private func persistDeletionRequests(_ requests: [PendingDeletionRequest]) throws {
         try TimerPersistence.savePendingDeletions(requests)
         pendingDeletionRequests = requests
+        pendingDeletionCount = requests.count
     }
 
     private func expireDeletionUndo(for requests: [PendingDeletionRequest]) {
@@ -506,6 +522,7 @@ final class TimerStore: ObservableObject {
             return
         }
         pendingDeletionRequests = remainingRequests
+        pendingDeletionCount = remainingRequests.count
         if let interval = request.interval {
             pendingIntervalDeletionKeys.remove(interval.id)
             undoableIntervalDeletionIDs.remove(request.id)
@@ -513,6 +530,7 @@ final class TimerStore: ObservableObject {
             pendingSessionDeletionIDs.remove(request.sessionID)
             undoableSessionDeletionIDs.remove(request.sessionID)
         }
+        completedDeletionCount += 1
         isSessionDeletionUndoAvailable =
             !undoableSessionDeletionIDs.isEmpty || !undoableIntervalDeletionIDs.isEmpty
     }
@@ -1347,6 +1365,26 @@ final class TimerStore: ObservableObject {
                 return
             }
             self.liveActivityStopwatchRefreshTask = nil
+        }
+    }
+
+    private func refreshTimerLiveActivityOnForeground() {
+        guard isAppForeground,
+              let session = activeSession,
+              session.timerMode == .timer,
+              let activity = activeLiveActivity,
+              sessionIDsMatch(activity.attributes.sessionID, session.id),
+              let deadline = activity.content.state.countdownEndDate,
+              deadline <= Date() else {
+            return
+        }
+
+        var refreshedState = activity.content.state
+        refreshedState.refreshDate = Date()
+        Task {
+            await activity.update(
+                ActivityContent(state: refreshedState, staleDate: nil)
+            )
         }
     }
 

@@ -176,11 +176,25 @@ struct TimerView: View {
                 Section {
                     if let activeSession = store.activeSession {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text(activeSession.activity)
-                                .font(.headline)
-                            Text(activeSession.category)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(activeSession.activity)
+                                    .font(.headline)
+                                    .lineLimit(2)
+                                Text(activeSession.category)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Color(uiColor: .secondarySystemGroupedBackground),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(Color.primary.opacity(0.16), lineWidth: 1)
+                                    }
+                                    .fixedSize()
+                            }
                             let completedTaskWork = store.completedTaskWork(
                                 for: activeSession,
                                 at: Date()
@@ -195,8 +209,7 @@ struct TimerView: View {
                                 let elapsed = activeSession.timerMode == .stopwatch
                                     ? completedTaskWork + sessionElapsed
                                     : sessionElapsed
-                                if activeSession.timerMode == .timer,
-                                   let estimate = activeSession.estimatedDurationSeconds {
+                                if let estimate = activeSession.estimatedDurationSeconds {
                                     let remaining = Double(estimate) - sessionElapsed
                                     VStack(spacing: 2) {
                                         Text(remaining >= 0
@@ -518,14 +531,8 @@ struct TimerView: View {
                                                 )
                                         }
                                         VStack(spacing: 3) {
-                                            let crossesDate = !TrackerCalendar.calendar
-                                                .isDate(entry.start, inSameDayAs: entry.end)
-                                            Text(crossesDate
-                                                ? TrackerCalendar.formatActivityTimestamp(entry.start)
-                                                : TrackerCalendar.formatClock(entry.start))
-                                            Text(crossesDate
-                                                ? TrackerCalendar.formatActivityTimestamp(entry.end)
-                                                : TrackerCalendar.formatClock(entry.end))
+                                            Text(TrackerCalendar.formatClock(entry.start))
+                                            Text(TrackerCalendar.formatClock(entry.end))
                                         }
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
@@ -873,6 +880,8 @@ private struct AlarmSoundSelectionView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding private var selectedStyleRawValue: String
     @State private var draftStyle: TimerAlarmStyle
+    @State private var orderedStyles: [TimerAlarmStyle]
+    @State private var editMode: EditMode = .inactive
     private let onPreview: (TimerAlarmStyle) -> Void
 
     init(
@@ -884,12 +893,13 @@ private struct AlarmSoundSelectionView: View {
             initialValue: TimerAlarmStyle(rawValue: selectedStyleRawValue.wrappedValue)
                 ?? .vibration
         )
+        _orderedStyles = State(initialValue: TimerAlarmNotifications.orderedStyles)
         self.onPreview = onPreview
     }
 
     var body: some View {
         List {
-            ForEach(TimerAlarmStyle.allCases) { style in
+            ForEach(orderedStyles) { style in
                 Button {
                     draftStyle = style
                     onPreview(style)
@@ -907,12 +917,23 @@ private struct AlarmSoundSelectionView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onLongPressGesture {
+                    editMode = .active
+                }
+            }
+            .onMove { offsets, destination in
+                orderedStyles.move(fromOffsets: offsets, toOffset: destination)
+                TimerAlarmNotifications.saveStyleOrder(orderedStyles)
             }
         }
+        .environment(\.editMode, $editMode)
         .listStyle(.insetGrouped)
         .navigationTitle("Sound")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                EditButton()
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Set") {
                     selectedStyleRawValue = draftStyle.rawValue

@@ -297,6 +297,24 @@ precondition(TimerClockFormatter.timerCountdown(from: 3_603) == "1:00:03")
 precondition(TimerClockFormatter.timerDisplay(from: 1) == "0:01")
 precondition(TimerClockFormatter.timerDisplay(from: 0) == "0:00")
 precondition(TimerClockFormatter.timerDisplay(from: -31) == "+0:31")
+let oldEstimateSession = TrackedSession(
+    id: "old-estimate",
+    activity: "Writing",
+    category: "Business",
+    startedAt: Date(timeIntervalSince1970: 1_000),
+    estimatedDurationSeconds: 120
+)
+let latestEstimateSession = TrackedSession(
+    id: "latest-estimate",
+    activity: "Writing",
+    category: "Business",
+    startedAt: Date(timeIntervalSince1970: 2_000),
+    estimatedDurationSeconds: 300
+)
+precondition(TimerTaskEstimate.latest(from: [
+    oldEstimateSession,
+    latestEstimateSession
+]) == 300)
 let timerTimelineNow = Date(timeIntervalSince1970: 3_000)
 let timerTimelineEnd = timerTimelineNow.addingTimeInterval(30)
 precondition(

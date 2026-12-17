@@ -189,6 +189,15 @@ enum TimerCountdownTimeline {
     }
 }
 
+enum TimerTaskEstimate {
+    static func latest(from sessions: [TrackedSession]) -> TimeInterval? {
+        sessions
+            .filter { $0.estimatedDurationSeconds != nil }
+            .max { $0.startedAt < $1.startedAt }
+            .flatMap { $0.estimatedDurationSeconds.map { TimeInterval($0) } }
+    }
+}
+
 struct TrackedSession: Codable, Identifiable {
     let id: String
     let taskID: String
