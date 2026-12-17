@@ -1133,6 +1133,12 @@ struct SessionSummarySheet: View {
                 Text(session.category.uppercased())
                     .font(.caption.weight(.bold))
                     .foregroundStyle(categoryColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 1)
+                    .overlay {
+                        Capsule()
+                            .stroke(categoryColor, lineWidth: 1)
+                    }
                 Spacer(minLength: 0)
             }
             Text(sessionDateTime(session))
@@ -1174,10 +1180,6 @@ struct SessionSummarySheet: View {
         }
         .padding(12)
         .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-        }
     }
 
     private func summaryDuration(_ seconds: TimeInterval) -> String {
