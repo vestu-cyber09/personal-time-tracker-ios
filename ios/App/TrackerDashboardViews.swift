@@ -131,6 +131,10 @@ struct SwipeToDeleteRow<Content: View>: View {
 }
 
 extension View {
+    func listSectionBackground(_ color: Color) -> some View {
+        listRowBackground(color)
+    }
+
     func onTapOrLongPress(
         onTap: @escaping () -> Void,
         onLongPress: @escaping () -> Void
