@@ -6,6 +6,14 @@ const source = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'Shared', 'TimerControlIntents.swift'),
   'utf8'
 );
+const alarmServiceSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TimerAlarmService.swift'),
+  'utf8'
+);
+const timerStoreSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TimerStore.swift'),
+  'utf8'
+);
 const enumSource = source
   .split('enum TimerAlarmStyle')[1]
   .split('var id:')[0];
@@ -25,6 +33,19 @@ assert.match(source, /static func removeStyle/);
 assert.match(source, /case \.crystal:\s*return "Crystal"/);
 assert.match(source, /case \.dawn:\s*return "Dawn"/);
 assert.match(source, /case \.tempo:\s*return "Tempo"/);
+assert.match(
+  source,
+  /case \.vibrationTwo:\s*return "TimerVibrationTwoAlarm\.wav"/
+);
+assert.match(
+  alarmServiceSource,
+  /style == \.vibrationTwo \? \.heavy : \.medium/
+);
+assert.match(alarmServiceSource, /impactOccurred\(intensity: 1\)/);
+assert.match(timerStoreSource, /await self\.togglePause\(\s*at:/);
+assert.doesNotMatch(timerStoreSource, /triggerCompletionAlert/);
+assert.doesNotMatch(timerStoreSource, /TimerAlarmNotifications\.schedule/);
+assert.doesNotMatch(source, /TimerAlarmNotifications\.schedule/);
 const orderedStyles = source
   .split('static var orderedStyles')[1]
   .split('static func saveStyleOrder')[0];

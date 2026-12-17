@@ -65,7 +65,11 @@ struct RecentlyDeletedView: View {
             }
 
             Section("Tasks") {
-                if taskGroups.isEmpty {
+                if let loadError = store.recentlyDeletedLoadError {
+                    Label(loadError, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if taskGroups.isEmpty {
                     Text("No recently deleted sessions.")
                         .foregroundStyle(.secondary)
                 } else {

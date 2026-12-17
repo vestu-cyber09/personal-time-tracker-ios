@@ -8,7 +8,7 @@ VESTU website is not part of this project.
 
 - Run one timer at a time, with paused sessions resumable after tracking another activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
-- Hear or feel the estimate alert until it is stopped, without ending overtime tracking
+- Automatically pause a session when its estimate is reached
 - See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
@@ -61,27 +61,10 @@ The Dynamic Island shows a fixed mode icon; its stopwatch hand and timer
 progress ring do not animate. The system-rendered elapsed-time text continues
 to update independently.
 
-A timer or a stopwatch with an estimate requests notification permission and
-schedules an alert for the estimate; the session keeps counting until stopped.
-On iOS 26 and later, Truth uses AlarmKit for sound alarms after the system
-authorization prompt. AlarmKit can alert through Silent Mode and Focus.
-Other sound choices fall back to local notifications if AlarmKit is unavailable
-or unauthorized; these follow iPhone notification, Silent Mode, and Focus
-settings.
-Choose vibration / buzz, a soft sound, a hard clock sound, or a sea sound in
-the Estimate sheet; vibration / buzz is the default. While Truth is open, the
-selected sound repeats or vibration taps continue until the alert is stopped.
-In the background, vibration / buzz uses a bundled vibration-like sound through
-AlarmKit only. If AlarmKit is unavailable or unauthorized, no notification
-fallback is scheduled and vibration works only while Truth is open. Other
-background alerts use AlarmKit when available or a local notification; local
-notifications play their selected sound once. AlarmKit alarms continue until
-stopped from the system alert.
-Notification permissions and iPhone settings, including Focus and mute
-settings, can suppress alerts or sounds, and the app cannot reliably detect
-whether iOS actually played a scheduled sound. Use the X on the in-app alert
-pill (or lower the volume while Truth is open) to stop a foreground alarm and
-its alert presentation without stopping the session.
+When the estimate is reached, the session pauses silently and its pause time is
+recorded at the estimate deadline. Estimate completion does not schedule an
+alarm or notification. If iOS suspends Truth in the background, the app applies
+the pause when it next becomes active.
 
 ## Build and signing limits
 

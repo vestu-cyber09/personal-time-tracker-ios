@@ -45,6 +45,7 @@ enum TrackerPalette {
 
 struct CategoryOutlineBadge: View {
     let category: String
+    let font: Font
 
     private var color: Color {
         TrackerPalette.categoryColor(category)
@@ -52,7 +53,7 @@ struct CategoryOutlineBadge: View {
 
     var body: some View {
         Text(category.uppercased())
-            .font(.system(size: 10, weight: .bold))
+            .font(font)
             .foregroundStyle(color)
             .padding(.horizontal, 7)
             .padding(.vertical, 0)
@@ -121,7 +122,7 @@ struct SwipeToDeleteRow<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
+                TrackerTheme.surface,
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -157,12 +158,16 @@ struct SessionDeletionUndoBar: View {
 
     var body: some View {
         if store.isDeletionStatusVisible {
-            HStack {
-                Spacer()
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(TrackerTheme.accent)
+                    .accessibilityHidden(true)
+                Text("\(store.undoableDeletionCount) deleted")
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
                 Button("Undo", action: store.undoPendingSessionDeletion)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(TrackerTheme.accent)
-                Spacer()
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -1172,7 +1177,10 @@ struct SessionSummarySheet: View {
                 Text(sessionNumber.map { "\($0)) \(session.activity)" } ?? session.activity)
                     .font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                CategoryOutlineBadge(category: session.category)
+                CategoryOutlineBadge(
+                    category: session.category,
+                    font: .subheadline.weight(.semibold)
+                )
                 Spacer(minLength: 0)
             }
             Text(sessionDateTime(session))
@@ -1510,6 +1518,7 @@ private struct DailyTimeDetailView: View {
                         .monospacedDigit()
                 }
             }
+            .listSectionBackground(TrackerTheme.surface)
 
             Section("Activity by time") {
                 if hourlyCategoryTotals.isEmpty {
@@ -1599,6 +1608,7 @@ private struct DailyTimeDetailView: View {
                     }
                 }
             }
+            .listSectionBackground(TrackerTheme.surface)
 
             Section("All activity") {
                 if timelineItems.isEmpty {
@@ -1618,7 +1628,10 @@ private struct DailyTimeDetailView: View {
                     }
                 }
             }
+            .listSectionBackground(TrackerTheme.surface)
         }
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 if store.isSessionDeletionUndoAvailable {
@@ -2260,7 +2273,7 @@ struct SessionMetricCard: View {
         }
         .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
         .padding(14)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+        .background(TrackerTheme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -2382,18 +2395,24 @@ struct TrackerDashboardView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .background(
+                        TrackerTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
 
                     if period == .custom {
                         DatePicker("From", selection: $customStart, displayedComponents: .date)
                         DatePicker("To", selection: $customEnd, displayedComponents: .date)
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
                 Section("Summary") {
                     metricRow("Tracked time", value: TrackerCalendar.formatDuration(totalSeconds))
                     metricRow("Total time", value: TrackerCalendar.formatDuration(periodSeconds))
                     metricRow("Sessions in range", value: "\(filteredSessions.count)")
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
                 Section("Time by category") {
                     if categoryTotals.isEmpty {
@@ -2426,6 +2445,7 @@ struct TrackerDashboardView: View {
                         }
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
                 if !dailyActivityTotals.isEmpty {
                     Section("Daily time") {
@@ -2445,6 +2465,7 @@ struct TrackerDashboardView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    .listSectionBackground(TrackerTheme.surface)
                 }
 
                 Section("Daily activity timeline") {
@@ -2474,8 +2495,11 @@ struct TrackerDashboardView: View {
                         }
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
             }
+            .scrollContentBackground(.hidden)
+            .background(TrackerTheme.surface)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     if store.isSessionDeletionUndoAvailable {
@@ -3009,11 +3033,16 @@ private struct ProductivityDashboardView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .background(
+                    TrackerTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
                 if period == .custom {
                     DatePicker("From", selection: $customStart, displayedComponents: .date)
                     DatePicker("To", selection: $customEnd, displayedComponents: .date)
                 }
             }
+            .listSectionBackground(TrackerTheme.surface)
 
             Section("Productivity") {
                 VStack(spacing: 12) {
@@ -3081,6 +3110,7 @@ private struct ProductivityDashboardView: View {
                     }
                 }
             }
+            .listSectionBackground(TrackerTheme.surface)
 
             Section("AVERAGE DAILY TRACKED TIME") {
                 if averageDailyTotals.isEmpty {
@@ -3098,7 +3128,10 @@ private struct ProductivityDashboardView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .listSectionBackground(TrackerTheme.surface)
         }
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
         .environment(\.calendar, TrackerCalendar.calendar)
         .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
         .task(id: store.activeSession?.isPaused) {
@@ -3854,7 +3887,7 @@ struct SleepTrackerView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .frame(width: 280)
-        .background(.regularMaterial, in: Capsule())
+        .background(TrackerTheme.surface, in: Capsule())
         .overlay {
             Capsule()
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
@@ -3980,11 +4013,16 @@ struct SleepTrackerView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .background(
+                        TrackerTheme.surface,
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
                     if period == .custom {
                         DatePicker("From", selection: $customStart, displayedComponents: .date)
                         DatePicker("To", selection: $customEnd, displayedComponents: .date)
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
                 Section("SLEEP OVERVIEW") {
                     metricRow(
@@ -4016,6 +4054,7 @@ struct SleepTrackerView: View {
                         .padding(.top, 4)
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
                 Section("SLEEP HISTORY") {
                     if sleepHistoryEntries.isEmpty {
@@ -4042,6 +4081,7 @@ struct SleepTrackerView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
 
                 Section("RECENT SLEEP RECORDS") {
                     if sleepHistoryEntries.isEmpty {
@@ -4053,7 +4093,10 @@ struct SleepTrackerView: View {
                         }
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
         }
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
     }
 
     private func sleepRecordRow(_ entry: SleepEntry) -> some View {

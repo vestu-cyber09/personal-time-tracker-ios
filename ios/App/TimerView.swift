@@ -131,7 +131,7 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
             }
             .padding(16)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(TrackerTheme.surface)
         .navigationTitle("Estimate")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -175,7 +175,7 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         }
         .padding(16)
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
+            TrackerTheme.surface,
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
     }
@@ -269,6 +269,8 @@ struct TimerView: View {
                 .tag(MainTab.settings)
         }
         .tint(TrackerTheme.accent)
+        .toolbarBackground(TrackerTheme.surface, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let playbackError = alarmService.playbackError {
                 HStack(alignment: .top) {
@@ -353,10 +355,11 @@ struct TimerView: View {
                             )
                         }
                         .padding(4)
-                        .background(Color(uiColor: .secondarySystemGroupedBackground))
+                        .background(TrackerTheme.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .id("timer-page-top")
+                    .listSectionBackground(TrackerTheme.surface)
                 }
 
                 Section {
@@ -366,7 +369,10 @@ struct TimerView: View {
                                 Text(activeSession.activity)
                                     .font(.headline)
                                     .lineLimit(2)
-                                CategoryOutlineBadge(category: activeSession.category)
+                                CategoryOutlineBadge(
+                                    category: activeSession.category,
+                                    font: .headline
+                                )
                             }
                             let completedTaskWork = store.completedTaskWork(
                                 for: activeSession,
@@ -570,7 +576,7 @@ struct TimerView: View {
                                         .padding(.horizontal, 14)
                                         .frame(maxWidth: .infinity, minHeight: 60)
                                         .background(
-                                            Color(uiColor: .secondarySystemGroupedBackground),
+                                            TrackerTheme.surface,
                                             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                                         )
                                         .overlay {
@@ -627,8 +633,11 @@ struct TimerView: View {
                                     }
                                 }
                             }
+                            .background(TrackerTheme.surface.ignoresSafeArea())
                             .presentationDetents([.height(460)])
                             .presentationDragIndicator(.visible)
+                            .toolbarBackground(TrackerTheme.surface, for: .navigationBar)
+                            .toolbarBackground(.visible, for: .navigationBar)
                         }
 
                         Button {
@@ -662,6 +671,7 @@ struct TimerView: View {
                     }
                 }
                 .id(showsTimerModeControls ? "timer-page-content" : "timer-page-top")
+                .listSectionBackground(TrackerTheme.surface)
                 if !store.pausedSessionsForDisplay.isEmpty {
                     Section("Paused sessions") {
                         ForEach(store.pausedSessionsForDisplay) { session in
@@ -695,12 +705,11 @@ struct TimerView: View {
                             )
                         }
                     }
+                    .listSectionBackground(TrackerTheme.surface)
                 }
                 Section("Recent sessions") {
                     if recentSessions.isEmpty {
-                        Text(store.isSessionDeletionUndoAvailable
-                            ? "Your sessions are queued for deletion."
-                            : "Completed sessions will appear here.")
+                        Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(recentSessionGroups) { group in
@@ -798,7 +807,10 @@ struct TimerView: View {
                         .listRowSeparator(.hidden)
                     }
                 }
+                .listSectionBackground(TrackerTheme.surface)
             }
+            .scrollContentBackground(.hidden)
+            .background(TrackerTheme.surface)
             .background {
                 GeometryReader { geometry in
                     Color.clear.preference(
@@ -1207,7 +1219,7 @@ struct TimerView: View {
             .frame(height: 210)
             .background(alignment: .center) {
                 Capsule()
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    .fill(Color(uiColor: .tertiarySystemGroupedBackground))
                     .padding(.horizontal, 8)
                     .frame(height: 50)
             }
@@ -1305,6 +1317,8 @@ private struct AlarmSoundSelectionView: View {
             }
         }
         .environment(\.editMode, $editMode)
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
         .listStyle(.insetGrouped)
         .onDisappear(perform: onDisappear)
         .navigationTitle("Sound")
@@ -1319,6 +1333,8 @@ private struct AlarmSoundSelectionView: View {
             }
         }
         .tint(TrackerTheme.accent)
+        .toolbarBackground(TrackerTheme.surface, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
     }
 
     private func deleteStyle(_ style: TimerAlarmStyle) {

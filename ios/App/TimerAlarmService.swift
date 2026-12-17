@@ -162,7 +162,8 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
         if style.usesVibration {
             scheduleHaptics(
                 ringCount: 2,
-                interval: style.hapticInterval
+                interval: style.hapticInterval,
+                style: style
             )
         } else if let soundFileName = style.soundFileName {
             playAlarmSound(fileName: soundFileName, playCount: 2)
@@ -241,7 +242,10 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
         playbackError = nil
 
         if alarmStyle.usesVibration {
-            startRepeatingHaptics(interval: alarmStyle.hapticInterval)
+            startRepeatingHaptics(
+                interval: alarmStyle.hapticInterval,
+                style: alarmStyle
+            )
         } else if let soundFileName = alarmStyle.soundFileName {
             playAlarmSound(fileName: soundFileName, playCount: nil)
         }
@@ -302,12 +306,22 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
         }
     }
 
-    private func scheduleHaptics(ringCount: Int, interval: TimeInterval) {
-        let generator = UIImpactFeedbackGenerator(style: .medium)
+    private func scheduleHaptics(
+        ringCount: Int,
+        interval: TimeInterval,
+        style: TimerAlarmStyle
+    ) {
+        let generator = UIImpactFeedbackGenerator(
+            style: style == .vibrationTwo ? .heavy : .medium
+        )
         generator.prepare()
         for ring in 0..<ringCount {
-            let workItem = DispatchWorkItem { [weak self] in
-                generator.impactOccurred()
+            let workItem = DispatchWorkItem {
+                if style == .vibrationTwo {
+                    generator.impactOccurred(intensity: 1)
+                } else {
+                    generator.impactOccurred()
+                }
             }
             hapticWorkItems.append(workItem)
             DispatchQueue.main.asyncAfter(
@@ -317,13 +331,26 @@ final class TimerAlarmService: NSObject, ObservableObject, AVAudioPlayerDelegate
         }
     }
 
-    private func startRepeatingHaptics(interval: TimeInterval) {
-        let generator = UIImpactFeedbackGenerator(style: .medium)
+    private func startRepeatingHaptics(
+        interval: TimeInterval,
+        style: TimerAlarmStyle
+    ) {
+        let generator = UIImpactFeedbackGenerator(
+            style: style == .vibrationTwo ? .heavy : .medium
+        )
         generator.prepare()
-        generator.impactOccurred()
+        if style == .vibrationTwo {
+            generator.impactOccurred(intensity: 1)
+        } else {
+            generator.impactOccurred()
+        }
         repeatingHapticTask = Task { [weak self] in
             while !Task.isCancelled {
-                generator.impactOccurred()
+                if style == .vibrationTwo {
+                    generator.impactOccurred(intensity: 1)
+                } else {
+                    generator.impactOccurred()
+                }
                 do {
                     try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 } catch {

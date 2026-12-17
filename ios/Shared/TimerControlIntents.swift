@@ -936,7 +936,8 @@ enum TimerActivityControlError: LocalizedError {
 enum TimerActivityController {
     static func togglePause(
         sessionID: UUID,
-        activity: Activity<TimerActivityAttributes>?
+        activity: Activity<TimerActivityAttributes>?,
+        at now: Date = Date()
     ) async throws -> TimerActivityToggleResult {
         var session: TrackedSession
         let storedActiveSession = try TimerPersistence.loadActiveSession()
@@ -956,7 +957,6 @@ enum TimerActivityController {
             throw TimerPersistenceError.activeSessionNotFound
         }
 
-        let now = Date()
         let previousTaskWork = try TimerPersistence.loadSessions()
             .filter { $0.id != session.id && $0.taskIdentifier == session.taskIdentifier }
             .reduce(0.0) { $0 + $1.elapsed(at: $1.endedAt ?? now) }
@@ -1023,15 +1023,8 @@ enum TimerActivityController {
                 forKey: TimerPersistence.sessionsKey
             )
         }
-        if session.isPaused {
-            if let message = TimerAlarmNotifications.cancel(sessionID: session.id) {
-                notificationResult = .failed(message)
-            }
-        } else {
-            notificationResult = await TimerAlarmNotifications.schedule(
-                for: session,
-                style: alarmStyle
-            )
+        if let message = TimerAlarmNotifications.cancel(sessionID: session.id) {
+            notificationResult = .failed(message)
         }
         if let activity {
             await activity.update(

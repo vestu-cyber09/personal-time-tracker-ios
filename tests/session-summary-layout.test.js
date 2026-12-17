@@ -26,6 +26,6 @@ const sessionMetricCardSource = source.slice(sessionMetricCardStart, sessionMetr
 assert.ok(sessionCardStart >= 0);
 assert.doesNotMatch(sessionCardSource, /\.background\(/);
 assert.match(source, /if index < taskSessions\.count - 1 \{\s*Divider\(\)/);
-assert.match(sessionMetricCardSource, /\.background\(Color\.secondary\.opacity\(0\.12\), in: RoundedRectangle/);
+assert.match(sessionMetricCardSource, /\.background\(TrackerTheme\.surface, in: RoundedRectangle/);
 
 console.log('Session summary layout tests passed.');

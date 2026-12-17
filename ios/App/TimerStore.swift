@@ -35,6 +35,7 @@ final class TimerStore: ObservableObject {
     @Published private(set) var sleepRecords: [CloudSleepRecord] = []
     @Published private(set) var recentlyDeletedSessions: [TrackedSession] = []
     @Published private(set) var recentlyDeletedDates: [Date] = []
+    @Published private(set) var recentlyDeletedLoadError: String?
     @Published private(set) var isRestoringRecentlyDeleted = false
     @Published private(set) var restoreStatusCount = 0
     @Published private(set) var isRestoreStatusDismissed = false
@@ -59,7 +60,6 @@ final class TimerStore: ObservableObject {
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
     private var estimateMonitorTask: Task<Void, Never>?
-    private var alarmNotificationGeneration = UUID()
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
     private var liveActivityStopwatchRefreshGeneration = UUID()
     private var sessionDeletionTask: Task<Void, Never>?
@@ -76,8 +76,9 @@ final class TimerStore: ObservableObject {
     var isSignedIn: Bool { googleUser != nil }
 
     func loadRecentlyDeletedSessions() async {
+        recentlyDeletedLoadError = nil
         guard googleUser != nil else {
-            errorMessage = "Sign in with Google to view recently deleted sessions."
+            recentlyDeletedLoadError = "Sign in with Google to view recently deleted sessions."
             return
         }
         do {
@@ -93,7 +94,8 @@ final class TimerStore: ObservableObject {
                 parseISO8601($0.backedUpAt)
             }
         } catch {
-            errorMessage = "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
+            recentlyDeletedLoadError =
+                "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
         }
     }
 
@@ -177,6 +179,10 @@ final class TimerStore: ObservableObject {
         }
     }
 
+    var undoableDeletionCount: Int {
+        undoableSessionDeletionIDs.count + undoableIntervalDeletionIDs.count
+    }
+
     var isDeletionStatusVisible: Bool {
         !isDeletionStatusDismissed &&
             isSessionDeletionUndoAvailable &&
@@ -214,18 +220,18 @@ final class TimerStore: ObservableObject {
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
-            if wasAppForeground, let activeSession {
-                TimerAlarmService.shared.prepareForBackgroundDelivery(
-                    session: activeSession,
-                    style: TimerAlarmNotifications.selectedStyle
-                )
-            }
             estimateMonitorTask?.cancel()
             estimateMonitorTask = nil
             foregroundSyncGeneration = UUID()
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
             return
+        }
+        if !wasAppForeground,
+           let activeSession,
+           activeSession.estimatedDurationSeconds != nil,
+           let message = TimerAlarmNotifications.cancel(sessionID: activeSession.id) {
+            errorMessage = message
         }
         if let activeSession {
             startEstimateMonitor(for: activeSession)
@@ -335,7 +341,6 @@ final class TimerStore: ObservableObject {
         )
         activeSession = session
         saveState()
-        scheduleEstimateNotification(for: session)
         enqueue(.start, sessionID: session.id, at: startDate)
         startLiveActivity(for: session)
         Task { await synchronize() }
@@ -971,7 +976,7 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    func togglePause() async {
+    func togglePause(at date: Date = Date()) async {
         guard let session = activeSession,
               let sessionID = UUID(uuidString: session.id) else {
             errorMessage = "There is no running timer to pause or resume."
@@ -981,7 +986,8 @@ final class TimerStore: ObservableObject {
         do {
             let result = try await TimerActivityController.togglePause(
                 sessionID: sessionID,
-                activity: liveActivity
+                activity: liveActivity,
+                at: date
             )
             activeSession = result.session
             if activeSession?.isPaused == true {
@@ -1719,6 +1725,7 @@ final class TimerStore: ObservableObject {
 
     private func startEstimateMonitor(for session: TrackedSession) {
         estimateMonitorTask?.cancel()
+        estimateMonitorTask = nil
         guard isAppForeground,
               !session.isPaused,
               session.estimatedDurationSeconds != nil else {
@@ -1737,9 +1744,13 @@ final class TimerStore: ObservableObject {
 
                 let elapsed = currentSession.elapsed(at: Date())
                 if elapsed >= TimeInterval(currentEstimate) {
-                    TimerAlarmService.shared.triggerCompletionAlert(
-                        sessionID: currentSession.id,
-                        style: TimerAlarmNotifications.selectedStyle
+                    let segmentStartedAt = currentSession.segments.last(where: {
+                        $0.endedAt == nil
+                    })?.startedAt ?? currentSession.lastResumedAt ?? currentSession.startedAt
+                    let remaining = TimeInterval(currentEstimate) -
+                        currentSession.elapsedBeforePause
+                    await self.togglePause(
+                        at: segmentStartedAt.addingTimeInterval(max(0, remaining))
                     )
                     return
                 }
@@ -1749,26 +1760,6 @@ final class TimerStore: ObservableObject {
                 } catch {
                     return
                 }
-            }
-        }
-    }
-
-    private func scheduleEstimateNotification(for session: TrackedSession) {
-        guard session.estimatedDurationSeconds != nil, !session.isPaused else { return }
-        let generation = UUID()
-        alarmNotificationGeneration = generation
-
-        Task { [weak self] in
-            let result = await TimerAlarmNotifications.schedule(for: session)
-            guard let self,
-                  self.alarmNotificationGeneration == generation,
-                  let activeSession = self.activeSession,
-                  activeSession.id == session.id,
-                  !activeSession.isPaused else {
-                return
-            }
-            if let message = result.noticeMessage {
-                self.errorMessage = message
             }
         }
     }
