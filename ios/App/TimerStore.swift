@@ -93,9 +93,6 @@ final class TimerStore: ObservableObject {
         let wasAppForeground = self.isAppForeground
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
-        if isForeground {
-            refreshTimerLiveActivityOnForeground()
-        }
         if !isForeground {
             if wasAppForeground, let activeSession {
                 TimerAlarmService.shared.prepareForBackgroundDelivery(
@@ -1365,26 +1362,6 @@ final class TimerStore: ObservableObject {
                 return
             }
             self.liveActivityStopwatchRefreshTask = nil
-        }
-    }
-
-    private func refreshTimerLiveActivityOnForeground() {
-        guard isAppForeground,
-              let session = activeSession,
-              session.timerMode == .timer,
-              let activity = activeLiveActivity,
-              sessionIDsMatch(activity.attributes.sessionID, session.id),
-              let deadline = activity.content.state.countdownEndDate,
-              deadline <= Date() else {
-            return
-        }
-
-        var refreshedState = activity.content.state
-        refreshedState.refreshDate = Date()
-        Task {
-            await activity.update(
-                ActivityContent(state: refreshedState, staleDate: nil)
-            )
         }
     }
 

@@ -209,7 +209,8 @@ struct TimerView: View {
                                 let elapsed = activeSession.timerMode == .stopwatch
                                     ? completedTaskWork + sessionElapsed
                                     : sessionElapsed
-                                if let estimate = activeSession.estimatedDurationSeconds {
+                                if activeSession.timerMode == .timer,
+                                   let estimate = activeSession.estimatedDurationSeconds {
                                     let remaining = Double(estimate) - sessionElapsed
                                     VStack(spacing: 2) {
                                         Text(remaining >= 0
