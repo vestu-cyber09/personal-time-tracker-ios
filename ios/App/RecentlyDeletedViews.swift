@@ -174,7 +174,7 @@ struct RecentlyDeletedView: View {
             Text("These sessions will be removed from the Deleted Backup sheet permanently.")
         }
         .sheet(item: $selectedTask) { task in
-            RecentlyDeletedTaskSheet(task: task, store: store)
+            RecentlyDeletedTaskSheet(store: store, task: task)
                 .presentationDetents([.medium, .large])
         }
     }
@@ -218,7 +218,7 @@ private struct RestoreStatusBar: View {
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .offset(y: dragOffset)
-        .opacity(1 - min(1, dragOffset / 80))
+        .opacity(CGFloat(1) - min(CGFloat(1), dragOffset / CGFloat(80)))
         .gesture(
             DragGesture()
                 .onChanged { value in

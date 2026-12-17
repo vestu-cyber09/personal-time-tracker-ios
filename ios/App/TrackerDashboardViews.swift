@@ -152,7 +152,7 @@ struct SessionDeletionUndoBar: View {
             .frame(maxWidth: .infinity)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .offset(y: dragOffset)
-            .opacity(1 - min(1, dragOffset / 80))
+            .opacity(CGFloat(1) - min(CGFloat(1), dragOffset / CGFloat(80)))
             .gesture(
                 DragGesture()
                     .onChanged { value in
