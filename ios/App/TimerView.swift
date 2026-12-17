@@ -1274,7 +1274,6 @@ struct TimerView: View {
             picker.delegate = context.coordinator
             picker.backgroundColor = .clear
             picker.accessibilityLabel = "Duration"
-            picker.showsSelectionIndicator = true
             selectCurrentValues(in: picker)
             return picker
         }
@@ -1300,7 +1299,7 @@ struct TimerView: View {
             }
         }
 
-        private final class Coordinator: NSObject,
+        final class Coordinator: NSObject,
             UIPickerViewDataSource,
             UIPickerViewDelegate {
             var parent: DurationWheel
