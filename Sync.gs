@@ -677,8 +677,22 @@ function readSessionSegments_(sheet) {
 }
 
 function sessionSegmentsFor_(segments, sessionId) {
+  const seen = new Set();
   return segments.filter(function (segment) {
-    return segment.sessionId === sessionId;
+    if (segment.sessionId !== sessionId) {
+      return false;
+    }
+    const signature = JSON.stringify([
+      segment.sessionId,
+      segment.category,
+      segment.startTime.getTime(),
+      segment.endTime ? segment.endTime.getTime() : null
+    ]);
+    if (seen.has(signature)) {
+      return false;
+    }
+    seen.add(signature);
+    return true;
   });
 }
 

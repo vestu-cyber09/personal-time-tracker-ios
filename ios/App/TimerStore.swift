@@ -137,7 +137,9 @@ final class TimerStore: ObservableObject {
                 idToken: idToken
             )
             guard result.changedCount == sessionIDs.count else {
-                throw GoogleAppsScriptClientError.invalidResponse
+                throw GoogleAppsScriptClientError.rejected(
+                    "Some deleted sessions were no longer in the backup. Refresh the list and try again."
+                )
             }
             recentlyDeletedSessions.removeAll {
                 sessionIDs.contains($0.id)
@@ -155,10 +157,9 @@ final class TimerStore: ObservableObject {
 
     var isDeletionStatusVisible: Bool {
         !isDeletionStatusDismissed &&
-            (isCommittingSessionDeletion ||
-                (isSessionDeletionUndoAvailable &&
-                    (!undoableSessionDeletionIDs.isEmpty ||
-                        !undoableIntervalDeletionIDs.isEmpty)))
+            isSessionDeletionUndoAvailable &&
+            (!undoableSessionDeletionIDs.isEmpty ||
+                !undoableIntervalDeletionIDs.isEmpty)
     }
 
     var sessionsForDisplay: [TrackedSession] {
@@ -776,7 +777,9 @@ final class TimerStore: ObservableObject {
                 idToken: idToken
             )
             guard result.deletedCount == sessionIDs.count else {
-                throw GoogleAppsScriptClientError.invalidResponse
+                throw GoogleAppsScriptClientError.rejected(
+                    "Some sessions were not found in the Google Sheet or Deleted Backup. Refresh and try again."
+                )
             }
             didDeleteRemotely = true
 

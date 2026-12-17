@@ -127,18 +127,12 @@ struct SessionDeletionUndoBar: View {
 
     var body: some View {
         if store.isDeletionStatusVisible {
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(TrackerTheme.accent)
-                Text(deletionStatus)
+            HStack {
+                Spacer()
+                Button("Undo", action: store.undoPendingSessionDeletion)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if !store.isCommittingSessionDeletion {
-                    Button("Undo", action: store.undoPendingSessionDeletion)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TrackerTheme.accent)
-                }
+                    .foregroundStyle(TrackerTheme.accent)
+                Spacer()
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
@@ -172,12 +166,6 @@ struct SessionDeletionUndoBar: View {
         }
     }
 
-    private var deletionStatus: String {
-        let queued = store.pendingDeletionCount
-        return queued == 1
-            ? "1 deletion queued"
-            : "\(queued) deletions queued"
-    }
 }
 
 struct SessionSelectionBar: View {

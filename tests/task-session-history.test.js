@@ -73,9 +73,16 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     ['session-one', 'task-one']
   );
   rows.push(rows[0].slice());
+  const deduplicatedRecords = context.readSessionRecords_(sheet, []);
+  assert.equal(deduplicatedRecords.length, 2);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(deduplicatedRecords[0].duplicateRowNumbers)),
+    [2, 4]
+  );
+  rows[2][1] = 'Conflicting copy';
   assert.throws(
     () => context.readSessionRecords_(sheet, []),
-    /duplicate Session IDs/
+    /conflicting duplicate Session ID "session-one"/
   );
 }
 

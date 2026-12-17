@@ -5,11 +5,12 @@ const vm = require('node:vm');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 
-function createHarness(records, segments, sleepRows = []) {
+function createHarness(records, segments, sleepRows = [], existingSessionRows = []) {
   const deletedRows = [];
   const deletedSleepRows = [];
   const restoredSessionRows = [];
   const restoredSegmentRows = [];
+  const restoredSleepRows = [];
   const lockCalls = [];
   const backupRows = [];
   const backupHeaders = [
@@ -49,9 +50,21 @@ function createHarness(records, segments, sleepRows = []) {
           columnCount === 11) {
         return { getValues() { return sleepRows; } };
       }
-      assert.equal(column, 1);
-      assert.equal(columnCount, 11);
-      return { getValues() { return [sleepRows[row - 2]]; } };
+      return {
+        getValues() {
+          if (column === 1 && columnCount === 11) {
+            return [sleepRows[row - 2]];
+          }
+          return [];
+        },
+        setValues(values) {
+          assert.equal(column, 1);
+          assert.equal(columnCount, 11);
+          restoredSleepRows.push(...values);
+        },
+        setFormula() { return this; },
+        setNumberFormat() { return this; }
+      };
     },
     deleteRows(startRow, rowCount) { deletedSleepRows.push([startRow, rowCount]); }
   };
@@ -91,37 +104,56 @@ function createHarness(records, segments, sleepRows = []) {
   vm.runInContext(script, context);
 
   const sessionsSheet = {
-    getLastRow() { return 1; },
+    getLastRow() { return existingSessionRows.length + 1; },
     getRange(row, column, rowCount, columnCount) {
-      assert.equal(column, 1);
-      assert.equal(columnCount, 16);
       return {
-        getValues() { return [[`session-${row}`]]; },
+        getValues() {
+          if (column === 1 && columnCount === 1) {
+            return existingSessionRows
+              .slice(row - 2, row - 2 + rowCount)
+              .map(values => [values[0]]);
+          }
+          return [Array(columnCount).fill(`session-${row}`)];
+        },
         setValues(values) {
-          assert.equal(values.length, 1);
-          restoredSessionRows.push(values[0]);
-        }
+          assert.equal(column, 1);
+          assert.equal(columnCount, 16);
+          restoredSessionRows.push(...values);
+          existingSessionRows.push(...values);
+        },
+        setNumberFormat() {}
       };
     },
     deleteRows(startRow, rowCount) { deletedRows.push(['session', startRow, rowCount]); }
   };
   const segmentsSheet = {
-    getLastRow() { return 1; },
+    getLastRow() { return restoredSegmentRows.length + 1; },
     getRange(row, column, rowCount, columnCount) {
-      assert.equal(column, 1);
-      assert.equal(columnCount, 4);
       return {
-        getValues() { return [[`segment-${row}`]]; },
+        getValues() {
+          if (column === 1 && columnCount === 4) {
+            const existing = restoredSegmentRows
+              .slice(row - 2, row - 2 + rowCount);
+            return existing.length > 0
+              ? existing
+              : [Array(columnCount).fill(`segment-${row}`)];
+          }
+          return [[`segment-${row}`]];
+        },
         setValues(values) {
-          assert.equal(values.length, 1);
-          restoredSegmentRows.push(values[0]);
-        }
+          assert.equal(column, 1);
+          assert.equal(columnCount, 4);
+          restoredSegmentRows.push(...values);
+        },
+        setNumberFormat() { return this; }
       };
     },
     deleteRows(startRow, rowCount) { deletedRows.push(['segment', startRow, rowCount]); }
   };
   context.getSessionsSheet_ = () => sessionsSheet;
   context.getSessionSegmentsSheet_ = () => segmentsSheet;
+  context.writeSessionCalculatedFormulas_ = () => {};
+  context.writeSleepAnalysisFormulas_ = () => {};
   context.readSessionRecords_ = () => records;
   context.readSessionSegments_ = () => segments;
 
@@ -132,8 +164,10 @@ function createHarness(records, segments, sleepRows = []) {
     lockCalls,
     backupRows,
     backupSheet,
+    existingSessionRows,
     restoredSessionRows,
-    restoredSegmentRows
+    restoredSegmentRows,
+    restoredSleepRows
   };
 }
 
@@ -199,8 +233,23 @@ function createSessionSheet(headerRow) {
 }
 
 {
-  const { context, backupRows, restoredSessionRows, restoredSegmentRows } =
-    createHarness([], []);
+  const { context, deletedRows } = createHarness(
+    [{ id: 'session-one', status: 'Completed', rowNumber: 3, duplicateRowNumbers: [3, 4] }],
+    []
+  );
+  const result = context.deleteCompletedSessions_(['session-one']);
+  assert.equal(result.deletedCount, 1);
+  assert.deepEqual(deletedRows, [['session', 3, 2]]);
+}
+
+{
+  const {
+    context,
+    backupRows,
+    restoredSessionRows,
+    restoredSegmentRows,
+    restoredSleepRows
+  } = createHarness([], []);
   const now = new Date();
   backupRows.push([
     now,
@@ -219,6 +268,16 @@ function createSessionSheet(headerRow) {
     'session-one',
     JSON.stringify(['session-one', 'Business', now, now])
   ]);
+  backupRows.push([
+    now,
+    new Date(now.getTime() + 1000),
+    'Sleep Log',
+    'session-one',
+    JSON.stringify([
+      '2026-12-10', now, now, 480, 4, 'session-one', 'Reading',
+      10, 20, 0, 15
+    ])
+  ]);
 
   const deleted = context.getDeletedSessions_();
   assert.equal(deleted.sessions.length, 1);
@@ -233,9 +292,142 @@ function createSessionSheet(headerRow) {
   assert.equal(restoredSessionRows[0][15], 'task-one');
   assert.equal(restoredSegmentRows.length, 1);
   assert.equal(restoredSegmentRows[0][0], 'session-one');
+  assert.equal(restoredSleepRows.length, 1);
+  assert.equal(restoredSleepRows[0][0].toISOString().slice(0, 10), '2026-12-10');
+  assert.equal(restoredSleepRows[0][5], 'session-one');
 
   const permanent = context.permanentlyDeleteDeletedSessions_(['session-one']);
   assert.equal(permanent.changedCount, 0);
+}
+
+{
+  const {
+    context,
+    backupRows,
+    restoredSessionRows,
+    restoredSegmentRows
+  } = createHarness([], []);
+  const earlier = new Date('2026-12-10T10:00:00.000Z');
+  const later = new Date('2026-12-11T10:00:00.000Z');
+  const expiresAt = new Date('2027-06-11T10:00:00.000Z');
+  backupRows.push(
+    [
+      earlier,
+      expiresAt,
+      'Sessions',
+      'session-one',
+      JSON.stringify([
+        'session-one', 'Old title', 'Business', earlier, earlier, 1, earlier,
+        0, 'timer', 60, 1, 1, 0, 0, 0, 'task-one'
+      ])
+    ],
+    [
+      earlier,
+      expiresAt,
+      'Session Segments',
+      'session-one',
+      JSON.stringify(['session-one', 'Business', earlier, earlier])
+    ],
+    [
+      later,
+      expiresAt,
+      'Sessions',
+      'session-one',
+      JSON.stringify([
+        'session-one', 'Latest title', 'Business', later, later, 2, later,
+        0, 'timer', 60, 2, 2, 0, 0, 0, 'task-one'
+      ])
+    ],
+    [
+      later,
+      expiresAt,
+      'Session Segments',
+      'session-one',
+      JSON.stringify(['session-one', 'Business', later, later])
+    ],
+    [
+      later,
+      expiresAt,
+      'Session Segments',
+      'session-one',
+      JSON.stringify(['session-one', 'Business', later, later])
+    ]
+  );
+
+  const deleted = context.getDeletedSessions_();
+  assert.equal(deleted.sessions.length, 1);
+  assert.equal(deleted.sessions[0].activity, 'Latest title');
+  assert.equal(deleted.sessions[0].segments.length, 1);
+  assert.equal(deleted.sessions[0].segments[0].startTime, later.toISOString());
+
+  const restored = context.restoreDeletedSessions_(['session-one']);
+  assert.equal(restored.changedCount, 1);
+  assert.equal(backupRows.length, 0);
+  assert.equal(restoredSessionRows.length, 1);
+  assert.equal(restoredSessionRows[0][1], 'Latest title');
+  assert.equal(restoredSessionRows[0][3].toISOString(), later.toISOString());
+  assert.equal(restoredSegmentRows.length, 1);
+  assert.equal(restoredSegmentRows[0][2].toISOString(), later.toISOString());
+}
+
+{
+  const { context, backupRows } = createHarness([], []);
+  const now = new Date();
+  backupRows.push([
+    now,
+    new Date(now.getTime() + 1000),
+    'Sessions',
+    'session-without-estimates',
+    JSON.stringify([
+      'session-without-estimates', 'Untitled', 'Personal',
+      now.toISOString(), '', '', '2026-12-11', '', '', '', 0, 0, 0, 0, 0,
+      'task-one'
+    ])
+  ]);
+
+  const deleted = context.getDeletedSessions_();
+  assert.equal(deleted.sessions.length, 1);
+  assert.equal(deleted.sessions[0].durationMinutes, null);
+  assert.equal(deleted.sessions[0].estimatedDurationMinutes, null);
+  assert.equal(deleted.sessions[0].estimatedDurationSeconds, null);
+}
+
+{
+  const existingSession = [
+    'session-one', 'Already restored', 'Business', new Date(), new Date(), 1,
+    new Date(), 0, 'timer', 60, 1, 1, 0, 0, 0, 'task-one'
+  ];
+  const {
+    context,
+    backupRows,
+    existingSessionRows,
+    restoredSessionRows,
+    restoredSegmentRows
+  } = createHarness([], [], [], [existingSession]);
+  const now = new Date();
+  backupRows.push(
+    [
+      now,
+      new Date(now.getTime() + 1000),
+      'Sessions',
+      'session-one',
+      JSON.stringify(existingSession)
+    ],
+    [
+      now,
+      new Date(now.getTime() + 1000),
+      'Session Segments',
+      'session-one',
+      JSON.stringify(['session-one', 'Business', now, now])
+    ]
+  );
+
+  const restored = context.restoreDeletedSessions_(['session-one']);
+  assert.equal(restored.changedCount, 1);
+  assert.equal(backupRows.length, 0);
+  assert.equal(existingSessionRows.length, 1);
+  assert.equal(restoredSessionRows.length, 0);
+  assert.equal(restoredSegmentRows.length, 1);
 }
 
 {
@@ -318,9 +510,40 @@ function createSessionSheet(headerRow) {
 
 {
   const { context, deletedRows } = createHarness([], []);
-  const result = context.deleteCompletedSessions_(['session-gone']);
+  assert.throws(
+    () => context.deleteCompletedSessions_(['session-gone']),
+    /not found in the Google Sheet or Deleted Backup/
+  );
+  assert.deepEqual(deletedRows, []);
+}
 
+{
+  const { context, backupRows, deletedRows } = createHarness(
+    [{ id: 'session-one', status: 'Completed', rowNumber: 3 }],
+    []
+  );
+  assert.throws(
+    () => context.deleteCompletedSessions_(['session-one', 'session-gone']),
+    /not found in the Google Sheet or Deleted Backup/
+  );
+  assert.equal(backupRows.length, 0);
+  assert.deepEqual(deletedRows, []);
+}
+
+{
+  const { context, backupRows, deletedRows } = createHarness([], []);
+  const now = new Date();
+  backupRows.push([
+    now,
+    new Date(now.getTime() + 24 * 60 * 60 * 1000),
+    'Sessions',
+    'session-gone',
+    JSON.stringify(['session-gone'])
+  ]);
+
+  const result = context.deleteCompletedSessions_(['session-gone']);
   assert.equal(result.deletedCount, 1);
+  assert.equal(backupRows.length, 1);
   assert.deepEqual(deletedRows, []);
 }
 

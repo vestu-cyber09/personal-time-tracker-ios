@@ -444,11 +444,44 @@ function deleteCompletedSessions_(sessionIds) {
       }
       return record;
     }).filter(Boolean);
+    const recognizedSessionIds = new Set(recordsToDelete.map(function (record) {
+      return String(record.id);
+    }));
+    const existingBackupSheet = SpreadsheetApp.openById(SPREADSHEET_ID)
+      .getSheetByName(DELETED_BACKUP_SHEET_NAME);
+    if (existingBackupSheet && existingBackupSheet.getLastRow() >= 2) {
+      const backupRows = existingBackupSheet.getRange(
+        2,
+        1,
+        existingBackupSheet.getLastRow() - 1,
+        DELETED_BACKUP_HEADERS.length
+      ).getValues();
+      const now = Date.now();
+      backupRows.forEach(function (row) {
+        if (row[2] === 'Sessions' &&
+            deletedBackupTimestamp_(row[1]) > now &&
+            uniqueIds.indexOf(String(row[3])) !== -1) {
+          recognizedSessionIds.add(String(row[3]));
+        }
+      });
+    }
+    const missingSessionIds = uniqueIds.filter(function (sessionId) {
+      return !recognizedSessionIds.has(sessionId);
+    });
+    if (missingSessionIds.length > 0) {
+      throw new Error(
+        'Some sessions were not found in the Google Sheet or Deleted Backup: ' +
+          missingSessionIds.join(', ')
+      );
+    }
 
     const sessionIdSet = new Set(uniqueIds);
     const segmentRowsToDelete = segmentRecords
       .filter(function (segment) { return sessionIdSet.has(segment.sessionId); })
       .map(function (segment) { return segment.rowNumber; });
+    const sessionRowsToDelete = recordsToDelete.reduce(function (rowNumbers, record) {
+      return rowNumbers.concat(record.duplicateRowNumbers || [record.rowNumber]);
+    }, []);
 
     const sleepSessionIds = new Set(recordsToDelete
       .filter(function (record) {
@@ -491,11 +524,11 @@ function deleteCompletedSessions_(sessionIds) {
     }
     deleteRowsInBatches_(
       sessionsSheet,
-      recordsToDelete.map(function (record) { return record.rowNumber; })
+      sessionRowsToDelete
     );
 
     SpreadsheetApp.flush();
-    return { deletedCount: uniqueIds.length };
+    return { deletedCount: recognizedSessionIds.size };
   } finally {
     lock.releaseLock();
   }
@@ -626,23 +659,33 @@ function getDeletedSessions_() {
     backupSheet.getLastRow() - 1,
     DELETED_BACKUP_HEADERS.length
   ).getValues();
-  const sessionRows = rows.filter(function (row) {
-    return row[2] === 'Sessions';
-  });
-  const sessionRowsById = new Map(sessionRows.map(function (row) {
-    return [String(row[3]), row];
-  }));
+  const sessionRowsById = latestDeletedSessionBackups_(rows);
   const segmentRowsById = new Map();
+  const segmentSignaturesById = new Map();
   rows.filter(function (row) {
     return row[2] === 'Session Segments';
   }).forEach(function (row) {
     const sessionId = String(row[3]);
+    const sessionBackup = sessionRowsById.get(sessionId);
+    if (!sessionBackup ||
+        deletedBackupTimestamp_(row[0]) !== sessionBackup.backedUpAt) {
+      return;
+    }
     if (!segmentRowsById.has(sessionId)) {
       segmentRowsById.set(sessionId, []);
+      segmentSignaturesById.set(sessionId, new Set());
     }
-    segmentRowsById.get(sessionId).push(JSON.parse(row[4]));
+    const segment = JSON.parse(row[4]);
+    const signatures = segmentSignaturesById.get(sessionId);
+    if (!signatures.has(spreadsheetRowSignature_(segment))) {
+      segmentRowsById.get(sessionId).push(segment);
+      signatures.add(spreadsheetRowSignature_(segment));
+    }
   });
-  const sessions = Array.from(sessionRowsById.values()).map(function (row) {
+  const sessions = Array.from(sessionRowsById.entries()).map(function (entry) {
+    const sessionId = entry[0];
+    const backup = entry[1];
+    const row = backup.row;
     const values = JSON.parse(row[4]);
     const record = {
       id: values[0],
@@ -650,11 +693,17 @@ function getDeletedSessions_() {
       category: values[2],
       startTime: values[3],
       endTime: values[4],
-      durationMinutes: values[5],
+      durationMinutes: values[5] === '' || values[5] === null
+        ? null
+        : Number(values[5]),
       date: values[6],
-      estimatedDurationMinutes: values[7],
+      estimatedDurationMinutes: values[7] === '' || values[7] === null
+        ? null
+        : Number(values[7]),
       timerMode: values[8],
-      estimatedDurationSeconds: values[9],
+      estimatedDurationSeconds: values[9] === '' || values[9] === null
+        ? null
+        : Number(values[9]),
       taskId: values[15] || values[0],
       status: 'Completed',
       segments: (segmentRowsById.get(String(values[0])) || []).map(function (segment) {
@@ -681,53 +730,214 @@ function mutateDeletedBackupSessions_(sessionIds, restore) {
     throw new Error('Choose between 1 and 100 deleted sessions.');
   }
   const sessionIdSet = new Set(sessionIds.map(String));
-  const backupSheet = getOrCreateDeletedBackupSheet_();
-  if (backupSheet.getLastRow() < 2) {
-    return { changedCount: 0 };
-  }
-  const rows = backupSheet.getRange(
-    2,
-    1,
-    backupSheet.getLastRow() - 1,
-    DELETED_BACKUP_HEADERS.length
-  ).getValues();
-  const matchingRows = rows.map(function (row, index) {
-    return { rowNumber: index + 2, row: row };
-  }).filter(function (item) {
-    return sessionIdSet.has(String(item.row[3]));
-  });
-  if (matchingRows.length === 0) {
-    return { changedCount: 0 };
-  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
 
-  if (restore) {
-    const sessionsSheet = getSessionsSheet_();
-    const segmentsSheet = getSessionSegmentsSheet_();
-    const sleepSheet = SpreadsheetApp.openById(SPREADSHEET_ID)
-      .getSheetByName(SLEEP_SHEET_NAME);
-    matchingRows.forEach(function (item) {
-      const source = item.row[2];
-      const values = JSON.parse(item.row[4]);
-      if (source === 'Sessions') {
-        const row = sessionsSheet.getLastRow() + 1;
-        sessionsSheet.getRange(row, 1, 1, SESSION_HEADERS.length).setValues([values]);
-      } else if (source === 'Session Segments') {
-        const row = segmentsSheet.getLastRow() + 1;
-        segmentsSheet.getRange(row, 1, 1, SESSION_SEGMENTS_HEADERS.length)
-          .setValues([values]);
-      } else if (source === SLEEP_SHEET_NAME && sleepSheet) {
-        const row = sleepSheet.getLastRow() + 1;
-        sleepSheet.getRange(row, 1, 1, SLEEP_HEADERS.length).setValues([values]);
-      }
+  try {
+    const backupSheet = getOrCreateDeletedBackupSheet_();
+    if (backupSheet.getLastRow() < 2) {
+      return { changedCount: 0 };
+    }
+    const rows = backupSheet.getRange(
+      2,
+      1,
+      backupSheet.getLastRow() - 1,
+      DELETED_BACKUP_HEADERS.length
+    ).getValues();
+    const matchingRows = rows.map(function (row, index) {
+      return { rowNumber: index + 2, row: row };
+    }).filter(function (item) {
+      return sessionIdSet.has(String(item.row[3]));
     });
-  }
+    if (matchingRows.length === 0) {
+      return { changedCount: 0 };
+    }
 
-  deleteRowsInBatches_(
-    backupSheet,
-    matchingRows.map(function (item) { return item.rowNumber; })
-  );
-  SpreadsheetApp.flush();
-  return { changedCount: sessionIdSet.size };
+    const sessionRowsById = latestDeletedSessionBackups_(
+      matchingRows.map(function (item) { return item.row; })
+    );
+    const missingSessionIds = Array.from(sessionIdSet).filter(function (sessionId) {
+      return !sessionRowsById.has(sessionId);
+    });
+    if (missingSessionIds.length > 0) {
+      throw new Error(
+        'Some selected sessions were not found in the Deleted Backup: ' +
+          missingSessionIds.join(', ')
+      );
+    }
+    if (restore) {
+      const sessionsSheet = getSessionsSheet_();
+      const segmentsSheet = getSessionSegmentsSheet_();
+      const sleepSheet = SpreadsheetApp.openById(SPREADSHEET_ID)
+        .getSheetByName(SLEEP_SHEET_NAME);
+      const existingSessionIds = readSessionIDsFromSheet_(sessionsSheet);
+      const existingSegmentSignatures = new Set(
+        readSheetRows_(segmentsSheet, SESSION_SEGMENTS_HEADERS.length)
+          .map(spreadsheetRowSignature_)
+      );
+      const existingSleepSessionIds = new Set(
+        readSheetRows_(sleepSheet, SLEEP_HEADERS.length)
+          .map(function (row) { return String(row[5] || ''); })
+          .filter(Boolean)
+      );
+
+      sessionRowsById.forEach(function (backup, sessionId) {
+        if (!existingSessionIds.has(sessionId)) {
+          const sessionValues = restoreBackupRow_(backup.row[4], [3, 4, 6]);
+          const sessionRow = sessionsSheet.getLastRow() + 1;
+          sessionsSheet.getRange(sessionRow, 1, 1, SESSION_HEADERS.length)
+            .setValues([sessionValues]);
+          sessionsSheet.getRange(sessionRow, 4)
+            .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+          sessionsSheet.getRange(sessionRow, 7).setNumberFormat('yyyy-mm-dd');
+          writeSessionCalculatedFormulas_(sessionsSheet, sessionRow, 1);
+          existingSessionIds.add(sessionId);
+        }
+
+        const batchRows = matchingRows.filter(function (item) {
+          return String(item.row[3]) === sessionId &&
+            deletedBackupTimestamp_(item.row[0]) === backup.backedUpAt;
+        });
+        const segmentRows = uniqueSheetRows_(batchRows.filter(function (item) {
+          return item.row[2] === 'Session Segments';
+        }).map(function (item) {
+          return restoreBackupRow_(item.row[4], [2, 3]);
+        }));
+        const missingSegmentRows = segmentRows.filter(function (row) {
+          const signature = spreadsheetRowSignature_(row);
+          if (existingSegmentSignatures.has(signature)) {
+            return false;
+          }
+          existingSegmentSignatures.add(signature);
+          return true;
+        });
+        if (missingSegmentRows.length > 0) {
+          const firstSegmentRow = segmentsSheet.getLastRow() + 1;
+          segmentsSheet.getRange(
+            firstSegmentRow,
+            1,
+            missingSegmentRows.length,
+            SESSION_SEGMENTS_HEADERS.length
+          ).setValues(missingSegmentRows);
+          segmentsSheet.getRange(firstSegmentRow, 3, missingSegmentRows.length, 2)
+            .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+        }
+
+        const sleepRows = uniqueSheetRows_(batchRows.filter(function (item) {
+          return item.row[2] === SLEEP_SHEET_NAME;
+        }).map(function (item) {
+          return restoreBackupRow_(item.row[4], [0, 1, 2]);
+        })).filter(function (row) {
+          const sleepSessionId = String(row[5] || '');
+          if (!sleepSessionId || existingSleepSessionIds.has(sleepSessionId)) {
+            return false;
+          }
+          existingSleepSessionIds.add(sleepSessionId);
+          return true;
+        });
+        if (sleepSheet && sleepRows.length > 0) {
+          const firstSleepRow = sleepSheet.getLastRow() + 1;
+          sleepSheet.getRange(
+            firstSleepRow,
+            1,
+            sleepRows.length,
+            SLEEP_HEADERS.length
+          ).setValues(sleepRows);
+          sleepRows.forEach(function (row, index) {
+            const restoredRow = firstSleepRow + index;
+            sleepSheet.getRange(restoredRow, 1).setNumberFormat('yyyy-mm-dd');
+            sleepSheet.getRange(restoredRow, 2, 1, 2)
+              .setNumberFormat('yyyy-mm-dd h:mm AM/PM');
+            sleepSheet.getRange(restoredRow, 4)
+              .setFormula('=(C' + restoredRow + '-B' + restoredRow + ')*1440')
+              .setNumberFormat('0');
+            writeSleepAnalysisFormulas_(sleepSheet, restoredRow);
+          });
+        }
+      });
+    }
+
+    deleteRowsInBatches_(
+      backupSheet,
+      matchingRows.map(function (item) { return item.rowNumber; })
+    );
+    SpreadsheetApp.flush();
+    return { changedCount: sessionIdSet.size };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function latestDeletedSessionBackups_(rows) {
+  const sessionRowsById = new Map();
+  rows.forEach(function (row) {
+    if (row[2] !== 'Sessions') {
+      return;
+    }
+    const sessionId = String(row[3]);
+    const backedUpAt = deletedBackupTimestamp_(row[0]);
+    const previous = sessionRowsById.get(sessionId);
+    if (!previous || backedUpAt >= previous.backedUpAt) {
+      sessionRowsById.set(sessionId, { row: row, backedUpAt: backedUpAt });
+    }
+  });
+  return sessionRowsById;
+}
+
+function deletedBackupTimestamp_(value) {
+  const timestamp = value instanceof Date
+    ? value.getTime()
+    : new Date(value).getTime();
+  return isFinite(timestamp) ? timestamp : 0;
+}
+
+function readSessionIDsFromSheet_(sheet) {
+  return new Set(readSheetRows_(sheet, 1)
+    .map(function (row) { return String(row[0] || ''); })
+    .filter(Boolean));
+}
+
+function readSheetRows_(sheet, columnCount) {
+  if (!sheet) {
+    return [];
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return [];
+  }
+  return sheet.getRange(2, 1, lastRow - 1, columnCount).getValues();
+}
+
+function restoreBackupRow_(serializedRow, dateColumns) {
+  const values = JSON.parse(serializedRow);
+  dateColumns.forEach(function (column) {
+    if (typeof values[column] !== 'string' || values[column] === '') {
+      return;
+    }
+    const date = new Date(values[column]);
+    if (isFinite(date.getTime())) {
+      values[column] = date;
+    }
+  });
+  return values;
+}
+
+function uniqueSheetRows_(rows) {
+  const seen = new Set();
+  return rows.filter(function (row) {
+    const signature = spreadsheetRowSignature_(row);
+    if (seen.has(signature)) {
+      return false;
+    }
+    seen.add(signature);
+    return true;
+  });
+}
+
+function spreadsheetRowSignature_(values) {
+  return JSON.stringify(values.map(function (value) {
+    return value === null || value === undefined ? '' : value;
+  }));
 }
 
 function ensureDeletedBackupCleanupTrigger_() {
@@ -955,7 +1165,8 @@ function readSessionRecords_(sheet, sessionSegments) {
         estimatedDurationSeconds: values[9],
         taskId: values[15] === '' || values[15] === null || values[15] === undefined
           ? String(values[0])
-          : String(values[15])
+          : String(values[15]),
+        rawValues: values
       };
       const segments = segmentsBySessionId.get(String(record.id)) || [];
       record.status = sessionStatusFrom_(record, segments);
@@ -964,15 +1175,26 @@ function readSessionRecords_(sheet, sessionSegments) {
     .filter(function (record) {
       return record.id !== '' && record.id !== null;
     });
-  const sessionIds = new Set();
+  const recordsById = new Map();
   records.forEach(function (record) {
     const sessionId = String(record.id);
-    if (sessionIds.has(sessionId)) {
-      throw new Error('The Sessions sheet contains duplicate Session IDs.');
+    const existing = recordsById.get(sessionId);
+    if (!existing) {
+      record.duplicateRowNumbers = [record.rowNumber];
+      recordsById.set(sessionId, record);
+      return;
     }
-    sessionIds.add(sessionId);
+    if (spreadsheetRowSignature_(existing.rawValues) !==
+        spreadsheetRowSignature_(record.rawValues)) {
+      throw new Error(
+        'The Sessions sheet contains conflicting duplicate Session ID "' +
+          sessionId + '" in rows ' + existing.rowNumber + ' and ' +
+          record.rowNumber + '.'
+      );
+    }
+    existing.duplicateRowNumbers.push(record.rowNumber);
   });
-  return records;
+  return Array.from(recordsById.values());
 }
 
 function sessionStatusFrom_(record, sessionSegments) {
