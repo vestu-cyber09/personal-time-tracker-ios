@@ -23,15 +23,48 @@ const projectSource = fs.readFileSync(
 
 assert.match(storeSource, /loadRecentlyDeletedSessions/);
 assert.match(storeSource, /restoreRecentlyDeletedSessions/);
+assert.match(storeSource, /func restoreRecentlyDeletedSessions\(_ sessionIDs: Set<String>\) async -> Bool/);
+assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
 assert.match(storeSource, /permanentlyDeleteRecentlyDeletedSessions/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
 assert.match(viewSource, /SwipeToDeleteRow/);
 assert.match(viewSource, /SessionSelectionBar/);
-assert.match(viewSource, /Delete permanently/);
+assert.match(viewSource, /Restoring \\\(count\) \\?\(noun\)/);
+assert.match(viewSource, /\\\(count\) \\?\(noun\) restored/);
+assert.match(viewSource, /store\.dismissRestoreStatus\(\)/);
+assert.match(viewSource, /let didRestore = await store\.restoreRecentlyDeletedSessions/);
+assert.match(viewSource, /if didRestore \{\s*dismiss\(\)/);
+assert.match(viewSource, /if value\.translation\.height > 40 \{\s*store\.dismissRestoreStatus\(\)/);
+assert.match(viewSource, /ProgressView\(\)/);
+const taskSheetSource = viewSource.slice(
+  viewSource.indexOf('private struct RecentlyDeletedTaskSheet')
+);
+assert.match(
+  taskSheetSource,
+  /safeAreaInset\(edge: \.bottom\)[\s\S]*store\.isRestoreStatusVisible[\s\S]*RestoreStatusBar\(store: store\)/
+);
+assert.match(taskSheetSource, /\.disabled\(store\.isRestoringRecentlyDeleted\)/);
+assert.doesNotMatch(viewSource, /Text\("Delete permanently"\)/);
 assert.match(dashboardSource, /Button\("Undo"/);
 assert.doesNotMatch(dashboardSource, /deletions queued/i);
 assert.doesNotMatch(dashboardSource, /pendingDeletionCount/);
 assert.match(storeSource, /var isDeletionStatusVisible: Bool/);
+const settingsSource = dashboardSource.slice(
+  dashboardSource.indexOf('struct TrackerSettingsView: View')
+);
+const signOutIndex = settingsSource.indexOf('title: "Sign out"');
+const recentlyDeletedIndex = settingsSource.indexOf('Text("Recently Deleted")');
+const howSyncIndex = settingsSource.indexOf('Text("How sync works")');
+assert.ok(signOutIndex < recentlyDeletedIndex);
+assert.ok(recentlyDeletedIndex < howSyncIndex);
+const recentlyDeletedCard = settingsSource.slice(
+  settingsSource.lastIndexOf('settingsCard {', recentlyDeletedIndex),
+  settingsSource.indexOf('settingsCard {', recentlyDeletedIndex + 1)
+);
+assert.match(recentlyDeletedCard, /Image\(systemName: "trash"\)/);
+assert.match(recentlyDeletedCard, /Text\("View and restore deleted sessions\."\)/);
+assert.match(recentlyDeletedCard, /foregroundStyle\(\.red\)/);
+assert.match(recentlyDeletedCard, /background\(Color\.red\.opacity\(0\.16\), in: Circle\(\)\)/);
 assert.match(syncSource, /case 'getDeletedSessions'/);
 assert.match(syncSource, /case 'restoreDeletedSessions'/);
 assert.match(syncSource, /case 'permanentlyDeleteDeletedSessions'/);

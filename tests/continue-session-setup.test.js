@@ -1,0 +1,33 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const source = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TimerView.swift'),
+  'utf8'
+);
+const storeSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TimerStore.swift'),
+  'utf8'
+);
+
+assert.match(source, /prepareSessionContinuation\(session\)/);
+assert.match(source, /onChange\(of: store\.pendingSessionContinuationRequest\?\.id\)/);
+assert.match(source, /shouldScrollToSessionTop = true[\s\S]*selectedTab = \.session/);
+assert.match(source, /scrollProxy\.scrollTo\("timer-page-top", anchor: \.top\)/);
+assert.match(source, /timerMode = session\.timerMode/);
+assert.match(source, /continuationTaskID = session\.taskIdentifier/);
+assert.match(source, /estimatedDurationSeconds[\s\S]*isEstimateSelectionConfirmed = false/);
+assert.match(source, /guard isEstimateSelectionConfirmed,[\s\S]*timerMode == \.timer \|\| includesEstimate/);
+assert.match(source, /estimatedDurationSeconds: configuredEstimateSeconds,[\s\S]*taskID: continuationTaskID/);
+assert.match(source, /store\.continueCompletedSession\(session\)/);
+assert.match(storeSource, /pendingSessionContinuationRequest = SessionContinuationRequest\(session: session\)/);
+assert.doesNotMatch(
+  storeSource.slice(
+    storeSource.indexOf('func continueCompletedSession'),
+    storeSource.indexOf('func takeSessionContinuationRequest')
+  ),
+  /\bstart\(/
+);
+
+console.log('Continue-session setup tests passed.');

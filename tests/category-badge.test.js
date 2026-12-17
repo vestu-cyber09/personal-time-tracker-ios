@@ -1,0 +1,22 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const appRoot = path.join(__dirname, '..', 'ios', 'App');
+const dashboardSource = fs.readFileSync(
+  path.join(appRoot, 'TrackerDashboardViews.swift'),
+  'utf8'
+);
+const timerSource = fs.readFileSync(
+  path.join(appRoot, 'TimerView.swift'),
+  'utf8'
+);
+
+assert.match(dashboardSource, /struct CategoryOutlineBadge: View/);
+assert.match(dashboardSource, /TrackerPalette\.categoryColor\(category\)/);
+assert.match(dashboardSource, /\.stroke\(color, lineWidth: 1\)/);
+assert.match(dashboardSource, /\.scaleEffect\(x: 0\.9, y: 0\.65/);
+assert.match(dashboardSource, /CategoryOutlineBadge\(category: session\.category\)/);
+assert.match(timerSource, /CategoryOutlineBadge\(category: activeSession\.category\)/);
+
+console.log('Category badge styling tests passed.');

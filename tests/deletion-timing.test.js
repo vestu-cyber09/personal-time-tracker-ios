@@ -8,10 +8,16 @@ const source = fs.readFileSync(
 );
 
 const fiveSecondWindows = source.match(
-  /Date\(\)\.addingTimeInterval\(5\)/g
+  /now\.addingTimeInterval\(5\)/g
 ) || [];
 assert.equal(fiveSecondWindows.length, 2);
 assert.equal(source.includes('Date().addingTimeInterval(3)'), false);
+assert.equal((source.match(/resetDeletionUndoWindow\(/g) || []).length, 3);
+assert.match(source, /guard isUndoable, request\.executeAfter > now else \{ return request \}/);
+assert.match(
+  source,
+  /func undoPendingSessionDeletion\(\) \{[\s\S]*?let now = Date\(\)[\s\S]*?refreshDeletionUndoAvailability\(at: now\)[\s\S]*?guard request\.executeAfter > now else \{ return false \}/
+);
 assert.match(source, /func dismissDeletionStatus\(\)[\s\S]*executeAfter = now/);
 assert.match(source, /startSessionDeletionWorkerIfNeeded\(\)/);
 

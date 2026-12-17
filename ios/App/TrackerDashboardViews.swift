@@ -43,6 +43,28 @@ enum TrackerPalette {
     }
 }
 
+struct CategoryOutlineBadge: View {
+    let category: String
+
+    private var color: Color {
+        TrackerPalette.categoryColor(category)
+    }
+
+    var body: some View {
+        Text(category.uppercased())
+            .font(.caption.weight(.bold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 1)
+            .overlay {
+                Capsule()
+                    .stroke(color, lineWidth: 1)
+            }
+            .fixedSize()
+            .scaleEffect(x: 0.9, y: 0.65, anchor: .leading)
+    }
+}
+
 struct SwipeToDeleteRow<Content: View>: View {
     let isEnabled: Bool
     let onDelete: () -> Void
@@ -82,11 +104,15 @@ struct SwipeToDeleteRow<Content: View>: View {
 
     private var deletableRow: some View {
         rowContent
+            .listRowBackground(Color.clear)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
                     onDelete()
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Image(systemName: "trash")
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 48, height: 48)
+                        .accessibilityLabel("Delete")
                 }
                 .tint(.green)
             }
@@ -95,7 +121,12 @@ struct SwipeToDeleteRow<Content: View>: View {
     private var rowContent: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -1041,6 +1072,10 @@ struct SessionSummarySheet: View {
         return SessionDisplayOrder.prioritizing(session.id, among: taskSessions)
     }
 
+    private var taskSessionNumbers: [String: Int] {
+        SessionDisplayOrder.chronologicalNumbers(in: taskSessions)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -1051,7 +1086,9 @@ struct SessionSummarySheet: View {
                             sessionCard(
                                 taskSession,
                                 at: context.date,
-                                sessionNumber: taskSessions.count > 1 ? index + 1 : nil
+                                sessionNumber: taskSessions.count > 1
+                                    ? taskSessionNumbers[taskSession.id]
+                                    : nil
                             )
                         }
 
@@ -1060,6 +1097,7 @@ struct SessionSummarySheet: View {
                         ) {
                             let totalMetrics = metrics(for: taskSessions, at: context.date)
                             VStack(alignment: .leading, spacing: 12) {
+                                Divider()
                                 Text("Total Task Metrics")
                                     .font(.headline)
                                 LazyVGrid(columns: columns, spacing: 10) {
@@ -1124,22 +1162,13 @@ struct SessionSummarySheet: View {
         let sessionMetrics = metrics(for: [session], at: date)
         let estimateSeconds = session.estimatedDurationSeconds.map { TimeInterval($0) }
         let difference = estimateSeconds.map { sessionMetrics.actualWork - $0 }
-        let categoryColor = TrackerPalette.categoryColor(session.category)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(sessionNumber.map { "\($0)) \(session.activity)" } ?? session.activity)
                     .font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(session.category.uppercased())
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(categoryColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 1)
-                    .overlay {
-                        Capsule()
-                            .stroke(categoryColor, lineWidth: 1)
-                    }
+                CategoryOutlineBadge(category: session.category)
                 Spacer(minLength: 0)
             }
             Text(sessionDateTime(session))
@@ -4182,35 +4211,6 @@ struct TrackerSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     settingsCard {
-                        NavigationLink {
-                            RecentlyDeletedView(store: store)
-                        } label: {
-                            HStack(alignment: .top, spacing: 14) {
-                                Image("Trash")
-                                    .font(.title2)
-                                    .foregroundStyle(.red)
-                                    .frame(width: 48, height: 48)
-                                    .background(Color.red.opacity(0.16), in: Circle())
-
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Recently Deleted")
-                                        .font(.headline)
-                                    Text("View, restore, or permanently delete sessions.")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text("\(store.recentlyDeletedSessions.count)")
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    settingsCard {
                         HStack(alignment: .top, spacing: 14) {
                             Image(systemName: "tablecells")
                                 .font(.system(size: 26, weight: .semibold))
@@ -4276,6 +4276,36 @@ struct TrackerSettingsView: View {
                             }
                             .buttonStyle(.borderedProminent)
                         }
+
+                        Divider()
+
+                        NavigationLink {
+                            RecentlyDeletedView(store: store)
+                        } label: {
+                            HStack(alignment: .center, spacing: 14) {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 26, weight: .regular))
+                                    .foregroundStyle(.red)
+                                    .frame(width: 48, height: 48)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Recently Deleted")
+                                        .font(.headline)
+                                    Text("View and restore deleted sessions.")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Text("\(store.recentlyDeletedSessions.count)")
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundStyle(.red)
+                                    .frame(width: 42, height: 42)
+                                    .background(Color.red.opacity(0.16), in: Circle())
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     settingsCard {

@@ -198,10 +198,13 @@ private struct RestoreStatusBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: store.isRestoringRecentlyDeleted
-                ? "arrow.clockwise"
-                : "checkmark.circle.fill")
-                .foregroundStyle(TrackerTheme.accent)
+            if store.isRestoringRecentlyDeleted {
+                ProgressView()
+                    .tint(TrackerTheme.accent)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(TrackerTheme.accent)
+            }
             Text(restoreStatusText)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
@@ -296,33 +299,42 @@ private struct RecentlyDeletedTaskSheet: View {
                     HStack(spacing: 12) {
                         Button {
                             Task {
-                                await store.restoreRecentlyDeletedSessions(
+                                let didRestore = await store.restoreRecentlyDeletedSessions(
                                     Set(task.sessions.map(\.id))
                                 )
-                                dismiss()
+                                if didRestore {
+                                    dismiss()
+                                }
                             }
                         } label: {
                             Label("Restore", systemImage: "arrow.uturn.backward")
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.borderedProminent)
+                        .disabled(store.isRestoringRecentlyDeleted)
 
                         Button(role: .destructive) {
                             isDeleteConfirmationPresented = true
                         } label: {
                             Label {
-                                Text("Delete permanently")
+                                Text("Delete")
                             } icon: {
                                 Image("Trash")
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
+                        .disabled(store.isRestoringRecentlyDeleted)
                     }
                 }
                 .padding()
             }
             .navigationTitle("Task")
+            .safeAreaInset(edge: .bottom) {
+                if store.isRestoreStatusVisible {
+                    RestoreStatusBar(store: store)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }

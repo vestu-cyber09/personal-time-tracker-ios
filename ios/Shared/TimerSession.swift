@@ -185,7 +185,14 @@ enum TimerClockFormatter {
 
 enum TimerCountdownTimeline {
     static func refreshDates(now: Date, endDate: Date) -> [Date] {
-        endDate > now ? [now, endDate] : [now]
+        guard endDate > now else { return [now] }
+
+        // Ensure an overdue render if the deadline refresh is coalesced.
+        return [
+            now,
+            endDate,
+            endDate.addingTimeInterval(1)
+        ]
     }
 }
 
@@ -405,6 +412,18 @@ struct TrackedSession: Codable, Identifiable {
 enum SessionDisplayOrder {
     static func shouldDisplayTaskMetrics(sessionCount: Int) -> Bool {
         sessionCount > 1
+    }
+
+    static func chronologicalNumbers(in sessions: [TrackedSession]) -> [String: Int] {
+        let chronologicalSessions = sessions.sorted {
+            if $0.startedAt == $1.startedAt {
+                return $0.id < $1.id
+            }
+            return $0.startedAt < $1.startedAt
+        }
+        return Dictionary(uniqueKeysWithValues: chronologicalSessions.enumerated().map {
+            ($0.element.id, $0.offset + 1)
+        })
     }
 
     static func prioritizing(

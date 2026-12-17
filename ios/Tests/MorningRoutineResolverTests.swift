@@ -281,6 +281,62 @@ precondition(
     SessionDisplayOrder.prioritizing("latest", among: sessionOrderRecords).map(\.id) ==
         ["latest", "middle", "older"]
 )
+let chronologicalSessionNumbers = SessionDisplayOrder.chronologicalNumbers(
+    in: sessionOrderRecords
+)
+precondition(
+    chronologicalSessionNumbers ==
+        ["older": 1, "middle": 2, "latest": 3]
+)
+precondition(
+    SessionDisplayOrder.prioritizing("older", among: sessionOrderRecords)
+        .compactMap { chronologicalSessionNumbers[$0.id] } == [1, 3, 2]
+)
+let numberedTaskSessions = (1...5).map { number in
+    TrackedSession(
+        id: "session-\(number)",
+        taskID: "numbered-task",
+        activity: "Work",
+        category: "Business",
+        startedAt: sessionOrderBase.addingTimeInterval(TimeInterval(number))
+    )
+}
+let taskSessionNumbers = SessionDisplayOrder.chronologicalNumbers(in: numberedTaskSessions)
+let expectedDisplayedNumbers = [
+    1: [1, 5, 4, 3, 2],
+    2: [2, 5, 4, 3, 1],
+    3: [3, 5, 4, 2, 1],
+    4: [4, 5, 3, 2, 1],
+    5: [5, 4, 3, 2, 1]
+]
+for (selectedNumber, expectedNumbers) in expectedDisplayedNumbers {
+    let displayedNumbers = SessionDisplayOrder.prioritizing(
+        "session-\(selectedNumber)",
+        among: numberedTaskSessions
+    )
+    .compactMap { taskSessionNumbers[$0.id] }
+    precondition(displayedNumbers == expectedNumbers)
+}
+let tiedSessions = [
+    TrackedSession(
+        id: "tie-b",
+        taskID: "tied-task",
+        activity: "Work",
+        category: "Business",
+        startedAt: sessionOrderBase
+    ),
+    TrackedSession(
+        id: "tie-a",
+        taskID: "tied-task",
+        activity: "Work",
+        category: "Business",
+        startedAt: sessionOrderBase
+    )
+]
+precondition(
+    SessionDisplayOrder.chronologicalNumbers(in: tiedSessions) ==
+        ["tie-a": 1, "tie-b": 2]
+)
 precondition(TimerClockFormatter.stopwatchSeconds(from: 4.88) == "0:04")
 precondition(TimerClockFormatter.stopwatchSeconds(from: 65.71) == "1:05")
 precondition(TimerClockFormatter.stopwatchSeconds(from: 23 * 60 + 32) == "23:32")
@@ -327,7 +383,7 @@ let timerTimelineNow = Date(timeIntervalSince1970: 3_000)
 let timerTimelineEnd = timerTimelineNow.addingTimeInterval(30)
 precondition(
     TimerCountdownTimeline.refreshDates(now: timerTimelineNow, endDate: timerTimelineEnd) ==
-        [timerTimelineNow, timerTimelineEnd]
+        [timerTimelineNow, timerTimelineEnd, timerTimelineEnd.addingTimeInterval(1)]
 )
 precondition(
     TimerCountdownTimeline.refreshDates(now: timerTimelineEnd, endDate: timerTimelineNow) ==
