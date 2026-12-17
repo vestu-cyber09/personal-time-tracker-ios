@@ -46,7 +46,10 @@ from the original session's interruption time.
 Continuing a completed task creates a new Session ID linked to the earlier
 sessions by a Task ID. Session details show current-session metrics, cumulative
 task metrics, and previous sessions newest first. The Apps Script adds Task ID
-to the Sessions sheet and backfills existing rows on the next sync.
+and both estimate-count columns to the Sessions sheet, and backfills existing
+rows on the next sync. Changing an estimate while paused increments that
+session's count; its first estimate is the baseline and remains at zero. The
+Edit Estimate screen shows the cumulative task count.
 Older rows without a task link are assigned their own Session ID as Task ID;
 their earlier continuation relationships cannot be inferred reliably.
 

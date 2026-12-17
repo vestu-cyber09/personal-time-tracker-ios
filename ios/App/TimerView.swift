@@ -10,7 +10,7 @@ private struct ActivityFieldFramePreferenceKey: PreferenceKey {
 }
 
 private struct RecentSessionScrollMetrics: Equatable {
-    var fifthSessionBottom: CGFloat? = nil
+    var thirdSessionBottom: CGFloat? = nil
     var viewportHeight: CGFloat? = nil
 }
 
@@ -22,12 +22,39 @@ private struct RecentSessionScrollMetricsPreferenceKey: PreferenceKey {
         nextValue: () -> RecentSessionScrollMetrics
     ) {
         let nextMetrics = nextValue()
-        if let nextBottom = nextMetrics.fifthSessionBottom {
-            value.fifthSessionBottom = nextBottom
+        if let nextBottom = nextMetrics.thirdSessionBottom {
+            value.thirdSessionBottom = nextBottom
         }
         if let nextHeight = nextMetrics.viewportHeight {
             value.viewportHeight = nextHeight
         }
+    }
+}
+
+private struct EstimateProgressBar: View {
+    let progress: Double
+    let label: String
+    let accessibilityDescription: String
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.2))
+                Capsule()
+                    .fill(TrackerTheme.accent)
+                    .frame(width: geometry.size.width * CGFloat(min(max(progress, 0), 1)))
+                Text(label)
+                    .font(.caption2.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(progress >= 0.12 ? Color.white : TrackerTheme.accent)
+                    .padding(.leading, 6)
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 30)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityDescription)
     }
 }
 
@@ -49,26 +76,14 @@ private struct EstimateProgressPreview: View {
                 Text(estimate.map { TimerClockFormatter.string(from: $0) } ?? "Add")
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
 
             if let estimate {
-                ProgressView(value: progress)
-                    .tint(TrackerTheme.accent)
-
-                HStack {
-                    Text("\(Int(progress * 100))% completed")
-                        .foregroundStyle(TrackerTheme.accent)
-                    Spacer(minLength: 4)
-                    Text(elapsed > estimate
-                        ? "Over by \(TimerClockFormatter.string(from: elapsed - estimate))"
-                        : "\(TimerClockFormatter.string(from: estimate - elapsed)) left")
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .font(.caption)
+                EstimateProgressBar(
+                    progress: progress,
+                    label: "\(Int(progress * 100))%",
+                    accessibilityDescription: "\(Int(progress * 100))% completed"
+                )
             }
         }
         .contentShape(Rectangle())
@@ -98,10 +113,6 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         Int((progress * 100).rounded(.down))
     }
 
-    private var remaining: TimeInterval? {
-        estimate.map { max(0, $0 - elapsed) }
-    }
-
     private var overEstimateBy: TimeInterval? {
         guard let estimate, elapsed > estimate else { return nil }
         return elapsed - estimate
@@ -110,45 +121,7 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                overviewCard
-
-                VStack(spacing: 0) {
-                    metricRow(
-                        symbol: "stopwatch",
-                        title: "Total duration",
-                        subtitle: "Time spent so far",
-                        value: TimerClockFormatter.string(from: elapsed)
-                    )
-
-                    Divider()
-
-                    metricRow(
-                        symbol: "flag",
-                        title: "Estimated duration",
-                        subtitle: "Your planned time",
-                        value: estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set"
-                    )
-
-                    Divider()
-
-                    metricRow(
-                        symbol: "hourglass",
-                        title: overEstimateBy == nil ? "Remaining time" : "Over estimate",
-                        subtitle: overEstimateBy == nil
-                            ? "Time left to reach estimate"
-                            : "Time beyond estimate",
-                        value: overEstimateBy.map { TimerClockFormatter.string(from: $0) }
-                            ?? remaining.map { TimerClockFormatter.string(from: $0) }
-                            ?? "—"
-                    )
-                }
-                .padding(.horizontal, 14)
-                .background(
-                    Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
-
-                progressCard
+                estimateCard
 
                 NavigationLink(destination: editDestination) {
                     Label("Edit estimate", systemImage: "pencil")
@@ -171,150 +144,40 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         }
     }
 
-    private var overviewCard: some View {
-        HStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .stroke(Color.secondary.opacity(0.2), lineWidth: 12)
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(
-                        TrackerTheme.accent,
-                        style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
+    private var estimateCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Estimate")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Text(estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
 
-                VStack(spacing: 2) {
-                    Text(estimate == nil ? "—" : "\(progressPercent)%")
-                        .font(.title2.weight(.bold))
-                        .monospacedDigit()
-                    Text(estimate == nil ? "No estimate" : "Completed")
-                        .font(.caption2)
+            if estimate != nil {
+                EstimateProgressBar(
+                    progress: progress,
+                    label: "\(progressPercent)%",
+                    accessibilityDescription: "\(progressPercent)% completed"
+                )
+                if let overEstimateBy {
+                    Text("Over by \(TimerClockFormatter.string(from: overEstimateBy))")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            }
-            .frame(width: 116, height: 116)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                estimate == nil ? "No estimate set" : "\(progressPercent) percent completed"
-            )
-
-            Rectangle()
-                .fill(Color.primary.opacity(0.1))
-                .frame(width: 1, height: 112)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Estimated")
+            } else {
+                Text("Set an estimate to track progress.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Text(estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set")
-                    .font(.title3.weight(.bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-
-                metricLegend(
-                    title: "Used",
-                    value: TimerClockFormatter.string(from: elapsed),
-                    color: TrackerTheme.accent
-                )
-                metricLegend(
-                    title: overEstimateBy == nil ? "Left" : "Over",
-                    value: overEstimateBy.map { TimerClockFormatter.string(from: $0) }
-                        ?? remaining.map { TimerClockFormatter.string(from: $0) }
-                        ?? "—",
-                    color: overEstimateBy == nil ? Color.gray : Color.orange
-                )
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(16)
         .background(
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
-    }
-
-    private var progressCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "scope")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(TrackerTheme.accent)
-                .frame(width: 36, height: 36)
-                .background(TrackerTheme.accent.opacity(0.14), in: Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Estimate progress")
-                    .font(.subheadline.weight(.semibold))
-                Text(progressDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-    }
-
-    private var progressDescription: String {
-        guard let estimate else {
-            return "Set an estimate to track progress for this session."
-        }
-        if let overEstimateBy {
-            return "This session is \(TimerClockFormatter.string(from: overEstimateBy)) over its estimate."
-        }
-        return "You have completed \(progressPercent)% of your \(TimerClockFormatter.string(from: estimate)) estimate."
-    }
-
-    private func metricLegend(title: String, value: String, color: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Text(value)
-                .font(.caption.weight(.medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-    }
-
-    private func metricRow(
-        symbol: String,
-        title: String,
-        subtitle: String,
-        value: String
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(TrackerTheme.accent)
-                .frame(width: 36, height: 36)
-                .background(TrackerTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-        }
-        .padding(.vertical, 11)
     }
 }
 
@@ -906,12 +769,12 @@ struct TimerView: View {
                                     )
                                 }
                                 .background {
-                                    if session.id == fifthRecentSessionID {
+                                    if session.id == thirdRecentSessionID {
                                         GeometryReader { geometry in
                                             Color.clear.preference(
                                                 key: RecentSessionScrollMetricsPreferenceKey.self,
                                                 value: RecentSessionScrollMetrics(
-                                                    fifthSessionBottom: geometry
+                                                    thirdSessionBottom: geometry
                                                         .frame(in: .named("timerTabList"))
                                                         .maxY
                                                 )
@@ -952,14 +815,15 @@ struct TimerView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(.white)
-                            .frame(width: 48, height: 48)
-                            .background(
-                                TrackerTheme.accent,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                            .shadow(color: .black.opacity(0.2), radius: 8, x: 0, y: 4)
+                            .frame(width: 42, height: 42)
+                            .background {
+                                Circle().fill(.ultraThinMaterial)
+                                Circle().fill(TrackerTheme.accent.opacity(0.72))
+                                Circle().strokeBorder(.white.opacity(0.38), lineWidth: 1)
+                            }
+                            .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Scroll to top")
@@ -974,7 +838,7 @@ struct TimerView: View {
             .coordinateSpace(name: "timerTabList")
             .scrollDismissesKeyboard(.interactively)
             .onPreferenceChange(RecentSessionScrollMetricsPreferenceKey.self) { metrics in
-                guard let bottom = metrics.fifthSessionBottom,
+                guard let bottom = metrics.thirdSessionBottom,
                       let viewportHeight = metrics.viewportHeight,
                       viewportHeight > 0 else {
                     return
@@ -992,7 +856,7 @@ struct TimerView: View {
                 scrollSessionToTop(using: scrollProxy)
             }
             .onChange(of: recentSessions.count) { count in
-                if count < 5 {
+                if count < 3 {
                     shouldShowScrollToTop = false
                 }
             }
@@ -1062,9 +926,9 @@ struct TimerView: View {
             .sorted { $0.start > $1.start }
     }
 
-    private var fifthRecentSessionID: String? {
-        guard recentSessions.count >= 5 else { return nil }
-        return recentSessions[4].id
+    private var thirdRecentSessionID: String? {
+        guard recentSessions.count >= 3 else { return nil }
+        return recentSessions[2].id
     }
 
     private var showsTimerModeControls: Bool {
@@ -1200,6 +1064,14 @@ struct TimerView: View {
 
     private func activeEstimateEditor(for session: TrackedSession) -> some View {
         VStack(spacing: 8) {
+            if let activeSession = store.activeSession,
+               activeSession.id == session.id {
+                Text("Estimate changes for this task: \(activeSession.taskEstimateChangeCount)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+            }
             DurationWheel(
                 hours: $estimateHours,
                 minutes: $estimateMinutes,
@@ -1235,7 +1107,6 @@ struct TimerView: View {
     private func finishActiveEstimateSelection() {
         guard let estimateSeconds = selectedEstimateSeconds else { return }
         store.updateActiveSessionEstimate(estimateSeconds)
-        isActiveEstimateDetailsPresented = false
     }
 
     private func clearEstimateSelection() {

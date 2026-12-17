@@ -93,6 +93,9 @@ function doPost(event) {
     case 'startSession':
       result = startSession_(parameters[0]);
       break;
+    case 'updateSessionEstimate':
+      result = updateSessionEstimate_(parameters[0], parameters[1]);
+      break;
     case 'stopSession':
       result = stopSession_(parameters[0], parameters[1]);
       break;
@@ -376,6 +379,9 @@ function importCompletedSession_(payload) {
   const taskId = payload.taskId === undefined
     ? sessionId
     : validateSessionId_(payload.taskId);
+  const sessionEstimateChangeCount = payload.sessionEstimateChangeCount === undefined
+    ? 0
+    : validateEstimateChangeCount_(payload.sessionEstimateChangeCount);
   const sessionInput = validateSessionInput_(payload);
   const startTime = parseClientTimestamp_(payload.startTime, 'start time');
   const endTime = parseClientTimestamp_(payload.endTime, 'end time');
@@ -426,6 +432,11 @@ function importCompletedSession_(payload) {
     }
 
     const sessionDate = sessionDateFor_(sessionInput.category, startTime, endTime);
+    const taskEstimateChangeCount = records.reduce(function (total, record) {
+      return String(record.taskId) === taskId
+        ? total + normalizeEstimateChangeCount_(record.sessionEstimateChangeCount)
+        : total;
+    }, sessionEstimateChangeCount);
     sessionsSheet.appendRow([
       sessionId,
       sessionInput.activity,
@@ -442,7 +453,9 @@ function importCompletedSession_(payload) {
       '',
       '',
       '',
-      taskId
+      taskId,
+      sessionEstimateChangeCount,
+      taskEstimateChangeCount
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -471,6 +484,8 @@ function importCompletedSession_(payload) {
       durationMinutes: durationMinutes,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
+      sessionEstimateChangeCount: sessionEstimateChangeCount,
+      taskEstimateChangeCount: taskEstimateChangeCount,
       timerMode: sessionInput.timerMode,
       date: sessionDate,
       status: 'Completed'

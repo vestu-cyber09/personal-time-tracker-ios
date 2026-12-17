@@ -18,7 +18,11 @@ struct TimeTrackerLiveActivity: Widget {
                 .frame(width: 108, alignment: .leading)
                 Spacer(minLength: 12)
                 fixedTimerText(width: TimerLiveActivityLayout.timeColumnWidth) {
-                    elapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    elapsedTime(
+                        state: context.state,
+                        startedAt: context.attributes.startedAt,
+                        isStale: context.isStale
+                    )
                 }
                 .font(.system(
                     size: context.state.timerDurationSeconds == nil ? 40 : 32,
@@ -56,7 +60,8 @@ struct TimeTrackerLiveActivity: Widget {
                     fixedTimerText(width: TimerLiveActivityLayout.expandedTimeColumnWidth) {
                         expandedElapsedTime(
                             state: context.state,
-                            startedAt: context.attributes.startedAt
+                            startedAt: context.attributes.startedAt,
+                            isStale: context.isStale
                         )
                     }
                     .font(.system(
@@ -74,7 +79,11 @@ struct TimeTrackerLiveActivity: Widget {
                 )
             } compactTrailing: {
                 fixedTimerText(width: TimerLiveActivityLayout.compactTimeColumnWidth) {
-                    compactElapsedTime(state: context.state, startedAt: context.attributes.startedAt)
+                    compactElapsedTime(
+                        state: context.state,
+                        startedAt: context.attributes.startedAt,
+                        isStale: context.isStale
+                    )
                 }
                 .font(.system(
                     size: context.state.timerDurationSeconds == nil ? 15 : 13,
@@ -126,24 +135,26 @@ struct TimeTrackerLiveActivity: Widget {
     @ViewBuilder
     private func compactElapsedTime(
         state: TimerActivityAttributes.ContentState,
-        startedAt: Date
+        startedAt: Date,
+        isStale: Bool
     ) -> some View {
         if state.timerDurationSeconds == nil {
             compactStopwatchTime(state: state, startedAt: startedAt)
         } else {
-            elapsedTime(state: state, startedAt: startedAt)
+            elapsedTime(state: state, startedAt: startedAt, isStale: isStale)
         }
     }
 
     @ViewBuilder
     private func expandedElapsedTime(
         state: TimerActivityAttributes.ContentState,
-        startedAt: Date
+        startedAt: Date,
+        isStale: Bool
     ) -> some View {
         if state.timerDurationSeconds == nil {
             expandedStopwatchTime(state: state, startedAt: startedAt)
         } else {
-            elapsedTime(state: state, startedAt: startedAt)
+            elapsedTime(state: state, startedAt: startedAt, isStale: isStale)
         }
     }
 
@@ -178,7 +189,8 @@ struct TimeTrackerLiveActivity: Widget {
     @ViewBuilder
     private func elapsedTime(
         state: TimerActivityAttributes.ContentState,
-        startedAt: Date
+        startedAt: Date,
+        isStale: Bool
     ) -> some View {
         if let timerDurationSeconds = state.timerDurationSeconds {
             if state.isPaused {
@@ -188,22 +200,30 @@ struct TimeTrackerLiveActivity: Widget {
                 let segmentStart = state.segmentStartedAt ?? startedAt
                 let endDate = state.countdownEndDate
                     ?? segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
-                let now = Date.now
-                TimelineView(.explicit(
-                    TimerCountdownTimeline.refreshDates(now: now, endDate: endDate)
-                )) { timeline in
-                    if timeline.date < endDate {
-                        Text(
-                            timerInterval: segmentStart...endDate,
-                            countsDown: true,
-                            showsHours: true
-                        )
-                    } else {
-                        Text("+") + Text(
-                            timerInterval: endDate...Date.distantFuture,
-                            countsDown: false,
-                            showsHours: true
-                        )
+                if isStale {
+                    Text("+") + Text(
+                        timerInterval: endDate...Date.distantFuture,
+                        countsDown: false,
+                        showsHours: true
+                    )
+                } else {
+                    let now = Date.now
+                    TimelineView(.explicit(
+                        TimerCountdownTimeline.refreshDates(now: now, endDate: endDate)
+                    )) { timeline in
+                        if timeline.date < endDate {
+                            Text(
+                                timerInterval: segmentStart...endDate,
+                                countsDown: true,
+                                showsHours: true
+                            )
+                        } else {
+                            Text("+") + Text(
+                                timerInterval: endDate...Date.distantFuture,
+                                countsDown: false,
+                                showsHours: true
+                            )
+                        }
                     }
                 }
             }

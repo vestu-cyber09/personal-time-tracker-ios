@@ -389,6 +389,24 @@ precondition(
     TimerCountdownTimeline.refreshDates(now: timerTimelineEnd, endDate: timerTimelineNow) ==
         [timerTimelineEnd]
 )
+precondition(
+    TimerCountdownTimeline.activityStaleDate(
+        isPaused: false,
+        countdownEndDate: timerTimelineEnd
+    ) == timerTimelineEnd
+)
+precondition(
+    TimerCountdownTimeline.activityStaleDate(
+        isPaused: true,
+        countdownEndDate: timerTimelineEnd
+    ) == nil
+)
+precondition(
+    TimerCountdownTimeline.activityStaleDate(
+        isPaused: false,
+        countdownEndDate: nil
+    ) == nil
+)
 let timerSegmentStart = Date(timeIntervalSince1970: 1_000)
 precondition(TimerClockFormatter.timerRemaining(
     duration: 60,

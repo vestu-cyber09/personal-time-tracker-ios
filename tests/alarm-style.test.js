@@ -25,5 +25,12 @@ assert.match(source, /static func removeStyle/);
 assert.match(source, /case \.crystal:\s*return "Crystal"/);
 assert.match(source, /case \.dawn:\s*return "Dawn"/);
 assert.match(source, /case \.tempo:\s*return "Tempo"/);
+const orderedStyles = source
+  .split('static var orderedStyles')[1]
+  .split('static func saveStyleOrder')[0];
+assert.match(
+  orderedStyles,
+  /let remaining = availableStyles\.filter \{ seen\.insert\(\$0\)\.inserted \}/
+);
 
-console.log('Alarm style rename and deletion tests passed.');
+console.log('Alarm style ordering, selection, and deletion tests passed.');

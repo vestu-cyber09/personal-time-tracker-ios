@@ -319,6 +319,9 @@ final class TimerStore: ObservableObject {
         let startDate = Date()
         let sessionID = UUID()
         let taskIdentifier = taskID ?? UUID().uuidString
+        let taskEstimateChangeCount = sessions
+            .filter { $0.taskIdentifier == taskIdentifier }
+            .reduce(0) { $0 + $1.sessionEstimateChangeCount }
         let session = TrackedSession(
             id: sessionID.uuidString,
             taskID: taskIdentifier,
@@ -327,6 +330,7 @@ final class TimerStore: ObservableObject {
             startedAt: startDate,
             timerMode: timerMode,
             estimatedDurationSeconds: estimatedDurationSeconds,
+            taskEstimateChangeCount: taskEstimateChangeCount,
             segments: [TrackedSegment(startedAt: startDate)]
         )
         activeSession = session
@@ -344,6 +348,16 @@ final class TimerStore: ObservableObject {
             errorMessage = "Pause the timer and set an estimate between one second and 24 hours."
             return
         }
+        guard session.estimatedDurationSeconds != estimatedDurationSeconds else { return }
+
+        let sessionEstimateChangeCount = session.sessionEstimateChangeCount +
+            (session.estimatedDurationSeconds == nil ? 0 : 1)
+        let taskEstimateChangeCount = sessions
+            .filter {
+                $0.taskIdentifier == session.taskIdentifier && $0.id != session.id
+            }
+            .reduce(0) { $0 + $1.sessionEstimateChangeCount } +
+            sessionEstimateChangeCount
 
         let updatedSession = TrackedSession(
             id: session.id,
@@ -353,6 +367,8 @@ final class TimerStore: ObservableObject {
             startedAt: session.startedAt,
             timerMode: session.timerMode,
             estimatedDurationSeconds: estimatedDurationSeconds,
+            sessionEstimateChangeCount: sessionEstimateChangeCount,
+            taskEstimateChangeCount: taskEstimateChangeCount,
             endedAt: session.endedAt,
             elapsedBeforePause: session.elapsedBeforePause,
             lastResumedAt: session.lastResumedAt,
@@ -375,6 +391,10 @@ final class TimerStore: ObservableObject {
                 )
             }
         }
+        guard enqueueEstimateUpdate(
+            sessionID: updatedSession.id,
+            estimatedDurationSeconds: estimatedDurationSeconds
+        ) else { return }
         Task { await synchronize() }
     }
 
@@ -846,9 +866,12 @@ final class TimerStore: ObservableObject {
                 parameters: [sessionIDs.sorted()],
                 idToken: idToken
             )
-            guard result.deletedCount == sessionIDs.count else {
+            let alreadyAbsentCount = result.alreadyAbsentCount ?? 0
+            guard result.deletedCount == sessionIDs.count,
+                  alreadyAbsentCount >= 0,
+                  alreadyAbsentCount <= sessionIDs.count else {
                 throw GoogleAppsScriptClientError.rejected(
-                    "Some sessions were not found in the Google Sheet or Deleted Backup. Refresh and try again."
+                    "Google Sheets returned an incomplete deletion result. Refresh the session list and try again."
                 )
             }
             didDeleteRemotely = true
@@ -857,7 +880,11 @@ final class TimerStore: ObservableObject {
             where sessionIDs.contains(action.sessionID) {
                 try TimerPersistence.removePendingAction(id: action.id)
             }
-            syncMessage = "Session\(sessionIDs.count == 1 ? "" : "s") deleted from your Google Sheet."
+            if alreadyAbsentCount > 0 {
+                syncMessage = "Deletion sync completed. \(alreadyAbsentCount) stale request\(alreadyAbsentCount == 1 ? "" : "s") cleared because those sessions were already absent from your Google Sheet."
+            } else {
+                syncMessage = "Session\(sessionIDs.count == 1 ? "" : "s") deleted from your Google Sheet."
+            }
             return true
         } catch {
             if didDeleteRemotely {
@@ -1252,6 +1279,17 @@ final class TimerStore: ObservableObject {
                     parameters: [action.sessionID, iso8601(action.timestamp)],
                     idToken: idToken
                 )
+            case .updateEstimate:
+                guard let estimatedDurationSeconds = action.estimatedDurationSeconds else {
+                    throw GoogleAppsScriptClientError.rejected(
+                        "A saved estimate change is missing its duration."
+                    )
+                }
+                let _: CloudSession = try await syncClient.request(
+                    action: "updateSessionEstimate",
+                    parameters: [action.sessionID, estimatedDurationSeconds],
+                    idToken: idToken
+                )
             }
             try TimerPersistence.removePendingAction(id: action.id)
         }
@@ -1262,7 +1300,7 @@ final class TimerStore: ObservableObject {
             .filter { $0.status == "Completed" }
             .map(\.id))
         for action in try TimerPersistence.loadPendingActions()
-        where completedIDs.contains(action.sessionID) {
+        where completedIDs.contains(action.sessionID) && action.type != .updateEstimate {
             try TimerPersistence.removePendingAction(id: action.id)
         }
     }
@@ -1276,6 +1314,7 @@ final class TimerStore: ObservableObject {
             "timerMode": session.timerMode.rawValue,
             "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
             "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
+            "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
             "startTime": iso8601(session.startedAt)
         ]
         let result: CloudSession = try await syncClient.request(
@@ -1315,6 +1354,7 @@ final class TimerStore: ObservableObject {
                 "timerMode": session.timerMode.rawValue,
                 "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
                 "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
+                "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
                 "startTime": iso8601(session.startedAt),
                 "endTime": iso8601(session.endedAt!),
                 "durationMinutes": session.duration / 60
@@ -1402,6 +1442,8 @@ final class TimerStore: ObservableObject {
             timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
             estimatedDurationMinutes: cloud.estimatedDurationMinutes,
             estimatedDurationSeconds: cloud.estimatedDurationSeconds,
+            sessionEstimateChangeCount: cloud.sessionEstimateChangeCount ?? 0,
+            taskEstimateChangeCount: cloud.taskEstimateChangeCount ?? 0,
             endedAt: endDate,
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: openSegment?.startedAt ?? endDate,
@@ -1441,6 +1483,8 @@ final class TimerStore: ObservableObject {
             timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
             estimatedDurationMinutes: cloud.estimatedDurationMinutes,
             estimatedDurationSeconds: cloud.estimatedDurationSeconds,
+            sessionEstimateChangeCount: cloud.sessionEstimateChangeCount ?? 0,
+            taskEstimateChangeCount: cloud.taskEstimateChangeCount ?? 0,
             endedAt: endDate,
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: endDate,
@@ -1458,6 +1502,25 @@ final class TimerStore: ObservableObject {
             ))
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func enqueueEstimateUpdate(
+        sessionID: String,
+        estimatedDurationSeconds: Int
+    ) -> Bool {
+        do {
+            try TimerPersistence.enqueue(TimerSyncAction(
+                id: UUID().uuidString,
+                type: .updateEstimate,
+                sessionID: sessionID,
+                timestamp: Date(),
+                estimatedDurationSeconds: estimatedDurationSeconds
+            ))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 
@@ -1503,6 +1566,9 @@ final class TimerStore: ObservableObject {
         let timerDurationSeconds = session.timerMode == .timer
             ? session.estimatedDurationSeconds.map { TimeInterval($0) }
             : nil
+        let countdownEndDate = timerDurationSeconds.map {
+            now.addingTimeInterval($0 - session.elapsed(at: now))
+        }
         let contentState = TimerActivityAttributes.ContentState(
             isPaused: session.isPaused,
             elapsedBeforePause: session.elapsedBeforePause,
@@ -1511,15 +1577,19 @@ final class TimerStore: ObservableObject {
                 ? nil
                 : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt),
             timerDurationSeconds: timerDurationSeconds,
-            countdownEndDate: timerDurationSeconds.map {
-                now.addingTimeInterval($0 - session.elapsed(at: now))
-            },
+            countdownEndDate: countdownEndDate,
             alarmStyle: TimerAlarmNotifications.selectedStyle
         )
         do {
             liveActivity = try Activity.request(
                 attributes: activityAttributes,
-                content: ActivityContent(state: contentState, staleDate: nil),
+                content: ActivityContent(
+                    state: contentState,
+                    staleDate: TimerCountdownTimeline.activityStaleDate(
+                        isPaused: contentState.isPaused,
+                        countdownEndDate: contentState.countdownEndDate
+                    )
+                ),
                 pushType: nil
             )
             synchronizeLiveActivityStopwatchRefresh()

@@ -274,8 +274,11 @@ enum TimerAlarmNotifications {
             .split(separator: ",")
             .compactMap { TimerAlarmStyle(rawValue: String($0)) } ?? []
         var seen = Set<TimerAlarmStyle>()
-        let saved = savedValues.filter { seen.insert($0).inserted }
-        return (saved + availableStyles).filter { !deletedStyles.contains($0) }
+        let saved = savedValues.filter {
+            !deletedStyles.contains($0) && seen.insert($0).inserted
+        }
+        let remaining = availableStyles.filter { seen.insert($0).inserted }
+        return saved + remaining
     }
 
     static func saveStyleOrder(_ styles: [TimerAlarmStyle]) {
@@ -1031,7 +1034,15 @@ enum TimerActivityController {
             )
         }
         if let activity {
-            await activity.update(ActivityContent(state: state, staleDate: nil))
+            await activity.update(
+                ActivityContent(
+                    state: state,
+                    staleDate: TimerCountdownTimeline.activityStaleDate(
+                        isPaused: state.isPaused,
+                        countdownEndDate: state.countdownEndDate
+                    )
+                )
+            )
         }
         return TimerActivityToggleResult(
             session: session,

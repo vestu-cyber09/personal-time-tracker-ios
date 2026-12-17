@@ -52,16 +52,15 @@ struct CategoryOutlineBadge: View {
 
     var body: some View {
         Text(category.uppercased())
-            .font(.caption.weight(.bold))
+            .font(.system(size: 10, weight: .bold))
             .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 0)
             .overlay {
                 Capsule()
                     .stroke(color, lineWidth: 1)
             }
             .fixedSize()
-            .scaleEffect(x: 0.9, y: 0.65, anchor: .leading)
     }
 }
 
@@ -1083,13 +1082,18 @@ struct SessionSummarySheet: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(taskSessions.indices, id: \.self) { index in
                             let taskSession = taskSessions[index]
-                            sessionCard(
-                                taskSession,
-                                at: context.date,
-                                sessionNumber: taskSessions.count > 1
-                                    ? taskSessionNumbers[taskSession.id]
-                                    : nil
-                            )
+                            VStack(spacing: 0) {
+                                sessionCard(
+                                    taskSession,
+                                    at: context.date,
+                                    sessionNumber: taskSessions.count > 1
+                                        ? taskSessionNumbers[taskSession.id]
+                                        : nil
+                                )
+                                if index < taskSessions.count - 1 {
+                                    Divider()
+                                }
+                            }
                         }
 
                         if SessionDisplayOrder.shouldDisplayTaskMetrics(
@@ -1209,7 +1213,6 @@ struct SessionSummarySheet: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func summaryDuration(_ seconds: TimeInterval) -> String {

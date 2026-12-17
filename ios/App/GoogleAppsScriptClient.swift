@@ -10,6 +10,8 @@ struct CloudSession: Decodable {
     let durationMinutes: Double?
     let estimatedDurationMinutes: Int?
     let estimatedDurationSeconds: Int?
+    let sessionEstimateChangeCount: Int?
+    let taskEstimateChangeCount: Int?
     let timerMode: String?
     let interruptionMinutes: Double?
     let status: String
@@ -26,6 +28,8 @@ struct DeletedCloudSession: Decodable, Identifiable {
     let durationMinutes: Double?
     let estimatedDurationMinutes: Int?
     let estimatedDurationSeconds: Int?
+    let sessionEstimateChangeCount: Int?
+    let taskEstimateChangeCount: Int?
     let timerMode: String?
     let status: String
     let segments: [CloudSessionSegment]
@@ -95,6 +99,7 @@ struct CloudSleepRecord: Decodable, Identifiable, Equatable {
 
 struct DeletedSessionsResult: Decodable {
     let deletedCount: Int
+    let alreadyAbsentCount: Int?
 }
 
 struct DeletedSessionIntervalResult: Decodable {

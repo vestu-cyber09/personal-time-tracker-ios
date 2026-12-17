@@ -108,18 +108,24 @@ function createHarness(records, segments, sleepRows = [], existingSessionRows = 
     getRange(row, column, rowCount, columnCount) {
       return {
         getValues() {
-          if (column === 1 && columnCount === 1) {
-            return existingSessionRows
-              .slice(row - 2, row - 2 + rowCount)
-              .map(values => [values[0]]);
-          }
-          return [Array(columnCount).fill(`session-${row}`)];
+          return existingSessionRows
+            .slice(row - 2, row - 2 + rowCount)
+            .map(values => Array.from(
+              { length: columnCount },
+              (_, index) => values[column - 1 + index] ?? ''
+            ));
         },
         setValues(values) {
-          assert.equal(column, 1);
-          assert.equal(columnCount, 16);
-          restoredSessionRows.push(...values);
-          existingSessionRows.push(...values);
+          if (column === 1 && columnCount === 18) {
+            restoredSessionRows.push(...values);
+            existingSessionRows.push(...values);
+            return;
+          }
+          values.forEach((valueRow, index) => {
+            valueRow.forEach((value, valueIndex) => {
+              existingSessionRows[row - 2 + index][column - 1 + valueIndex] = value;
+            });
+          });
         },
         setNumberFormat() {}
       };
@@ -290,6 +296,8 @@ function createSessionSheet(headerRow) {
   assert.equal(restoredSessionRows.length, 1);
   assert.equal(restoredSessionRows[0][0], 'session-one');
   assert.equal(restoredSessionRows[0][15], 'task-one');
+  assert.equal(restoredSessionRows[0][16], 0);
+  assert.equal(restoredSessionRows[0][17], 0);
   assert.equal(restoredSegmentRows.length, 1);
   assert.equal(restoredSegmentRows[0][0], 'session-one');
   assert.equal(restoredSleepRows.length, 1);
@@ -510,24 +518,26 @@ function createSessionSheet(headerRow) {
 
 {
   const { context, deletedRows } = createHarness([], []);
-  assert.throws(
-    () => context.deleteCompletedSessions_(['session-gone']),
-    /not found in the Google Sheet or Deleted Backup/
-  );
+  const result = context.deleteCompletedSessions_(['session-gone']);
+  assert.equal(result.deletedCount, 1);
+  assert.equal(result.alreadyAbsentCount, 1);
+  assert.deepEqual(deletedRows, []);
+  const retriedResult = context.deleteCompletedSessions_(['session-gone']);
+  assert.equal(retriedResult.deletedCount, 1);
+  assert.equal(retriedResult.alreadyAbsentCount, 1);
   assert.deepEqual(deletedRows, []);
 }
 
 {
   const { context, backupRows, deletedRows } = createHarness(
     [{ id: 'session-one', status: 'Completed', rowNumber: 3 }],
-    []
+    [{ sessionId: 'session-gone', rowNumber: 7 }]
   );
-  assert.throws(
-    () => context.deleteCompletedSessions_(['session-one', 'session-gone']),
-    /not found in the Google Sheet or Deleted Backup/
-  );
-  assert.equal(backupRows.length, 0);
-  assert.deepEqual(deletedRows, []);
+  const result = context.deleteCompletedSessions_(['session-one', 'session-gone']);
+  assert.equal(result.deletedCount, 2);
+  assert.equal(result.alreadyAbsentCount, 1);
+  assert.equal(backupRows.length, 1);
+  assert.deepEqual(deletedRows, [['session', 3, 1]]);
 }
 
 {
@@ -581,7 +591,9 @@ function createSessionSheet(headerRow) {
       'Other Activities During Pauses (Minutes)',
       'Interruption Minutes',
       'Over/Under Estimate (Minutes)',
-      'Task ID'
+      'Task ID',
+      'Estimate Changes in Session',
+      'Estimate Changes for Task'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -601,7 +613,9 @@ function createSessionSheet(headerRow) {
     'Other Activities During Pauses (Minutes)',
     'Interruption Minutes',
     'Over/Under Estimate (Minutes)',
-    'Task ID'
+    'Task ID',
+    'Estimate Changes in Session',
+    'Estimate Changes for Task'
   ]);
 }
 
@@ -638,7 +652,9 @@ function createSessionSheet(headerRow) {
       'Other Activities During Pauses (Minutes)',
       'Interruption Minutes',
       'Over/Under Estimate (Minutes)',
-      'Task ID'
+      'Task ID',
+      'Estimate Changes in Session',
+      'Estimate Changes for Task'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -651,7 +667,9 @@ function createSessionSheet(headerRow) {
     'Other Activities During Pauses (Minutes)',
     'Interruption Minutes',
     'Over/Under Estimate (Minutes)',
-    'Task ID'
+    'Task ID',
+    'Estimate Changes in Session',
+    'Estimate Changes for Task'
   ]);
 }
 
@@ -812,6 +830,7 @@ function createIntervalDeletionHarness(initialSegments, status = 'Completed') {
     setFormulas() { return this; }
   });
   const sessionsSheet = {
+    getLastRow() { return records.length + 1; },
     getRange(row, column) { return makeRange('sessions', row, column); },
     deleteRows(row, count) {
       deletedRows.push(['session', row, count]);

@@ -15,7 +15,9 @@ const timerSource = fs.readFileSync(
 assert.match(dashboardSource, /struct CategoryOutlineBadge: View/);
 assert.match(dashboardSource, /TrackerPalette\.categoryColor\(category\)/);
 assert.match(dashboardSource, /\.stroke\(color, lineWidth: 1\)/);
-assert.match(dashboardSource, /\.scaleEffect\(x: 0\.9, y: 0\.65/);
+assert.match(dashboardSource, /\.font\(\.system\(size: 10, weight: \.bold\)\)/);
+assert.match(dashboardSource, /\.padding\(\.vertical, 0\)/);
+assert.doesNotMatch(dashboardSource, /\.scaleEffect\(x: 0\.9, y: 0\.65/);
 assert.match(dashboardSource, /CategoryOutlineBadge\(category: session\.category\)/);
 assert.match(timerSource, /CategoryOutlineBadge\(category: activeSession\.category\)/);
 

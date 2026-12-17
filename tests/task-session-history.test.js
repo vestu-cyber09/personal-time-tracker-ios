@@ -41,13 +41,16 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
         },
         setValues(values) {
           values.forEach((valueRow, index) => {
+            const target = row === 1 ? headers : rows[row - 2 + index];
             valueRow.forEach((value, valueIndex) => {
-              rows[row - 2 + index][column - 1 + valueIndex] = value;
+              target[column - 1 + valueIndex] = value;
             });
           });
         },
         setFormulas() { return this; },
-        setNumberFormat() { return this; }
+        setNumberFormat() { return this; },
+        setFontWeight() { return this; },
+        setBackground() { return this; }
       };
     },
     setColumnWidth() {}
@@ -142,6 +145,8 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     timerMode: row[8],
     estimatedDurationSeconds: row[9],
     taskId: row[15],
+    sessionEstimateChangeCount: row[16] || 0,
+    taskEstimateChangeCount: row[17] || 0,
     status: row[4] ? 'Completed' : 'Active'
   }));
 
@@ -156,9 +161,12 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   assert.equal(sessionRows.length, 1);
   assert.equal(sessionRows[0][0], 'session-one');
   assert.equal(sessionRows[0][15], 'task-one');
+  assert.equal(sessionRows[0][16], 0);
+  assert.equal(sessionRows[0][17], 0);
 
   sessionRows[0][4] = new Date('2026-12-16T08:20:00Z');
   sessionRows[0][5] = 20;
+  sessionRows[0][16] = 2;
   context.startSession_(firstSession);
   assert.equal(sessionRows.length, 1);
 
@@ -170,6 +178,8 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   assert.equal(sessionRows.length, 2);
   assert.notEqual(sessionRows[0][0], sessionRows[1][0]);
   assert.equal(sessionRows[0][15], sessionRows[1][15]);
+  assert.equal(sessionRows[1][16], 0);
+  assert.equal(sessionRows[1][17], 2);
   assert.equal(segmentRows.length, 2);
 
   assert.throws(
@@ -236,6 +246,7 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     startTime: '2026-12-16T08:00:00Z',
     endTime: '2026-12-16T08:20:00Z',
     durationMinutes: 20,
+    sessionEstimateChangeCount: 2,
     segments: [{
       startTime: '2026-12-16T08:00:00Z',
       endTime: '2026-12-16T08:20:00Z'
@@ -245,6 +256,8 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   assert.equal(sessionRows.length, 1);
   assert.equal(sessionRows[0][0], 'session-imported');
   assert.equal(sessionRows[0][15], 'task-shared');
+  assert.equal(sessionRows[0][16], 2);
+  assert.equal(sessionRows[0][17], 2);
   assert.equal(segmentRows.length, 1);
   assert.equal(segmentRows[0][0], 'session-imported');
 }

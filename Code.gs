@@ -42,7 +42,9 @@ const SESSION_HEADERS = [
   'Other Activities During Pauses (Minutes)',
   'Interruption Minutes',
   'Over/Under Estimate (Minutes)',
-  'Task ID'
+  'Task ID',
+  'Estimate Changes in Session',
+  'Estimate Changes for Task'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -235,6 +237,9 @@ function handleDashboardCategoryEdit_(event) {
 
 function startSession_(payload) {
   const sessionInput = validateSessionInput_(payload);
+  const requestedEstimateChangeCount = payload.sessionEstimateChangeCount === undefined
+    ? null
+    : validateEstimateChangeCount_(payload.sessionEstimateChangeCount);
   const sessionId = payload.sessionId === undefined
     ? Utilities.getUuid()
     : validateSessionId_(payload.sessionId);
@@ -259,9 +264,41 @@ function startSession_(payload) {
       if (existingSession.activity !== sessionInput.activity ||
           existingSession.category !== sessionInput.category ||
           (existingSession.timerMode || 'stopwatch') !== sessionInput.timerMode ||
-          estimatedSecondsForRecord_(existingSession) !== sessionInput.estimatedDurationSeconds ||
           existingSession.taskId !== taskId) {
         throw new Error('This request ID is already associated with a different session.');
+      }
+      const desiredEstimateChangeCount = requestedEstimateChangeCount === null
+        ? normalizeEstimateChangeCount_(existingSession.sessionEstimateChangeCount)
+        : requestedEstimateChangeCount;
+      if (existingSession.status === 'Completed' &&
+          (estimatedSecondsForRecord_(existingSession) !== sessionInput.estimatedDurationSeconds ||
+           desiredEstimateChangeCount !==
+             normalizeEstimateChangeCount_(existingSession.sessionEstimateChangeCount))) {
+        throw new Error('This request ID is already associated with a different session.');
+      }
+      if (estimatedSecondsForRecord_(existingSession) !== sessionInput.estimatedDurationSeconds ||
+          desiredEstimateChangeCount !==
+            normalizeEstimateChangeCount_(existingSession.sessionEstimateChangeCount)) {
+        sheet.getRange(existingSession.rowNumber, 8).setValue(
+          sessionInput.estimatedDurationMinutes === null
+            ? ''
+            : sessionInput.estimatedDurationMinutes
+        );
+        sheet.getRange(existingSession.rowNumber, 10).setValue(
+          sessionInput.estimatedDurationSeconds === null
+            ? ''
+            : sessionInput.estimatedDurationSeconds
+        );
+        sheet.getRange(existingSession.rowNumber, 17).setValue(desiredEstimateChangeCount);
+        writeSessionCalculatedFormulas_(sheet, existingSession.rowNumber, 1);
+        ensureSessionEstimateChangeCounts_(sheet, sheet.getLastRow());
+        SpreadsheetApp.flush();
+        const refreshedRecord = readSessionRecords_(sheet, segments)
+          .find(function (record) { return record.id === sessionId; });
+        return toSessionObject_(
+          refreshedRecord,
+          sessionSegmentsFor_(segments, sessionId)
+        );
       }
       return toSessionObject_(
         existingSession,
@@ -283,6 +320,9 @@ function startSession_(payload) {
       timerMode: sessionInput.timerMode,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
+      sessionEstimateChangeCount: requestedEstimateChangeCount === null
+        ? 0
+        : requestedEstimateChangeCount,
       startTime: startTime.toISOString(),
       endTime: null,
       durationMinutes: null,
@@ -290,6 +330,11 @@ function startSession_(payload) {
       status: 'Active'
     };
 
+    const taskEstimateChangeCount = records.reduce(function (total, record) {
+      return String(record.taskId) === taskId
+        ? total + normalizeEstimateChangeCount_(record.sessionEstimateChangeCount)
+        : total;
+    }, session.sessionEstimateChangeCount);
     sheet.appendRow([
       session.id,
       session.activity,
@@ -306,7 +351,9 @@ function startSession_(payload) {
       '',
       '',
       '',
-      session.taskId
+      session.taskId,
+      session.sessionEstimateChangeCount,
+      taskEstimateChangeCount
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -323,12 +370,71 @@ function startSession_(payload) {
       durationMinutes: '',
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
+      sessionEstimateChangeCount: session.sessionEstimateChangeCount,
+      taskEstimateChangeCount: taskEstimateChangeCount,
       timerMode: sessionInput.timerMode,
       taskId: taskId
     }), [{
       startTime: startTime,
       endTime: null
     }]);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSessionEstimate_(sessionId, requestedEstimateSeconds) {
+  validateSessionId_(sessionId);
+  const estimatedDurationSeconds = Number(requestedEstimateSeconds);
+  if (!Number.isInteger(estimatedDurationSeconds) ||
+      estimatedDurationSeconds < 1 ||
+      estimatedDurationSeconds > 24 * 60 * 60) {
+    throw new Error('Estimated duration must be from 1 second to 24 hours.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    backfillSessionSegments_(sheet, segmentsSheet);
+    const segments = readSessionSegments_(segmentsSheet);
+    const records = readSessionRecords_(sheet, segments);
+    const record = records.find(function (item) { return item.id === sessionId; });
+    if (!record) {
+      throw new Error('The requested session was not found.');
+    }
+    if (record.status === 'Active') {
+      throw new Error('Pause the session before changing its estimate.');
+    }
+
+    const previousEstimateSeconds = estimatedSecondsForRecord_(record);
+    if (previousEstimateSeconds === estimatedDurationSeconds) {
+      return toSessionObject_(
+        record,
+        sessionSegmentsFor_(segments, sessionId)
+      );
+    }
+
+    const sessionEstimateChangeCount =
+      normalizeEstimateChangeCount_(record.sessionEstimateChangeCount) +
+      (previousEstimateSeconds === null ? 0 : 1);
+    sheet.getRange(record.rowNumber, 8).setValue(
+      Math.floor(estimatedDurationSeconds / 60)
+    );
+    sheet.getRange(record.rowNumber, 10).setValue(estimatedDurationSeconds);
+    sheet.getRange(record.rowNumber, 17).setValue(sessionEstimateChangeCount);
+    writeSessionCalculatedFormulas_(sheet, record.rowNumber, 1);
+    ensureSessionEstimateChangeCounts_(sheet, sheet.getLastRow());
+    SpreadsheetApp.flush();
+
+    const updatedRecord = readSessionRecords_(sheet, segments)
+      .find(function (item) { return item.id === sessionId; });
+    return toSessionObject_(
+      updatedRecord,
+      sessionSegmentsFor_(segments, sessionId)
+    );
   } finally {
     lock.releaseLock();
   }
@@ -468,14 +574,8 @@ function deleteCompletedSessions_(sessionIds) {
     const missingSessionIds = uniqueIds.filter(function (sessionId) {
       return !recognizedSessionIds.has(sessionId);
     });
-    if (missingSessionIds.length > 0) {
-      throw new Error(
-        'Some sessions were not found in the Google Sheet or Deleted Backup: ' +
-          missingSessionIds.join(', ')
-      );
-    }
 
-    const sessionIdSet = new Set(uniqueIds);
+    const sessionIdSet = new Set(recognizedSessionIds);
     const segmentRowsToDelete = segmentRecords
       .filter(function (segment) { return sessionIdSet.has(segment.sessionId); })
       .map(function (segment) { return segment.rowNumber; });
@@ -526,9 +626,14 @@ function deleteCompletedSessions_(sessionIds) {
       sessionsSheet,
       sessionRowsToDelete
     );
+    ensureSessionEstimateChangeCounts_(sessionsSheet, sessionsSheet.getLastRow());
 
     SpreadsheetApp.flush();
-    return { deletedCount: recognizedSessionIds.size };
+    return {
+      // Keep older clients compatible: every unique request is now reconciled.
+      deletedCount: uniqueIds.length,
+      alreadyAbsentCount: missingSessionIds.length
+    };
   } finally {
     lock.releaseLock();
   }
@@ -705,6 +810,8 @@ function getDeletedSessions_() {
         ? null
         : Number(values[9]),
       taskId: values[15] || values[0],
+      sessionEstimateChangeCount: normalizeEstimateChangeCount_(values[16]),
+      taskEstimateChangeCount: normalizeEstimateChangeCount_(values[17]),
       status: 'Completed',
       segments: (segmentRowsById.get(String(values[0])) || []).map(function (segment) {
         return { startTime: segment[2], endTime: segment[3] };
@@ -784,6 +891,11 @@ function mutateDeletedBackupSessions_(sessionIds, restore) {
       sessionRowsById.forEach(function (backup, sessionId) {
         if (!existingSessionIds.has(sessionId)) {
           const sessionValues = restoreBackupRow_(backup.row[4], [3, 4, 6]);
+          while (sessionValues.length < SESSION_HEADERS.length) {
+            sessionValues.push('');
+          }
+          sessionValues[16] = normalizeEstimateChangeCount_(sessionValues[16]);
+          sessionValues[17] = normalizeEstimateChangeCount_(sessionValues[17]);
           const sessionRow = sessionsSheet.getLastRow() + 1;
           sessionsSheet.getRange(sessionRow, 1, 1, SESSION_HEADERS.length)
             .setValues([sessionValues]);
@@ -855,6 +967,7 @@ function mutateDeletedBackupSessions_(sessionIds, restore) {
           });
         }
       });
+      ensureSessionEstimateChangeCounts_(sessionsSheet, sessionsSheet.getLastRow());
     }
 
     deleteRowsInBatches_(
@@ -996,6 +1109,7 @@ function deleteCompletedSessionInterval_(sessionId, requestedStart, requestedEnd
     if (!target) {
       if (sessionSegments.length === 0) {
         deleteRowsInBatches_(sessionsSheet, [record.rowNumber]);
+        ensureSessionEstimateChangeCounts_(sessionsSheet, sessionsSheet.getLastRow());
         deleteSleepRecordsForSession_(sessionId);
         SpreadsheetApp.flush();
         return { deleted: true, session: null };
@@ -1042,6 +1156,7 @@ function deleteCompletedSessionInterval_(sessionId, requestedStart, requestedEnd
     );
     if (remainingSegments.length === 0) {
       deleteRowsInBatches_(sessionsSheet, [record.rowNumber]);
+      ensureSessionEstimateChangeCounts_(sessionsSheet, sessionsSheet.getLastRow());
       deleteSleepRecordsForSession_(sessionId);
       SpreadsheetApp.flush();
       return { deleted: true, session: null };
@@ -1163,6 +1278,8 @@ function readSessionRecords_(sheet, sessionSegments) {
         estimatedDurationMinutes: values[7],
         timerMode: values[8],
         estimatedDurationSeconds: values[9],
+        sessionEstimateChangeCount: values[16],
+        taskEstimateChangeCount: values[17],
         taskId: values[15] === '' || values[15] === null || values[15] === undefined
           ? String(values[0])
           : String(values[15]),
@@ -1256,6 +1373,12 @@ function toSessionObject_(record, sessionSegments) {
     durationMinutes: durationMinutes,
     estimatedDurationMinutes: estimatedDurationMinutes,
     estimatedDurationSeconds: estimatedDurationSeconds,
+    sessionEstimateChangeCount: normalizeEstimateChangeCount_(
+      record.sessionEstimateChangeCount
+    ),
+    taskEstimateChangeCount: normalizeEstimateChangeCount_(
+      record.taskEstimateChangeCount
+    ),
     timerMode: record.timerMode === 'timer' ? 'timer' : 'stopwatch',
     interruptionMinutes: Math.max(0, totalElapsedMilliseconds / 60000 - (durationMinutes || 0)),
     date: date,
@@ -1377,8 +1500,46 @@ function getSessionsSheet_() {
     sheet.getRange('D:E').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     writeSessionCalculatedFormulas_(sheet, 2, lastRow - 1);
     backfillSessionTaskIDs_(sheet, lastRow);
+    ensureSessionEstimateChangeCounts_(sheet, lastRow);
   }
   return sheet;
+}
+
+function ensureSessionEstimateChangeCounts_(sheet, lastRow) {
+  const rowCount = lastRow - 1;
+  if (rowCount <= 0) {
+    return;
+  }
+
+  const sessionIds = sheet.getRange(2, 1, rowCount, 1).getValues();
+  const taskIds = sheet.getRange(2, 16, rowCount, 1).getValues();
+  const storedCounts = sheet.getRange(2, 17, rowCount, 1).getValues();
+  const taskTotals = new Map();
+  const sessionCounts = storedCounts.map(function (row, index) {
+    const count = normalizeEstimateChangeCount_(row[0]);
+    const taskId = String(taskIds[index][0] || sessionIds[index][0]);
+    taskTotals.set(taskId, (taskTotals.get(taskId) || 0) + count);
+    return count;
+  });
+  const values = sessionCounts.map(function (sessionCount, index) {
+    const taskId = String(taskIds[index][0] || sessionIds[index][0]);
+    return [sessionCount, taskTotals.get(taskId) || 0];
+  });
+  sheet.getRange(2, 17, rowCount, 2).setValues(values);
+  sheet.getRange(2, 17, rowCount, 2).setNumberFormat('0');
+}
+
+function normalizeEstimateChangeCount_(value) {
+  const count = Number(value);
+  return Number.isInteger(count) && count >= 0 ? count : 0;
+}
+
+function validateEstimateChangeCount_(value) {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 0) {
+    throw new Error('Estimate change counts must be non-negative whole numbers.');
+  }
+  return count;
 }
 
 function backfillSessionTaskIDs_(sheet, lastRow) {

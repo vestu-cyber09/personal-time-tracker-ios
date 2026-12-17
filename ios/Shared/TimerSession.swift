@@ -194,6 +194,11 @@ enum TimerCountdownTimeline {
             endDate.addingTimeInterval(1)
         ]
     }
+
+    static func activityStaleDate(isPaused: Bool, countdownEndDate: Date?) -> Date? {
+        guard !isPaused else { return nil }
+        return countdownEndDate
+    }
 }
 
 enum TimerDisplayMode {
@@ -226,6 +231,8 @@ struct TrackedSession: Codable, Identifiable {
     let timerMode: SessionTimerMode
     let estimatedDurationMinutes: Int?
     let estimatedDurationSeconds: Int?
+    var sessionEstimateChangeCount: Int
+    var taskEstimateChangeCount: Int
     var endedAt: Date?
     var elapsedBeforePause: TimeInterval
     var lastResumedAt: Date?
@@ -253,6 +260,8 @@ struct TrackedSession: Codable, Identifiable {
         timerMode: SessionTimerMode = .stopwatch,
         estimatedDurationMinutes: Int? = nil,
         estimatedDurationSeconds: Int? = nil,
+        sessionEstimateChangeCount: Int = 0,
+        taskEstimateChangeCount: Int = 0,
         endedAt: Date? = nil,
         elapsedBeforePause: TimeInterval = 0,
         lastResumedAt: Date? = nil,
@@ -269,6 +278,8 @@ struct TrackedSession: Codable, Identifiable {
             estimatedDurationMinutes.map { $0 * 60 }
         self.estimatedDurationMinutes = estimatedDurationMinutes ??
             estimatedDurationSeconds.map { $0 / 60 }
+        self.sessionEstimateChangeCount = max(0, sessionEstimateChangeCount)
+        self.taskEstimateChangeCount = max(0, taskEstimateChangeCount)
         self.endedAt = endedAt
         self.elapsedBeforePause = elapsedBeforePause
         self.lastResumedAt = lastResumedAt
@@ -382,6 +393,8 @@ struct TrackedSession: Codable, Identifiable {
         case timerMode
         case estimatedDurationMinutes
         case estimatedDurationSeconds
+        case sessionEstimateChangeCount
+        case taskEstimateChangeCount
         case endedAt
         case elapsedBeforePause
         case lastResumedAt
@@ -401,6 +414,14 @@ struct TrackedSession: Codable, Identifiable {
         let preciseSeconds = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationSeconds)
         estimatedDurationSeconds = preciseSeconds ?? legacyMinutes.map { $0 * 60 }
         estimatedDurationMinutes = legacyMinutes ?? preciseSeconds.map { $0 / 60 }
+        sessionEstimateChangeCount = max(
+            0,
+            try values.decodeIfPresent(Int.self, forKey: .sessionEstimateChangeCount) ?? 0
+        )
+        taskEstimateChangeCount = max(
+            0,
+            try values.decodeIfPresent(Int.self, forKey: .taskEstimateChangeCount) ?? 0
+        )
         endedAt = try values.decodeIfPresent(Date.self, forKey: .endedAt)
         elapsedBeforePause = try values.decodeIfPresent(TimeInterval.self, forKey: .elapsedBeforePause) ?? 0
         lastResumedAt = try values.decodeIfPresent(Date.self, forKey: .lastResumedAt)
@@ -517,6 +538,7 @@ enum TimerSyncActionType: String, Codable {
     case pause
     case resume
     case stop
+    case updateEstimate
 }
 
 struct TimerSyncAction: Codable, Identifiable {
@@ -524,6 +546,7 @@ struct TimerSyncAction: Codable, Identifiable {
     let type: TimerSyncActionType
     let sessionID: String
     let timestamp: Date
+    var estimatedDurationSeconds: Int? = nil
 }
 
 struct SessionIntervalDeletion: Codable, Identifiable, Equatable {

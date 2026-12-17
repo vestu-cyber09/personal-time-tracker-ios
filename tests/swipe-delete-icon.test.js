@@ -25,4 +25,15 @@ const rowContent = source.slice(
 
 assert.match(rowContent, /RoundedRectangle\(cornerRadius: 16, style: \.continuous\)/);
 
-console.log('Swipe delete appearance tests passed.');
+const appDirectory = path.join(__dirname, '..', 'ios', 'App');
+const trailingSwipeDeleteImplementations = fs.readdirSync(appDirectory)
+  .filter((file) => file.endsWith('.swift'))
+  .flatMap((file) => {
+    const appSource = fs.readFileSync(path.join(appDirectory, file), 'utf8');
+    const matches = appSource.match(/\.swipeActions\(edge: \.trailing/g) || [];
+    return matches.map(() => file);
+  });
+
+assert.deepEqual(trailingSwipeDeleteImplementations, ['TrackerDashboardViews.swift']);
+
+console.log('Global swipe delete appearance tests passed.');

@@ -8,11 +8,17 @@ const source = fs.readFileSync(
 );
 
 assert.match(source, /if activeSession\.isPaused \{\s*Button[\s\S]*EstimateProgressPreview/);
-assert.match(source, /Circle\(\)[\s\S]*?\.trim\(from: 0, to: progress\)/);
-assert.match(source, /title: "Total duration"/);
-assert.match(source, /title: "Estimated duration"/);
-assert.match(source, /title: overEstimateBy == nil \? "Remaining time" : "Over estimate"/);
+assert.match(source, /private struct EstimateProgressBar: View/);
+assert.match(source, /\.frame\(height: 30\)/);
+assert.match(source, /private var estimateCard: some View/);
+assert.match(
+  source,
+  /private var estimateCard: some View \{[\s\S]*?Text\("Estimate"\)[\s\S]*?EstimateProgressBar\(/
+);
+assert.match(source, /accessibilityDescription: .*progressPercent.*completed/);
+assert.doesNotMatch(source, /EstimateProgressMetric|pickerStyle\(\.segmented\)|\.trim\(from: 0, to: selectedProgress\)/);
+assert.doesNotMatch(source, /Time left to reach estimate|Time beyond estimate/);
 assert.match(source, /NavigationLink\(destination: editDestination\)/);
 assert.match(source, /store\.updateActiveSessionEstimate\(estimateSeconds\)/);
 
-console.log('Paused estimate progress tests passed.');
+console.log('Paused estimate simplicity tests passed.');
