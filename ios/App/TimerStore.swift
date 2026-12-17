@@ -11,6 +11,9 @@ struct SessionContinuationRequest: Identifiable {
 
 @MainActor
 final class TimerStore: ObservableObject {
+    private static let estimateAutoPauseHandledSessionIDKey =
+        "timerEstimateAutoPauseHandledSessionID"
+
     @Published private(set) var sessions: [TrackedSession] = []
     @Published private(set) var pendingSessionDeletionIDs = Set<String>()
     @Published private(set) var pendingIntervalDeletionKeys = Set<String>()
@@ -27,6 +30,7 @@ final class TimerStore: ObservableObject {
             } else {
                 estimateMonitorTask?.cancel()
                 estimateMonitorTask = nil
+                automaticEstimateTransitionSessionID = nil
             }
             synchronizeLiveActivityStopwatchRefresh()
         }
@@ -60,6 +64,7 @@ final class TimerStore: ObservableObject {
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
     private var estimateMonitorTask: Task<Void, Never>?
+    private var automaticEstimateTransitionSessionID: String?
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
     private var liveActivityStopwatchRefreshGeneration = UUID()
     private var sessionDeletionTask: Task<Void, Never>?
@@ -90,8 +95,9 @@ final class TimerStore: ObservableObject {
             recentlyDeletedSessions = try result.sessions.map {
                 try makeTrackedSession(from: $0)
             }
-            recentlyDeletedDates = result.sessions.compactMap {
-                parseISO8601($0.backedUpAt)
+            recentlyDeletedDates = result.sessions.compactMap { session in
+                guard let backedUpAt = session.backedUpAt else { return nil }
+                return parseISO8601(backedUpAt)
             }
         } catch {
             recentlyDeletedLoadError =
@@ -220,8 +226,10 @@ final class TimerStore: ObservableObject {
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
-            estimateMonitorTask?.cancel()
-            estimateMonitorTask = nil
+            if automaticEstimateTransitionSessionID != activeSession?.id {
+                estimateMonitorTask?.cancel()
+                estimateMonitorTask = nil
+            }
             foregroundSyncGeneration = UUID()
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
@@ -354,6 +362,9 @@ final class TimerStore: ObservableObject {
             return
         }
         guard session.estimatedDurationSeconds != estimatedDurationSeconds else { return }
+        UserDefaults.standard.removeObject(
+            forKey: Self.estimateAutoPauseHandledSessionIDKey
+        )
 
         let sessionEstimateChangeCount = session.sessionEstimateChangeCount +
             (session.estimatedDurationSeconds == nil ? 0 : 1)
@@ -976,7 +987,10 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    func togglePause(at date: Date = Date()) async {
+    func togglePause(
+        at date: Date = Date(),
+        synchronizeAfter: Bool = true
+    ) async {
         guard let session = activeSession,
               let sessionID = UUID(uuidString: session.id) else {
             errorMessage = "There is no running timer to pause or resume."
@@ -996,7 +1010,11 @@ final class TimerStore: ObservableObject {
             if let message = result.notificationResult.noticeMessage {
                 errorMessage = message
             }
-            await synchronize()
+            if synchronizeAfter {
+                await synchronize()
+            } else {
+                Task { await self.synchronize() }
+            }
         } catch {
             refreshFromPersistence()
             errorMessage = error.localizedDescription
@@ -1421,7 +1439,7 @@ final class TimerStore: ObservableObject {
             guard let start = parseISO8601(segment.startTime) else {
                 throw GoogleAppsScriptClientError.invalidResponse
             }
-            if let endString = segment.endTime {
+            if let endString = segment.endTime, !endString.isEmpty {
                 guard let end = parseISO8601(endString) else {
                     throw GoogleAppsScriptClientError.invalidResponse
                 }
@@ -1467,7 +1485,7 @@ final class TimerStore: ObservableObject {
             guard let start = parseISO8601(segment.startTime) else {
                 throw GoogleAppsScriptClientError.invalidResponse
             }
-            if let endString = segment.endTime {
+            if let endString = segment.endTime, !endString.isEmpty {
                 guard let end = parseISO8601(endString) else {
                     throw GoogleAppsScriptClientError.invalidResponse
                 }
@@ -1724,44 +1742,113 @@ final class TimerStore: ObservableObject {
     }
 
     private func startEstimateMonitor(for session: TrackedSession) {
+        if automaticEstimateTransitionSessionID == session.id {
+            return
+        }
+        automaticEstimateTransitionSessionID = nil
         estimateMonitorTask?.cancel()
         estimateMonitorTask = nil
         guard isAppForeground,
               !session.isPaused,
-              session.estimatedDurationSeconds != nil else {
+              let estimate = session.estimatedDurationSeconds,
+              UserDefaults.standard.string(
+                forKey: Self.estimateAutoPauseHandledSessionIDKey
+              ) != session.id,
+              let estimateDeadline = estimateDeadline(for: session) else {
             return
         }
 
+        let pauseAt = estimateDeadline.addingTimeInterval(0.1)
+        let resumeAt = estimateDeadline.addingTimeInterval(0.3)
         estimateMonitorTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self,
-                      let currentSession = self.activeSession,
-                      currentSession.id == session.id,
-                      !currentSession.isPaused,
-                      let currentEstimate = currentSession.estimatedDurationSeconds else {
-                    return
-                }
-
-                let elapsed = currentSession.elapsed(at: Date())
-                if elapsed >= TimeInterval(currentEstimate) {
-                    let segmentStartedAt = currentSession.segments.last(where: {
-                        $0.endedAt == nil
-                    })?.startedAt ?? currentSession.lastResumedAt ?? currentSession.startedAt
-                    let remaining = TimeInterval(currentEstimate) -
-                        currentSession.elapsedBeforePause
-                    await self.togglePause(
-                        at: segmentStartedAt.addingTimeInterval(max(0, remaining))
-                    )
-                    return
-                }
-
+            let delay = pauseAt.timeIntervalSinceNow
+            if delay > 0 {
                 do {
-                    try await Task.sleep(nanoseconds: 250_000_000)
+                    try await Task.sleep(
+                        nanoseconds: UInt64(delay * 1_000_000_000)
+                    )
                 } catch {
                     return
                 }
             }
+            guard let self,
+                  !Task.isCancelled,
+                  self.isAppForeground,
+                  let currentSession = self.activeSession,
+                  currentSession.id == session.id,
+                  !currentSession.isPaused,
+                  currentSession.elapsed(at: Date()) >=
+                    TimeInterval(estimate) + 0.1 else {
+                return
+            }
+            await self.autoPauseAndResumeAtEstimate(
+                sessionID: session.id,
+                pauseAt: pauseAt,
+                resumeAt: resumeAt
+            )
         }
+    }
+
+    private func estimateDeadline(for session: TrackedSession) -> Date? {
+        guard let estimate = session.estimatedDurationSeconds else { return nil }
+        let segmentStartedAt = session.segments.last(where: {
+            $0.endedAt == nil
+        })?.startedAt ?? session.lastResumedAt ?? session.startedAt
+        let remaining = TimeInterval(estimate) - session.elapsedBeforePause
+        return segmentStartedAt.addingTimeInterval(max(0, remaining))
+    }
+
+    private func autoPauseAndResumeAtEstimate(
+        sessionID: String,
+        pauseAt: Date,
+        resumeAt: Date
+    ) async {
+        automaticEstimateTransitionSessionID = sessionID
+        await togglePause(at: pauseAt, synchronizeAfter: false)
+
+        guard activeSession?.id == sessionID else {
+            automaticEstimateTransitionSessionID = nil
+            estimateMonitorTask = nil
+            return
+        }
+        guard activeSession?.isPaused == true else {
+            UserDefaults.standard.set(
+                sessionID,
+                forKey: Self.estimateAutoPauseHandledSessionIDKey
+            )
+            automaticEstimateTransitionSessionID = nil
+            estimateMonitorTask = nil
+            return
+        }
+
+        let delay = resumeAt.timeIntervalSinceNow
+        if delay > 0 {
+            do {
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            } catch {
+                automaticEstimateTransitionSessionID = nil
+                estimateMonitorTask = nil
+                return
+            }
+        }
+
+        guard activeSession?.id == sessionID,
+              activeSession?.isPaused == true else {
+            UserDefaults.standard.set(
+                sessionID,
+                forKey: Self.estimateAutoPauseHandledSessionIDKey
+            )
+            automaticEstimateTransitionSessionID = nil
+            estimateMonitorTask = nil
+            return
+        }
+        UserDefaults.standard.set(
+            sessionID,
+            forKey: Self.estimateAutoPauseHandledSessionIDKey
+        )
+        await togglePause(at: resumeAt, synchronizeAfter: false)
+        automaticEstimateTransitionSessionID = nil
+        estimateMonitorTask = nil
     }
 
     private func endLiveActivity(for session: TrackedSession) async {

@@ -31,15 +31,47 @@ struct DeletedCloudSession: Decodable, Identifiable {
     let sessionEstimateChangeCount: Int?
     let taskEstimateChangeCount: Int?
     let timerMode: String?
-    let status: String
     let segments: [CloudSessionSegment]
-    let backedUpAt: String
-    let expiresAt: String
+    let backedUpAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case taskId
+        case activity
+        case category
+        case startTime
+        case endTime
+        case durationMinutes
+        case estimatedDurationMinutes
+        case estimatedDurationSeconds
+        case sessionEstimateChangeCount
+        case taskEstimateChangeCount
+        case timerMode
+        case segments
+        case backedUpAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        taskId = try values.decodeIfPresent(String.self, forKey: .taskId)
+        activity = try values.decode(String.self, forKey: .activity)
+        category = try values.decode(String.self, forKey: .category)
+        startTime = try values.decode(String.self, forKey: .startTime)
+        endTime = try values.decodeIfPresent(String.self, forKey: .endTime)
+        durationMinutes = try values.decodeIfPresent(Double.self, forKey: .durationMinutes)
+        estimatedDurationMinutes = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationMinutes)
+        estimatedDurationSeconds = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationSeconds)
+        sessionEstimateChangeCount = try values.decodeIfPresent(Int.self, forKey: .sessionEstimateChangeCount)
+        taskEstimateChangeCount = try values.decodeIfPresent(Int.self, forKey: .taskEstimateChangeCount)
+        timerMode = try values.decodeIfPresent(String.self, forKey: .timerMode)
+        segments = try values.decodeIfPresent([CloudSessionSegment].self, forKey: .segments) ?? []
+        backedUpAt = try values.decodeIfPresent(String.self, forKey: .backedUpAt)
+    }
 }
 
 struct DeletedSessionsData: Decodable {
     let sessions: [DeletedCloudSession]
-    let serverTime: String
 }
 
 struct DeletedSessionsMutationResult: Decodable {

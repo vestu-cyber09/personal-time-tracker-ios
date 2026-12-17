@@ -62,6 +62,7 @@ struct CategoryOutlineBadge: View {
                     .stroke(color, lineWidth: 1)
             }
             .fixedSize()
+            .scaleEffect(0.9)
     }
 }
 
@@ -4255,24 +4256,30 @@ struct SleepTrackerView: View {
 
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
+    @ScaledMetric(relativeTo: .title3) private var title3Size: CGFloat = 16
+    @ScaledMetric(relativeTo: .headline) private var headlineSize: CGFloat = 13.6
+    @ScaledMetric(relativeTo: .subheadline) private var subheadlineSize: CGFloat = 12
+    @ScaledMetric(relativeTo: .title2) private var title2Size: CGFloat = 17.6
+
+    private let settingsScale: CGFloat = 0.8
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 18 * settingsScale) {
                     settingsCard {
-                        HStack(alignment: .top, spacing: 14) {
+                        HStack(alignment: .top, spacing: 14 * settingsScale) {
                             Image(systemName: "tablecells")
-                                .font(.system(size: 26, weight: .semibold))
+                                .font(.system(size: 26 * settingsScale, weight: .semibold))
                                 .foregroundStyle(.green)
-                                .frame(width: 48, height: 48)
-                                .background(Color.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+                                .frame(width: 48 * settingsScale, height: 48 * settingsScale)
+                                .background(Color.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 12 * settingsScale))
 
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 4 * settingsScale) {
                                 Text("Google Sheets Sync")
-                                    .font(.title3.weight(.bold))
+                                    .font(.system(size: title3Size, weight: .bold))
                                 Text("Keep your data backed up and in sync.")
-                                    .font(.subheadline)
+                                    .font(.system(size: subheadlineSize))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -4280,18 +4287,18 @@ struct TrackerSettingsView: View {
                         Divider()
 
                         if store.isSignedIn {
-                            HStack(alignment: .top, spacing: 14) {
+                            HStack(alignment: .top, spacing: 14 * settingsScale) {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .font(.title2)
+                                    .font(.system(size: title2Size))
                                     .foregroundStyle(.green)
-                                    .frame(width: 48, height: 48)
+                                    .frame(width: 48 * settingsScale, height: 48 * settingsScale)
                                     .background(Color.green.opacity(0.16), in: Circle())
 
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 4 * settingsScale) {
                                     Text(store.accountEmail ?? "Signed in with Google")
-                                        .font(.headline)
+                                        .font(.system(size: headlineSize, weight: .semibold))
                                     Text(store.syncMessage)
-                                        .font(.subheadline)
+                                        .font(.system(size: subheadlineSize))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(2)
                                 }
@@ -4318,13 +4325,16 @@ struct TrackerSettingsView: View {
                             }
                         } else {
                             Text("Sign in with the Google account that owns this tracker.")
-                                .font(.subheadline)
+                                .font(.system(size: subheadlineSize))
                                 .foregroundStyle(.secondary)
 
                             Button("Sign in with Google") {
                                 store.signIn()
                             }
                             .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
 
                         Divider()
@@ -4332,52 +4342,52 @@ struct TrackerSettingsView: View {
                         NavigationLink {
                             RecentlyDeletedView(store: store)
                         } label: {
-                            HStack(alignment: .center, spacing: 14) {
+                            HStack(alignment: .center, spacing: 14 * settingsScale) {
                                 Image(systemName: "trash")
-                                    .font(.system(size: 26, weight: .regular))
+                                    .font(.system(size: 26 * settingsScale, weight: .regular))
                                     .foregroundStyle(.red)
-                                    .frame(width: 48, height: 48)
+                                    .frame(width: 48 * settingsScale, height: 48 * settingsScale)
 
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 4 * settingsScale) {
                                     Text("Recently Deleted")
-                                        .font(.headline)
+                                        .font(.system(size: headlineSize, weight: .semibold))
                                     Text("View and restore deleted sessions.")
-                                        .font(.subheadline)
+                                        .font(.system(size: subheadlineSize))
                                         .foregroundStyle(.secondary)
                                 }
-                                Spacer(minLength: 8)
+                                Spacer(minLength: 8 * settingsScale)
                                 Text("\(store.recentlyDeletedSessions.count)")
-                                    .font(.headline.monospacedDigit())
+                                    .font(.system(size: headlineSize, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(.red)
-                                    .frame(width: 42, height: 42)
+                                    .frame(width: 42 * settingsScale, height: 42 * settingsScale)
                                     .background(Color.red.opacity(0.16), in: Circle())
                             }
-                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
 
                     settingsCard {
-                        HStack(alignment: .top, spacing: 14) {
+                        HStack(alignment: .top, spacing: 14 * settingsScale) {
                             Image(systemName: "info.circle")
-                                .font(.title2)
+                                .font(.system(size: title2Size))
                                 .foregroundStyle(.secondary)
 
-                            VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 10 * settingsScale) {
                                 Text("How sync works")
-                                    .font(.title3.weight(.bold))
+                                    .font(.system(size: title3Size, weight: .bold))
                                 Text("Timer actions sync to Google Sheets when saved. While Truth is open, the active duration refreshes about every minute; while it is closed, Apps Script refreshes the saved duration about every 10 minutes. Changes still waiting on your iPhone sync when you next open Truth.")
-                                    .font(.subheadline)
+                                    .font(.system(size: subheadlineSize))
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 16 * settingsScale)
+                .padding(.top, 12 * settingsScale)
+                .padding(.bottom, 24 * settingsScale)
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
@@ -4392,13 +4402,13 @@ struct TrackerSettingsView: View {
     private func settingsCard<Content: View>(
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16 * settingsScale) {
             content()
         }
-        .padding(20)
+        .padding(20 * settingsScale)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 20 * settingsScale, style: .continuous))
     }
 
     private func settingsAction(
@@ -4408,17 +4418,17 @@ struct TrackerSettingsView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 14 * settingsScale) {
                 Image(systemName: systemImage)
-                    .font(.title2)
+                    .font(.system(size: title2Size))
                     .foregroundStyle(foreground)
-                    .frame(width: 48, height: 48)
+                    .frame(width: 48 * settingsScale, height: 48 * settingsScale)
                 Text(title)
-                    .font(.headline)
+                    .font(.system(size: headlineSize, weight: .semibold))
                     .foregroundStyle(foreground)
                 Spacer()
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

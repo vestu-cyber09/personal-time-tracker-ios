@@ -42,7 +42,16 @@ assert.match(
   /style == \.vibrationTwo \? \.heavy : \.medium/
 );
 assert.match(alarmServiceSource, /impactOccurred\(intensity: 1\)/);
-assert.match(timerStoreSource, /await self\.togglePause\(\s*at:/);
+assert.match(timerStoreSource, /let pauseAt = estimateDeadline\.addingTimeInterval\(0\.1\)/);
+assert.match(timerStoreSource, /let resumeAt = estimateDeadline\.addingTimeInterval\(0\.3\)/);
+assert.match(
+  timerStoreSource,
+  /await togglePause\(at: pauseAt, synchronizeAfter: false\)/
+);
+assert.match(
+  timerStoreSource,
+  /await togglePause\(at: resumeAt, synchronizeAfter: false\)/
+);
 assert.doesNotMatch(timerStoreSource, /triggerCompletionAlert/);
 assert.doesNotMatch(timerStoreSource, /TimerAlarmNotifications\.schedule/);
 assert.doesNotMatch(source, /TimerAlarmNotifications\.schedule/);

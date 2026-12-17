@@ -1,5 +1,6 @@
 import GoogleSignIn
 import SwiftUI
+import UIKit
 
 private struct ActivityFieldFramePreferenceKey: PreferenceKey {
     static var defaultValue = CGRect.zero
@@ -113,6 +114,10 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         Int((progress * 100).rounded(.down))
     }
 
+    private var remaining: TimeInterval? {
+        estimate.map { max(0, $0 - elapsed) }
+    }
+
     private var overEstimateBy: TimeInterval? {
         guard let estimate, elapsed > estimate else { return nil }
         return elapsed - estimate
@@ -121,7 +126,43 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                estimateCard
+                overviewCard
+
+                VStack(spacing: 0) {
+                    metricRow(
+                        symbol: "stopwatch",
+                        title: "Total duration",
+                        subtitle: "Time spent so far",
+                        value: TimerClockFormatter.string(from: elapsed)
+                    )
+
+                    Divider()
+
+                    metricRow(
+                        symbol: "flag",
+                        title: "Estimated duration",
+                        subtitle: "Your planned time",
+                        value: estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set"
+                    )
+
+                    Divider()
+
+                    metricRow(
+                        symbol: "hourglass",
+                        title: overEstimateBy == nil ? "Remaining time" : "Over estimate",
+                        subtitle: overEstimateBy == nil
+                            ? "Time left to reach estimate"
+                            : "Time beyond estimate",
+                        value: overEstimateBy.map { TimerClockFormatter.string(from: $0) }
+                            ?? remaining.map { TimerClockFormatter.string(from: $0) }
+                            ?? "—"
+                    )
+                }
+                .padding(.horizontal, 14)
+                .background(
+                    TrackerTheme.surface,
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
 
                 NavigationLink(destination: editDestination) {
                     Label("Edit estimate", systemImage: "pencil")
@@ -144,40 +185,117 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         }
     }
 
-    private var estimateCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Estimate")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text(estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
+    private var overviewCard: some View {
+        HStack(spacing: 16) {
+            ZStack {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.2), lineWidth: 12)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(
+                        TrackerTheme.accent,
+                        style: StrokeStyle(lineWidth: 12, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
 
-            if estimate != nil {
-                EstimateProgressBar(
-                    progress: progress,
-                    label: "\(progressPercent)%",
-                    accessibilityDescription: "\(progressPercent)% completed"
-                )
-                if let overEstimateBy {
-                    Text("Over by \(TimerClockFormatter.string(from: overEstimateBy))")
-                        .font(.caption)
+                VStack(spacing: 2) {
+                    Text(estimate == nil ? "—" : "\(progressPercent)%")
+                        .font(.title2.weight(.bold))
+                        .monospacedDigit()
+                    Text(estimate == nil ? "No estimate" : "Completed")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-            } else {
-                Text("Set an estimate to track progress.")
+            }
+            .frame(width: 116, height: 116)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                estimate == nil ? "No estimate set" : "\(progressPercent) percent completed"
+            )
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.1))
+                .frame(width: 1, height: 112)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Estimated")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Text(estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set")
+                    .font(.title3.weight(.bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+
+                metricLegend(
+                    title: "Used",
+                    value: TimerClockFormatter.string(from: elapsed),
+                    color: TrackerTheme.accent
+                )
+                metricLegend(
+                    title: overEstimateBy == nil ? "Left" : "Over",
+                    value: overEstimateBy.map { TimerClockFormatter.string(from: $0) }
+                        ?? remaining.map { TimerClockFormatter.string(from: $0) }
+                        ?? "—",
+                    color: overEstimateBy == nil ? Color.gray : Color.orange
+                )
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(16)
         .background(
             TrackerTheme.surface,
             in: RoundedRectangle(cornerRadius: 18, style: .continuous)
         )
+    }
+
+    private func metricLegend(title: String, value: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(.caption.weight(.medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+
+    private func metricRow(
+        symbol: String,
+        title: String,
+        subtitle: String,
+        value: String
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(TrackerTheme.accent)
+                .frame(width: 36, height: 36)
+                .background(
+                    TrackerTheme.accent.opacity(0.14),
+                    in: RoundedRectangle(cornerRadius: 10)
+                )
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.vertical, 11)
     }
 }
 
@@ -1141,89 +1259,142 @@ struct TimerView: View {
         }
     }
 
-    private struct DurationWheel: View {
+    private struct DurationWheel: UIViewRepresentable {
         @Binding var hours: Int
         @Binding var minutes: Int
         @Binding var seconds: Int
 
-        var body: some View {
-            HStack(spacing: 0) {
-                HStack(spacing: 2) {
-                    Spacer(minLength: 0)
-                    Picker("Hours", selection: $hours) {
-                        ForEach(0...24, id: \.self) { hour in
-                            Text("\(hour)")
-                                .font(.body.weight(.semibold))
-                                .tag(hour)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.wheel)
-                    .accessibilityLabel("Hours")
-                    .frame(width: 56)
-                    Text("hours")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity)
-                .onChange(of: hours) { newHours in
-                    if newHours == 24 {
-                        minutes = 0
-                        seconds = 0
-                    }
-                }
+        func makeCoordinator() -> Coordinator {
+            Coordinator(self)
+        }
 
-                HStack(spacing: 2) {
-                    Spacer(minLength: 0)
-                    Picker("Minutes", selection: $minutes) {
-                        ForEach(0..<60, id: \.self) { minute in
-                            Text("\(minute)")
-                                .font(.body.weight(.semibold))
-                                .tag(minute)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.wheel)
-                    .accessibilityLabel("Minutes")
-                    .frame(width: 56)
-                    .disabled(hours == 24)
-                    Text("min")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity)
+        func makeUIView(context: Context) -> UIPickerView {
+            let picker = UIPickerView()
+            picker.dataSource = context.coordinator
+            picker.delegate = context.coordinator
+            picker.backgroundColor = .clear
+            picker.accessibilityLabel = "Duration"
+            picker.showsSelectionIndicator = true
+            selectCurrentValues(in: picker)
+            return picker
+        }
 
-                HStack(spacing: 2) {
-                    Spacer(minLength: 0)
-                    Picker("Seconds", selection: $seconds) {
-                        ForEach(0..<60, id: \.self) { second in
-                            Text("\(second)")
-                                .font(.body.weight(.semibold))
-                                .tag(second)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.wheel)
-                    .accessibilityLabel("Seconds")
-                    .frame(width: 56)
-                    .disabled(hours == 24)
-                    Text("sec")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 0)
+        func updateUIView(_ picker: UIPickerView, context: Context) {
+            context.coordinator.parent = self
+            selectCurrentValues(in: picker)
+        }
+
+        func sizeThatFits(
+            _ proposal: ProposedViewSize,
+            uiView: UIPickerView,
+            context: Context
+        ) -> CGSize? {
+            CGSize(width: proposal.width ?? 320, height: 216)
+        }
+
+        private func selectCurrentValues(in picker: UIPickerView) {
+            let values = [hours, 0, minutes, 0, seconds, 0]
+            for (component, value) in values.enumerated()
+            where picker.selectedRow(inComponent: component) != value {
+                picker.selectRow(value, inComponent: component, animated: false)
+            }
+        }
+
+        private final class Coordinator: NSObject,
+            UIPickerViewDataSource,
+            UIPickerViewDelegate {
+            var parent: DurationWheel
+
+            init(_ parent: DurationWheel) {
+                self.parent = parent
+            }
+
+            func numberOfComponents(in pickerView: UIPickerView) -> Int {
+                6
+            }
+
+            func pickerView(
+                _ pickerView: UIPickerView,
+                numberOfRowsInComponent component: Int
+            ) -> Int {
+                switch component {
+                case 0:
+                    return 25
+                case 2, 4:
+                    return 60
+                default:
+                    return 1
                 }
-                .frame(maxWidth: .infinity)
             }
-            .frame(height: 210)
-            .background(alignment: .center) {
-                Capsule()
-                    .fill(Color(uiColor: .tertiarySystemGroupedBackground))
-                    .padding(.horizontal, 8)
-                    .frame(height: 50)
+
+            func pickerView(
+                _ pickerView: UIPickerView,
+                attributedTitleForRow row: Int,
+                forComponent component: Int
+            ) -> NSAttributedString? {
+                let title: String
+                switch component {
+                case 0, 2, 4:
+                    title = "\(row)"
+                case 1:
+                    title = "hours"
+                case 3:
+                    title = "min"
+                case 5:
+                    title = "sec"
+                default:
+                    return nil
+                }
+                let disabled = parent.hours == 24 && (2...5).contains(component)
+                return NSAttributedString(
+                    string: title,
+                    attributes: [
+                        .foregroundColor: disabled ? UIColor.tertiaryLabel : UIColor.label
+                    ]
+                )
             }
-            .clipped()
+
+            func pickerView(
+                _ pickerView: UIPickerView,
+                widthForComponent component: Int
+            ) -> CGFloat {
+                let proportions: [CGFloat] = [0.16, 0.18, 0.16, 0.17, 0.16, 0.17]
+                return pickerView.bounds.width * proportions[component]
+            }
+
+            func pickerView(
+                _ pickerView: UIPickerView,
+                didSelectRow row: Int,
+                inComponent component: Int
+            ) {
+                switch component {
+                case 0:
+                    parent.hours = row
+                    if row == 24 {
+                        parent.minutes = 0
+                        parent.seconds = 0
+                        pickerView.selectRow(0, inComponent: 2, animated: false)
+                        pickerView.selectRow(0, inComponent: 4, animated: false)
+                    }
+                    for component in 2...5 {
+                        pickerView.reloadComponent(component)
+                    }
+                case 2:
+                    guard parent.hours < 24 else {
+                        pickerView.selectRow(0, inComponent: 2, animated: false)
+                        return
+                    }
+                    parent.minutes = row
+                case 4:
+                    guard parent.hours < 24 else {
+                        pickerView.selectRow(0, inComponent: 4, animated: false)
+                        return
+                    }
+                    parent.seconds = row
+                default:
+                    break
+                }
+            }
         }
     }
     private func cancelRecentSessionSelection() {

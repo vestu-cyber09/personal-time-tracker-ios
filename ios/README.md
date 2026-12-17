@@ -61,10 +61,11 @@ The Dynamic Island shows a fixed mode icon; its stopwatch hand and timer
 progress ring do not animate. The system-rendered elapsed-time text continues
 to update independently.
 
-When the estimate is reached, the session pauses silently and its pause time is
-recorded at the estimate deadline. Estimate completion does not schedule an
-alarm or notification. If iOS suspends Truth in the background, the app applies
-the pause when it next becomes active.
+When an estimate is reached, the timer briefly auto-pauses at +0.1 seconds and
+auto-resumes at +0.3 seconds, then continues counting overtime. This short
+pause is silent, and estimate completion does not schedule an alarm or
+notification. If iOS suspends Truth in the background, the app applies these
+transitions when it next becomes active.
 
 ## Build and signing limits
 
