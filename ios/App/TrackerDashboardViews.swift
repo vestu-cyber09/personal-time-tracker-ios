@@ -1063,24 +1063,26 @@ struct SessionSummarySheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Total Task Metrics")
                                     .font(.headline)
-                                if let latestEstimate = TimerTaskEstimate.latest(from: taskSessions) {
-                                    taskMetricRow(
-                                        "Total Estimated Work",
-                                        value: summaryDuration(latestEstimate)
+                                LazyVGrid(columns: columns, spacing: 10) {
+                                    if let latestEstimate = TimerTaskEstimate.latest(from: taskSessions) {
+                                        SessionMetricCard(
+                                            title: "Total Estimated Work",
+                                            value: summaryDuration(latestEstimate)
+                                        )
+                                    }
+                                    SessionMetricCard(
+                                        title: "Actual work",
+                                        value: summaryDuration(totalMetrics.actualWork)
+                                    )
+                                    SessionMetricCard(
+                                        title: "Interruption",
+                                        value: summaryDuration(totalMetrics.interruption)
+                                    )
+                                    SessionMetricCard(
+                                        title: "Total duration",
+                                        value: summaryDuration(totalMetrics.totalDuration)
                                     )
                                 }
-                                taskMetricRow(
-                                    "Actual work",
-                                    value: summaryDuration(totalMetrics.actualWork)
-                                )
-                                taskMetricRow(
-                                    "Interruption",
-                                    value: summaryDuration(totalMetrics.interruption)
-                                )
-                                taskMetricRow(
-                                    "Total duration",
-                                    value: summaryDuration(totalMetrics.totalDuration)
-                                )
                             }
                         }
                     }
@@ -1186,26 +1188,6 @@ struct SessionSummarySheet: View {
         return TrackerCalendar.formatDuration(seconds)
     }
 
-    private func taskMetricRow(_ title: String, value: String) -> some View {
-        HStack {
-            Text(title)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .fontWeight(.semibold)
-                .monospacedDigit()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    Color.white.opacity(0.06),
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(Color.white.opacity(0.12), lineWidth: 1)
-                }
-        }
-    }
 }
 
 private struct SessionMetricValues {
