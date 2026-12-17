@@ -62,7 +62,7 @@ struct TimerActivityAttributes: ActivityAttributes {
                     Bool.self,
                     forKey: .alarmSoundEnabled
                 ) {
-                    alarmStyle = legacySoundEnabled ? .soft : .vibration
+                    alarmStyle = legacySoundEnabled ? .softTwo : .vibration
                 } else {
                     alarmStyle = .vibration
                 }
