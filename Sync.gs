@@ -99,6 +99,15 @@ function doPost(event) {
     case 'deleteCompletedSessions':
       result = deleteCompletedSessions_(parameters[0]);
       break;
+    case 'getDeletedSessions':
+      result = getDeletedSessions_();
+      break;
+    case 'restoreDeletedSessions':
+      result = restoreDeletedSessions_(parameters[0]);
+      break;
+    case 'permanentlyDeleteDeletedSessions':
+      result = permanentlyDeleteDeletedSessions_(parameters[0]);
+      break;
     case 'deleteCompletedSessionInterval':
       result = deleteCompletedSessionInterval_(
         parameters[0],

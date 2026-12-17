@@ -19,6 +19,7 @@ targets:
       - path: App/ChartZoomState.swift
       - path: App/TimerView.swift
       - path: App/TimerStore.swift
+      - path: App/RecentlyDeletedViews.swift
       - path: App/TimerAlarmService.swift
       - path: App/TrackerDashboardViews.swift
       - path: App/GoogleAppsScriptClient.swift
@@ -40,6 +41,8 @@ targets:
       - path: App/TimerSeaAlarmNotification.wav
         buildPhase: resources
       - path: App/TimerVibrationAlarm.wav
+        buildPhase: resources
+      - path: App/Trash.svg
         buildPhase: resources
       - path: App/TimerBellAlarm.wav
         buildPhase: resources
@@ -80,6 +83,80 @@ targets:
       - path: App/TimerWoodblockAlarm.wav
         buildPhase: resources
       - path: App/TimerWoodblockAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerVibrationTwoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSoftTwoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSoftTwoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSeaTwoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSeaTwoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSirenTwoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSirenTwoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerAuroraAlarm.wav
+        buildPhase: resources
+      - path: App/TimerAuroraAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerBeaconAlarm.wav
+        buildPhase: resources
+      - path: App/TimerBeaconAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerBreezeAlarm.wav
+        buildPhase: resources
+      - path: App/TimerBreezeAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerCascadeAlarm.wav
+        buildPhase: resources
+      - path: App/TimerCascadeAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerEchoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerEchoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerFlareAlarm.wav
+        buildPhase: resources
+      - path: App/TimerFlareAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerHarpAlarm.wav
+        buildPhase: resources
+      - path: App/TimerHarpAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerMeadowAlarm.wav
+        buildPhase: resources
+      - path: App/TimerMeadowAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerOrbitAlarm.wav
+        buildPhase: resources
+      - path: App/TimerOrbitAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSparkleAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSparkleAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerTriumphAlarm.wav
+        buildPhase: resources
+      - path: App/TimerTriumphAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerZenAlarm.wav
+        buildPhase: resources
+      - path: App/TimerZenAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerCrystalAlarm.wav
+        buildPhase: resources
+      - path: App/TimerCrystalAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerDawnAlarm.wav
+        buildPhase: resources
+      - path: App/TimerDawnAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerTempoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerTempoAlarmNotification.wav
         buildPhase: resources
       - path: App/Assets.xcassets
         buildPhase: resources
@@ -131,6 +208,44 @@ targets:
       - path: App/TimerSirenAlarmNotification.wav
         buildPhase: resources
       - path: App/TimerWoodblockAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerVibrationTwoAlarm.wav
+        buildPhase: resources
+      - path: App/TimerSoftTwoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSeaTwoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSirenTwoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerAuroraAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerBeaconAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerBreezeAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerCascadeAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerEchoAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerFlareAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerHarpAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerMeadowAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerOrbitAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerSparkleAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerTriumphAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerZenAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerCrystalAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerDawnAlarmNotification.wav
+        buildPhase: resources
+      - path: App/TimerTempoAlarmNotification.wav
         buildPhase: resources
       - path: Widget/Assets.xcassets
         buildPhase: resources

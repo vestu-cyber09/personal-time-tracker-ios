@@ -49,6 +49,7 @@ struct TimerView: View {
     @State private var estimateSeconds = 0
     @State private var includesEstimate = false
     @State private var isEstimateSheetPresented = false
+    @State private var isActiveEstimateSheetPresented = false
     @AppStorage(TimerAlarmNotifications.alarmStyleKey)
     private var alarmStyleRawValue = TimerAlarmStyle.vibration.rawValue
     @State private var visibleRecentSessionCount = 10
@@ -209,7 +210,10 @@ struct TimerView: View {
                                 let elapsed = activeSession.timerMode == .stopwatch
                                     ? completedTaskWork + sessionElapsed
                                     : sessionElapsed
-                                if activeSession.timerMode == .timer,
+                                if TimerDisplayMode.for(
+                                    timerMode: activeSession.timerMode,
+                                    estimateSeconds: activeSession.estimatedDurationSeconds
+                                ) == .countdown,
                                    let estimate = activeSession.estimatedDurationSeconds {
                                     let remaining = Double(estimate) - sessionElapsed
                                     VStack(spacing: 2) {
@@ -231,6 +235,61 @@ struct TimerView: View {
                                         .font(.system(size: 36, weight: .semibold, design: .rounded))
                                         .monospacedDigit()
                                         .accessibilityLabel("Duration")
+                                }
+                            }
+                            if activeSession.isPaused {
+                                Button {
+                                    openActiveEstimateSheet(for: activeSession)
+                                } label: {
+                                    HStack {
+                                        Text("Estimate")
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                        Text(activeSession.estimatedDurationSeconds
+                                            .map { TimerClockFormatter.string(from: TimeInterval($0)) }
+                                            ?? "Add")
+                                            .foregroundStyle(.secondary)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .sheet(isPresented: $isActiveEstimateSheetPresented) {
+                                    NavigationStack {
+                                        VStack(spacing: 8) {
+                                            DurationWheel(
+                                                hours: $estimateHours,
+                                                minutes: $estimateMinutes,
+                                                seconds: $estimateSeconds
+                                            )
+                                            Button {
+                                                finishActiveEstimateSelection()
+                                            } label: {
+                                                Text("Set Estimate")
+                                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                                    .font(.headline)
+                                            }
+                                            .buttonStyle(.borderedProminent)
+                                            .padding(.horizontal, 12)
+                                            .disabled(selectedEstimateSeconds == nil)
+                                            Spacer(minLength: 0)
+                                        }
+                                        .padding(.top, 8)
+                                        .navigationTitle("Estimate")
+                                        .navigationBarTitleDisplayMode(.inline)
+                                        .toolbar {
+                                            ToolbarItem(placement: .topBarTrailing) {
+                                                Button("Done") {
+                                                    finishActiveEstimateSelection()
+                                                }
+                                                .fontWeight(.semibold)
+                                            }
+                                        }
+                                    }
+                                    .presentationDetents([.height(460)])
+                                    .presentationDragIndicator(.visible)
                                 }
                             }
                             HStack(spacing: 12) {
@@ -351,7 +410,10 @@ struct TimerView: View {
                                     NavigationLink {
                                         AlarmSoundSelectionView(
                                             selectedStyleRawValue: $alarmStyleRawValue,
-                                            onPreview: { alarmService.previewAlarm(style: $0) }
+                                            onPreview: { alarmService.previewAlarm(style: $0) },
+                                            onDisappear: {
+                                                alarmService.stopAlert(cancelScheduledAlarm: false)
+                                            }
                                         )
                                     } label: {
                                         HStack(spacing: 12) {
@@ -742,6 +804,20 @@ struct TimerView: View {
         isEstimateSheetPresented = false
     }
 
+    private func openActiveEstimateSheet(for session: TrackedSession) {
+        let duration = session.estimatedDurationSeconds ?? 0
+        estimateHours = duration / 3_600
+        estimateMinutes = (duration % 3_600) / 60
+        estimateSeconds = duration % 60
+        isActiveEstimateSheetPresented = true
+    }
+
+    private func finishActiveEstimateSelection() {
+        guard let estimateSeconds = selectedEstimateSeconds else { return }
+        store.updateActiveSessionEstimate(estimateSeconds)
+        isActiveEstimateSheetPresented = false
+    }
+
     private func clearEstimateSelection() {
         estimateHours = 0
         estimateMinutes = 0
@@ -884,10 +960,12 @@ private struct AlarmSoundSelectionView: View {
     @State private var orderedStyles: [TimerAlarmStyle]
     @State private var editMode: EditMode = .inactive
     private let onPreview: (TimerAlarmStyle) -> Void
+    private let onDisappear: () -> Void
 
     init(
         selectedStyleRawValue: Binding<String>,
-        onPreview: @escaping (TimerAlarmStyle) -> Void
+        onPreview: @escaping (TimerAlarmStyle) -> Void,
+        onDisappear: @escaping () -> Void
     ) {
         _selectedStyleRawValue = selectedStyleRawValue
         _draftStyle = State(
@@ -896,28 +974,35 @@ private struct AlarmSoundSelectionView: View {
         )
         _orderedStyles = State(initialValue: TimerAlarmNotifications.orderedStyles)
         self.onPreview = onPreview
+        self.onDisappear = onDisappear
     }
 
     var body: some View {
         List {
             ForEach(orderedStyles) { style in
-                Button {
-                    draftStyle = style
-                    onPreview(style)
-                } label: {
-                    HStack {
-                        Text(style.title)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        if draftStyle == style {
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(TrackerTheme.accent)
-                        }
+                SwipeToDeleteRow(
+                    onDelete: {
+                        deleteStyle(style)
                     }
-                    .contentShape(Rectangle())
+                ) {
+                    Button {
+                        draftStyle = style
+                        onPreview(style)
+                    } label: {
+                        HStack {
+                            Text(style.title)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if draftStyle == style {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(TrackerTheme.accent)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 .onLongPressGesture {
                     editMode = .active
                 }
@@ -929,12 +1014,10 @@ private struct AlarmSoundSelectionView: View {
         }
         .environment(\.editMode, $editMode)
         .listStyle(.insetGrouped)
+        .onDisappear(perform: onDisappear)
         .navigationTitle("Sound")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                EditButton()
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Set") {
                     selectedStyleRawValue = draftStyle.rawValue
@@ -944,5 +1027,14 @@ private struct AlarmSoundSelectionView: View {
             }
         }
         .tint(TrackerTheme.accent)
+    }
+
+    private func deleteStyle(_ style: TimerAlarmStyle) {
+        if draftStyle == style {
+            draftStyle = orderedStyles.first(where: { $0 != style }) ?? .vibration
+        }
+        orderedStyles.removeAll { $0 == style }
+        TimerAlarmNotifications.removeStyle(style)
+        TimerAlarmNotifications.saveStyleOrder(orderedStyles)
     }
 }

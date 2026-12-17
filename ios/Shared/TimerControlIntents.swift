@@ -7,9 +7,7 @@ import UserNotifications
 
 enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
     case vibration
-    case soft
     case clock
-    case sea
     case bell
     case digital
     case chime
@@ -18,8 +16,26 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
     case glass
     case piano
     case pulse
-    case siren
     case woodblock
+    case vibrationTwo
+    case softTwo
+    case seaTwo
+    case sirenTwo
+    case aurora
+    case beacon
+    case breeze
+    case cascade
+    case echo
+    case flare
+    case harp
+    case meadow
+    case orbit
+    case sparkle
+    case triumph
+    case zen
+    case crystal
+    case dawn
+    case tempo
 
     var id: String { rawValue }
 
@@ -27,12 +43,12 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .vibration:
             return "Vibration"
-        case .soft:
-            return "Soft sound"
+        case .vibrationTwo:
+            return "Vibration 2"
         case .clock:
             return "Hard clock sound"
-        case .sea:
-            return "Sea sound"
+        case .seaTwo:
+            return "Sea"
         case .bell:
             return "Bell"
         case .digital:
@@ -49,10 +65,42 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
             return "Piano"
         case .pulse:
             return "Pulse"
-        case .siren:
+        case .sirenTwo:
             return "Siren"
         case .woodblock:
             return "Woodblock"
+        case .softTwo:
+            return "Soft"
+        case .aurora:
+            return "Aurora"
+        case .beacon:
+            return "Beacon"
+        case .breeze:
+            return "Breeze"
+        case .cascade:
+            return "Cascade"
+        case .echo:
+            return "Echo"
+        case .flare:
+            return "Flare"
+        case .harp:
+            return "Harp"
+        case .meadow:
+            return "Meadow"
+        case .orbit:
+            return "Orbit"
+        case .sparkle:
+            return "Sparkle"
+        case .triumph:
+            return "Triumph"
+        case .zen:
+            return "Zen"
+        case .crystal:
+            return "Crystal"
+        case .dawn:
+            return "Dawn"
+        case .tempo:
+            return "Tempo"
         }
     }
 
@@ -60,12 +108,12 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .vibration:
             return nil
-        case .soft:
-            return "TimerAlarm.wav"
+        case .vibrationTwo:
+            return nil
         case .clock:
             return "TimerClockAlarm.wav"
-        case .sea:
-            return "TimerSeaAlarm.wav"
+        case .seaTwo:
+            return "TimerSeaTwoAlarm.wav"
         case .bell:
             return "TimerBellAlarm.wav"
         case .digital:
@@ -82,10 +130,42 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
             return "TimerPianoAlarm.wav"
         case .pulse:
             return "TimerPulseAlarm.wav"
-        case .siren:
-            return "TimerSirenAlarm.wav"
+        case .sirenTwo:
+            return "TimerSirenTwoAlarm.wav"
         case .woodblock:
             return "TimerWoodblockAlarm.wav"
+        case .softTwo:
+            return "TimerSoftTwoAlarm.wav"
+        case .aurora:
+            return "TimerAuroraAlarm.wav"
+        case .beacon:
+            return "TimerBeaconAlarm.wav"
+        case .breeze:
+            return "TimerBreezeAlarm.wav"
+        case .cascade:
+            return "TimerCascadeAlarm.wav"
+        case .echo:
+            return "TimerEchoAlarm.wav"
+        case .flare:
+            return "TimerFlareAlarm.wav"
+        case .harp:
+            return "TimerHarpAlarm.wav"
+        case .meadow:
+            return "TimerMeadowAlarm.wav"
+        case .orbit:
+            return "TimerOrbitAlarm.wav"
+        case .sparkle:
+            return "TimerSparkleAlarm.wav"
+        case .triumph:
+            return "TimerTriumphAlarm.wav"
+        case .zen:
+            return "TimerZenAlarm.wav"
+        case .crystal:
+            return "TimerCrystalAlarm.wav"
+        case .dawn:
+            return "TimerDawnAlarm.wav"
+        case .tempo:
+            return "TimerTempoAlarm.wav"
         }
     }
 
@@ -93,12 +173,12 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .vibration:
             return nil
-        case .soft:
-            return "TimerAlarmNotification.wav"
+        case .vibrationTwo:
+            return nil
         case .clock:
             return "TimerClockAlarmNotification.wav"
-        case .sea:
-            return "TimerSeaAlarmNotification.wav"
+        case .seaTwo:
+            return "TimerSeaTwoAlarmNotification.wav"
         case .bell:
             return "TimerBellAlarmNotification.wav"
         case .digital:
@@ -115,10 +195,42 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
             return "TimerPianoAlarmNotification.wav"
         case .pulse:
             return "TimerPulseAlarmNotification.wav"
-        case .siren:
-            return "TimerSirenAlarmNotification.wav"
+        case .sirenTwo:
+            return "TimerSirenTwoAlarmNotification.wav"
         case .woodblock:
             return "TimerWoodblockAlarmNotification.wav"
+        case .softTwo:
+            return "TimerSoftTwoAlarmNotification.wav"
+        case .aurora:
+            return "TimerAuroraAlarmNotification.wav"
+        case .beacon:
+            return "TimerBeaconAlarmNotification.wav"
+        case .breeze:
+            return "TimerBreezeAlarmNotification.wav"
+        case .cascade:
+            return "TimerCascadeAlarmNotification.wav"
+        case .echo:
+            return "TimerEchoAlarmNotification.wav"
+        case .flare:
+            return "TimerFlareAlarmNotification.wav"
+        case .harp:
+            return "TimerHarpAlarmNotification.wav"
+        case .meadow:
+            return "TimerMeadowAlarmNotification.wav"
+        case .orbit:
+            return "TimerOrbitAlarmNotification.wav"
+        case .sparkle:
+            return "TimerSparkleAlarmNotification.wav"
+        case .triumph:
+            return "TimerTriumphAlarmNotification.wav"
+        case .zen:
+            return "TimerZenAlarmNotification.wav"
+        case .crystal:
+            return "TimerCrystalAlarmNotification.wav"
+        case .dawn:
+            return "TimerDawnAlarmNotification.wav"
+        case .tempo:
+            return "TimerTempoAlarmNotification.wav"
         }
     }
 
@@ -126,16 +238,30 @@ enum TimerAlarmStyle: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .vibration:
             return "TimerVibrationAlarm.wav"
-        case .soft, .clock, .sea, .bell, .digital, .chime, .radar, .marimba,
-             .glass, .piano, .pulse, .siren, .woodblock:
+        case .vibrationTwo:
+            return "TimerVibrationTwoAlarm.wav"
+        case .clock, .bell, .digital, .chime, .radar, .marimba,
+             .glass, .piano, .pulse, .woodblock, .softTwo, .seaTwo,
+             .sirenTwo, .aurora, .beacon, .breeze, .cascade, .echo, .flare,
+             .harp, .meadow, .orbit, .sparkle, .triumph, .zen, .crystal,
+             .dawn, .tempo:
             return notificationSoundFileName
         }
+    }
+
+    var usesVibration: Bool {
+        self == .vibration || self == .vibrationTwo
+    }
+
+    var hapticInterval: TimeInterval {
+        self == .vibrationTwo ? 0.8 : 1.5
     }
 }
 
 enum TimerAlarmNotifications {
     static let alarmStyleKey = "timerAlarmStyle"
     static let alarmStyleOrderKey = "timerAlarmStyleOrder"
+    static let deletedAlarmStylesKey = "deletedAlarmStyles"
     private static let alarmKitScheduleKeyPrefix = "timerAlarmKitScheduled."
     static var selectedStyle: TimerAlarmStyle {
         UserDefaults.standard.string(forKey: alarmStyleKey)
@@ -143,21 +269,43 @@ enum TimerAlarmNotifications {
     }
 
     static var orderedStyles: [TimerAlarmStyle] {
+        let deletedStyles = self.deletedStyles
         let savedValues = UserDefaults.standard.string(forKey: alarmStyleOrderKey)?
             .split(separator: ",")
             .compactMap { TimerAlarmStyle(rawValue: String($0)) } ?? []
         var seen = Set<TimerAlarmStyle>()
         let saved = savedValues.filter { seen.insert($0).inserted }
-        return saved + TimerAlarmStyle.allCases.filter { !seen.contains($0) }
+        return (saved + availableStyles).filter { !deletedStyles.contains($0) }
     }
 
     static func saveStyleOrder(_ styles: [TimerAlarmStyle]) {
         var seen = Set<TimerAlarmStyle>()
         let ordered = styles.filter { seen.insert($0).inserted }
-            + TimerAlarmStyle.allCases.filter { !seen.contains($0) }
+            + availableStyles.filter { !seen.contains($0) }
         UserDefaults.standard.set(
             ordered.map(\.rawValue).joined(separator: ","),
             forKey: alarmStyleOrderKey
+        )
+    }
+
+    static func removeStyle(_ style: TimerAlarmStyle) {
+        var deleted = deletedStyles
+        deleted.insert(style)
+        UserDefaults.standard.set(
+            deleted.map(\.rawValue).sorted().joined(separator: ","),
+            forKey: deletedAlarmStylesKey
+        )
+    }
+
+    private static var availableStyles: [TimerAlarmStyle] {
+        TimerAlarmStyle.allCases.filter { !deletedStyles.contains($0) }
+    }
+
+    private static var deletedStyles: Set<TimerAlarmStyle> {
+        Set(
+            UserDefaults.standard.string(forKey: deletedAlarmStylesKey)?
+                .split(separator: ",")
+                .compactMap { TimerAlarmStyle(rawValue: String($0)) } ?? []
         )
     }
 
@@ -189,7 +337,7 @@ enum TimerAlarmNotifications {
         }
 
         let style = requestedStyle ?? selectedStyle
-        if style == .vibration {
+        if style.usesVibration {
             guard #available(iOS 26.0, *) else {
                 return .failed(
                     "Background vibration-style buzz alarms require AlarmKit on iOS 26 or later. " +
@@ -399,7 +547,7 @@ enum TimerAlarmNotifications {
                 )
             }
         }
-        if style == .vibration {
+        if style.usesVibration {
             guard #available(iOS 26.0, *) else {
                 return .failed(
                     "Background vibration-style buzz alarms require AlarmKit on iOS 26 or later."

@@ -297,6 +297,14 @@ precondition(TimerClockFormatter.timerCountdown(from: 3_603) == "1:00:03")
 precondition(TimerClockFormatter.timerDisplay(from: 1) == "0:01")
 precondition(TimerClockFormatter.timerDisplay(from: 0) == "0:00")
 precondition(TimerClockFormatter.timerDisplay(from: -31) == "+0:31")
+precondition(TimerDisplayMode.for(
+    timerMode: .stopwatch,
+    estimateSeconds: 10
+) == .stopwatch)
+precondition(TimerDisplayMode.for(
+    timerMode: .timer,
+    estimateSeconds: 10
+) == .countdown)
 let oldEstimateSession = TrackedSession(
     id: "old-estimate",
     activity: "Writing",

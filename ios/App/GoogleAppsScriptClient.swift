@@ -16,6 +16,32 @@ struct CloudSession: Decodable {
     let segments: [CloudSessionSegment]
 }
 
+struct DeletedCloudSession: Decodable, Identifiable {
+    let id: String
+    let taskId: String?
+    let activity: String
+    let category: String
+    let startTime: String
+    let endTime: String?
+    let durationMinutes: Double?
+    let estimatedDurationMinutes: Int?
+    let estimatedDurationSeconds: Int?
+    let timerMode: String?
+    let status: String
+    let segments: [CloudSessionSegment]
+    let backedUpAt: String
+    let expiresAt: String
+}
+
+struct DeletedSessionsData: Decodable {
+    let sessions: [DeletedCloudSession]
+    let serverTime: String
+}
+
+struct DeletedSessionsMutationResult: Decodable {
+    let changedCount: Int
+}
+
 struct CloudSessionSegment: Decodable {
     let startTime: String
     let endTime: String?

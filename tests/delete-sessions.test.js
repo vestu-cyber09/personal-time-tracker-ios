@@ -8,16 +8,60 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 function createHarness(records, segments, sleepRows = []) {
   const deletedRows = [];
   const deletedSleepRows = [];
+  const restoredSessionRows = [];
+  const restoredSegmentRows = [];
   const lockCalls = [];
+  const backupRows = [];
+  const backupHeaders = [
+    'Backed Up At',
+    'Expires At',
+    'Source',
+    'Session ID',
+    'Original Row JSON'
+  ];
+  const backupSheet = {
+    getLastRow() { return backupRows.length + 1; },
+    getRange(row, column, rowCount, columnCount) {
+      if (row === 1) {
+        return {
+          getValues() { return [backupHeaders]; }
+        };
+      }
+      return {
+        setValues(values) {
+          assert.equal(column, 1);
+          assert.equal(columnCount, backupHeaders.length);
+          backupRows.push(...values);
+        },
+        getValues() {
+          return backupRows.slice(row - 2, row - 2 + rowCount);
+        }
+      };
+    },
+    deleteRows(startRow, rowCount) {
+      backupRows.splice(startRow - 2, rowCount);
+    }
+  };
   const sleepSheet = {
     getLastRow() { return sleepRows.length + 1; },
     getRange(row, column, rowCount, columnCount) {
-      assert.deepEqual([row, column, rowCount, columnCount], [2, 1, sleepRows.length, 11]);
-      return { getValues() { return sleepRows; } };
+      if (row === 2 && column === 1 && rowCount === sleepRows.length &&
+          columnCount === 11) {
+        return { getValues() { return sleepRows; } };
+      }
+      assert.equal(column, 1);
+      assert.equal(columnCount, 11);
+      return { getValues() { return [sleepRows[row - 2]]; } };
     },
     deleteRows(startRow, rowCount) { deletedSleepRows.push([startRow, rowCount]); }
   };
   const context = {
+    SESSION_SEGMENTS_HEADERS: [
+      'Session ID',
+      'Category',
+      'Segment Start',
+      'Segment End'
+    ],
     LockService: {
       getScriptLock() {
         return {
@@ -29,23 +73,68 @@ function createHarness(records, segments, sleepRows = []) {
     SpreadsheetApp: {
       flush() {},
       openById() {
-        return { getSheetByName() { return sleepSheet; } };
+        return {
+          getSheetByName(name) {
+            if (name === 'Sleep Log') {
+              return sleepSheet;
+            }
+            if (name === 'Deleted Backup') {
+              return backupSheet;
+            }
+            return null;
+          }
+        };
       }
     }
   };
   vm.createContext(context);
   vm.runInContext(script, context);
 
-  context.getSessionsSheet_ = () => ({
+  const sessionsSheet = {
+    getLastRow() { return 1; },
+    getRange(row, column, rowCount, columnCount) {
+      assert.equal(column, 1);
+      assert.equal(columnCount, 16);
+      return {
+        getValues() { return [[`session-${row}`]]; },
+        setValues(values) {
+          assert.equal(values.length, 1);
+          restoredSessionRows.push(values[0]);
+        }
+      };
+    },
     deleteRows(startRow, rowCount) { deletedRows.push(['session', startRow, rowCount]); }
-  });
-  context.getSessionSegmentsSheet_ = () => ({
+  };
+  const segmentsSheet = {
+    getLastRow() { return 1; },
+    getRange(row, column, rowCount, columnCount) {
+      assert.equal(column, 1);
+      assert.equal(columnCount, 4);
+      return {
+        getValues() { return [[`segment-${row}`]]; },
+        setValues(values) {
+          assert.equal(values.length, 1);
+          restoredSegmentRows.push(values[0]);
+        }
+      };
+    },
     deleteRows(startRow, rowCount) { deletedRows.push(['segment', startRow, rowCount]); }
-  });
+  };
+  context.getSessionsSheet_ = () => sessionsSheet;
+  context.getSessionSegmentsSheet_ = () => segmentsSheet;
   context.readSessionRecords_ = () => records;
   context.readSessionSegments_ = () => segments;
 
-  return { context, deletedRows, deletedSleepRows, lockCalls };
+  return {
+    context,
+    deletedRows,
+    deletedSleepRows,
+    lockCalls,
+    backupRows,
+    backupSheet,
+    restoredSessionRows,
+    restoredSegmentRows
+  };
 }
 
 function createSessionSheet(headerRow) {
@@ -81,7 +170,7 @@ function createSessionSheet(headerRow) {
 }
 
 {
-  const { context, deletedRows, lockCalls } = createHarness(
+  const { context, deletedRows, lockCalls, backupRows } = createHarness(
     [
       { id: 'session-one', status: 'Completed', rowNumber: 3 },
       { id: 'session-two', status: 'Completed', rowNumber: 5 }
@@ -102,6 +191,65 @@ function createSessionSheet(headerRow) {
     ['session', 3, 1]
   ]);
   assert.deepEqual(lockCalls, [['wait', 10000], ['release']]);
+  assert.equal(backupRows.length, 4);
+  assert.deepEqual(
+    backupRows.map(function (row) { return row[2]; }),
+    ['Sessions', 'Sessions', 'Session Segments', 'Session Segments']
+  );
+}
+
+{
+  const { context, backupRows, restoredSessionRows, restoredSegmentRows } =
+    createHarness([], []);
+  const now = new Date();
+  backupRows.push([
+    now,
+    new Date(now.getTime() + 1000),
+    'Sessions',
+    'session-one',
+    JSON.stringify([
+      'session-one', 'Writing', 'Business', now, now, 1, now, 0, 'timer',
+      60, 1, 1, 0, 0, 0, 'task-one'
+    ])
+  ]);
+  backupRows.push([
+    now,
+    new Date(now.getTime() + 1000),
+    'Session Segments',
+    'session-one',
+    JSON.stringify(['session-one', 'Business', now, now])
+  ]);
+
+  const deleted = context.getDeletedSessions_();
+  assert.equal(deleted.sessions.length, 1);
+  assert.equal(deleted.sessions[0].id, 'session-one');
+  assert.equal(deleted.sessions[0].segments.length, 1);
+
+  const restored = context.restoreDeletedSessions_(['session-one']);
+  assert.equal(restored.changedCount, 1);
+  assert.equal(backupRows.length, 0);
+  assert.equal(restoredSessionRows.length, 1);
+  assert.equal(restoredSessionRows[0][0], 'session-one');
+  assert.equal(restoredSessionRows[0][15], 'task-one');
+  assert.equal(restoredSegmentRows.length, 1);
+  assert.equal(restoredSegmentRows[0][0], 'session-one');
+
+  const permanent = context.permanentlyDeleteDeletedSessions_(['session-one']);
+  assert.equal(permanent.changedCount, 0);
+}
+
+{
+  const { context, backupRows } = createHarness([], []);
+  const now = new Date();
+  backupRows.push(
+    [now, new Date(now.getTime() - 1000), 'Sessions', 'expired', '{}'],
+    [now, new Date(now.getTime() + 1000), 'Sessions', 'active', '{}']
+  );
+
+  context.cleanupDeletedBackup_();
+
+  assert.equal(backupRows.length, 1);
+  assert.equal(backupRows[0][3], 'active');
 }
 
 {

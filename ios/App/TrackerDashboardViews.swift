@@ -123,12 +123,10 @@ extension View {
 
 struct SessionDeletionUndoBar: View {
     @ObservedObject var store: TimerStore
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
-        if store.isCommittingSessionDeletion ||
-            (store.isSessionDeletionUndoAvailable &&
-                (!store.undoableSessionDeletionIDs.isEmpty ||
-                    !store.undoableIntervalDeletionIDs.isEmpty)) {
+        if store.isDeletionStatusVisible {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TrackerTheme.accent)
@@ -153,19 +151,32 @@ struct SessionDeletionUndoBar: View {
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+            .offset(y: dragOffset)
+            .opacity(1 - min(1, dragOffset / 80))
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        if value.translation.height > 0 {
+                            dragOffset = value.translation.height
+                        }
+                    }
+                    .onEnded { value in
+                        if value.translation.height > 40 {
+                            store.dismissDeletionStatus()
+                        }
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            dragOffset = 0
+                        }
+                    }
+            )
         }
     }
 
     private var deletionStatus: String {
         let queued = store.pendingDeletionCount
-        let completed = store.completedDeletionCount
-        let queuedText = queued == 1
+        return queued == 1
             ? "1 deletion queued"
             : "\(queued) deletions queued"
-        let completedText = completed == 1
-            ? "1 deleted"
-            : "\(completed) deleted"
-        return "\(queuedText) · \(completedText)"
     }
 }
 
@@ -2212,7 +2223,7 @@ private struct DailyActivitySheet: View {
     }
 }
 
-private struct SessionMetricCard: View {
+struct SessionMetricCard: View {
     let title: String
     let value: String
 
@@ -4183,6 +4194,35 @@ struct TrackerSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     settingsCard {
+                        NavigationLink {
+                            RecentlyDeletedView(store: store)
+                        } label: {
+                            HStack(alignment: .top, spacing: 14) {
+                                Image("Trash")
+                                    .font(.title2)
+                                    .foregroundStyle(.red)
+                                    .frame(width: 48, height: 48)
+                                    .background(Color.red.opacity(0.16), in: Circle())
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Recently Deleted")
+                                        .font(.headline)
+                                    Text("View, restore, or permanently delete sessions.")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text("\(store.recentlyDeletedSessions.count)")
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    settingsCard {
                         HStack(alignment: .top, spacing: 14) {
                             Image(systemName: "tablecells")
                                 .font(.system(size: 26, weight: .semibold))
@@ -4274,6 +4314,9 @@ struct TrackerSettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
             .refreshable { await store.synchronize() }
+            .onAppear {
+                Task { await store.loadRecentlyDeletedSessions() }
+            }
         }
     }
 

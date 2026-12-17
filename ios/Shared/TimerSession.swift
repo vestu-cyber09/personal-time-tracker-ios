@@ -189,6 +189,18 @@ enum TimerCountdownTimeline {
     }
 }
 
+enum TimerDisplayMode {
+    case stopwatch
+    case countdown
+
+    static func for(
+        timerMode: SessionTimerMode,
+        estimateSeconds: Int?
+    ) -> TimerDisplayMode {
+        timerMode == .timer && estimateSeconds != nil ? .countdown : .stopwatch
+    }
+}
+
 enum TimerTaskEstimate {
     static func latest(from sessions: [TrackedSession]) -> TimeInterval? {
         sessions

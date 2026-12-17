@@ -14,7 +14,7 @@ final class TimerStore: ObservableObject {
     @Published private(set) var isSessionDeletionUndoAvailable = false
     @Published private(set) var isCommittingSessionDeletion = false
     @Published private(set) var pendingDeletionCount = 0
-    @Published private(set) var completedDeletionCount = 0
+    @Published private(set) var isDeletionStatusDismissed = false
     @Published private(set) var activeSession: TrackedSession? {
         didSet {
             if let activeSession {
@@ -28,6 +28,11 @@ final class TimerStore: ObservableObject {
     }
     @Published private(set) var categories = ActivityCategory.allCases.map(\.rawValue)
     @Published private(set) var sleepRecords: [CloudSleepRecord] = []
+    @Published private(set) var recentlyDeletedSessions: [TrackedSession] = []
+    @Published private(set) var recentlyDeletedDates: [Date] = []
+    @Published private(set) var isRestoringRecentlyDeleted = false
+    @Published private(set) var restoreStatusCount = 0
+    @Published private(set) var isRestoreStatusDismissed = false
     @Published private(set) var productiveCategories = ["Business", "Studies"]
     @Published private(set) var unproductiveCategories = ["Entertainment"]
     @Published private(set) var personalCategories = ["Personal", "Family", "Other"]
@@ -63,6 +68,98 @@ final class TimerStore: ObservableObject {
     }
 
     var isSignedIn: Bool { googleUser != nil }
+
+    func loadRecentlyDeletedSessions() async {
+        guard googleUser != nil else {
+            errorMessage = "Sign in with Google to view recently deleted sessions."
+            return
+        }
+        do {
+            let idToken = try await freshIDToken()
+            let result: DeletedSessionsData = try await syncClient.request(
+                action: "getDeletedSessions",
+                idToken: idToken
+            )
+            recentlyDeletedSessions = try result.sessions.map {
+                try makeTrackedSession(from: $0)
+            }
+            recentlyDeletedDates = result.sessions.compactMap {
+                parseISO8601($0.backedUpAt)
+            }
+        } catch {
+            errorMessage = "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
+        }
+    }
+
+    func restoreRecentlyDeletedSessions(_ sessionIDs: Set<String>) async {
+        guard !sessionIDs.isEmpty else { return }
+        isRestoringRecentlyDeleted = true
+        restoreStatusCount = sessionIDs.count
+        isRestoreStatusDismissed = false
+        beginDeletionBackgroundTask()
+        defer { endDeletionBackgroundTask() }
+        let didRestore = await mutateRecentlyDeletedSessions(
+            sessionIDs,
+            action: "restoreDeletedSessions"
+        )
+        isRestoringRecentlyDeleted = false
+        if !didRestore {
+            restoreStatusCount = 0
+        }
+    }
+
+    func permanentlyDeleteRecentlyDeletedSessions(_ sessionIDs: Set<String>) async {
+        _ = await mutateRecentlyDeletedSessions(
+            sessionIDs,
+            action: "permanentlyDeleteDeletedSessions"
+        )
+    }
+
+    var isRestoreStatusVisible: Bool {
+        !isRestoreStatusDismissed &&
+            (isRestoringRecentlyDeleted || restoreStatusCount > 0)
+    }
+
+    func dismissRestoreStatus() {
+        isRestoreStatusDismissed = true
+    }
+
+    private func mutateRecentlyDeletedSessions(
+        _ sessionIDs: Set<String>,
+        action: String
+    ) async -> Bool {
+        guard !sessionIDs.isEmpty else { return false }
+        do {
+            let idToken = try await freshIDToken()
+            let result: DeletedSessionsMutationResult = try await syncClient.request(
+                action: action,
+                parameters: [sessionIDs.sorted()],
+                idToken: idToken
+            )
+            guard result.changedCount == sessionIDs.count else {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            recentlyDeletedSessions.removeAll {
+                sessionIDs.contains($0.id)
+            }
+            if action == "restoreDeletedSessions" {
+                await synchronize()
+            }
+            await loadRecentlyDeletedSessions()
+            return true
+        } catch {
+            errorMessage = "Recently deleted sessions could not be updated: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    var isDeletionStatusVisible: Bool {
+        !isDeletionStatusDismissed &&
+            (isCommittingSessionDeletion ||
+                (isSessionDeletionUndoAvailable &&
+                    (!undoableSessionDeletionIDs.isEmpty ||
+                        !undoableIntervalDeletionIDs.isEmpty)))
+    }
 
     var sessionsForDisplay: [TrackedSession] {
         sessions.filter { !pendingSessionDeletionIDs.contains($0.id) }
@@ -217,6 +314,47 @@ final class TimerStore: ObservableObject {
         Task { await synchronize() }
     }
 
+    func updateActiveSessionEstimate(_ estimatedDurationSeconds: Int) {
+        guard let session = activeSession,
+              session.isPaused,
+              (1...24 * 60 * 60).contains(estimatedDurationSeconds) else {
+            errorMessage = "Pause the timer and set an estimate between one second and 24 hours."
+            return
+        }
+
+        let updatedSession = TrackedSession(
+            id: session.id,
+            taskID: session.taskIdentifier,
+            activity: session.activity,
+            category: session.category,
+            startedAt: session.startedAt,
+            timerMode: session.timerMode,
+            estimatedDurationSeconds: estimatedDurationSeconds,
+            endedAt: session.endedAt,
+            elapsedBeforePause: session.elapsedBeforePause,
+            lastResumedAt: session.lastResumedAt,
+            pausedAt: session.pausedAt,
+            segments: session.segments
+        )
+        activeSession = updatedSession
+        saveState()
+
+        if let activity = liveActivity,
+           sessionIDsMatch(activity.attributes.sessionID, updatedSession.id) {
+            var state = activity.content.state
+            state.timerDurationSeconds = updatedSession.timerMode == .timer
+                ? TimeInterval(estimatedDurationSeconds)
+                : nil
+            state.countdownEndDate = nil
+            Task {
+                await activity.update(
+                    ActivityContent(state: state, staleDate: nil)
+                )
+            }
+        }
+        Task { await synchronize() }
+    }
+
     func continueCompletedSession(_ session: TrackedSession) {
         guard session.endedAt != nil else {
             errorMessage = "Only completed sessions can be continued."
@@ -308,7 +446,7 @@ final class TimerStore: ObservableObject {
         let requestsToKeep = pendingDeletionRequests.filter {
             !($0.interval != nil && newSessionIDs.contains($0.sessionID))
         }
-        let executeAfter = Date().addingTimeInterval(3)
+        let executeAfter = Date().addingTimeInterval(5)
         let requests = newSessionIDs.map {
             PendingDeletionRequest.session($0, executeAfter: executeAfter)
         }
@@ -326,12 +464,10 @@ final class TimerStore: ObservableObject {
         }
         pendingSessionDeletionIDs.formUnion(newSessionIDs)
         undoableSessionDeletionIDs.formUnion(newSessionIDs)
-        if !isCommittingSessionDeletion {
-            completedDeletionCount = 0
-        }
+        isDeletionStatusDismissed = false
         isSessionDeletionUndoAvailable =
             !undoableSessionDeletionIDs.isEmpty || !undoableIntervalDeletionIDs.isEmpty
-        scheduleSessionDeletionWorker()
+        startSessionDeletionWorkerIfNeeded()
     }
 
     func queueSessionIntervalDeletion(_ intervals: [SessionIntervalDeletion]) {
@@ -350,7 +486,7 @@ final class TimerStore: ObservableObject {
         var knownKeys = existingKeys
         let newIntervals = intervals.filter { knownKeys.insert($0.id).inserted }
         guard !newIntervals.isEmpty else { return }
-        let executeAfter = Date().addingTimeInterval(3)
+        let executeAfter = Date().addingTimeInterval(5)
         let requests = newIntervals.map {
             PendingDeletionRequest.forInterval($0, executeAfter: executeAfter)
         }
@@ -362,11 +498,10 @@ final class TimerStore: ObservableObject {
         }
         pendingIntervalDeletionKeys.formUnion(newIntervals.map(\.id))
         undoableIntervalDeletionIDs.formUnion(requests.map(\.id))
-        if !isCommittingSessionDeletion {
-            completedDeletionCount = 0
-        }
-        isSessionDeletionUndoAvailable = true
-        scheduleSessionDeletionWorker()
+        isDeletionStatusDismissed = false
+        isSessionDeletionUndoAvailable =
+            !undoableSessionDeletionIDs.isEmpty || !undoableIntervalDeletionIDs.isEmpty
+        startSessionDeletionWorkerIfNeeded()
     }
 
     func undoPendingSessionDeletion() {
@@ -378,6 +513,7 @@ final class TimerStore: ObservableObject {
             if request.interval == nil && undoableSessionDeletionIDs.contains(request.sessionID) {
                 return false
             }
+
             return true
         }
         do {
@@ -396,11 +532,40 @@ final class TimerStore: ObservableObject {
         pendingDeletionCount = requestsToKeep.count
         undoableSessionDeletionIDs.removeAll()
         undoableIntervalDeletionIDs.removeAll()
-        completedDeletionCount = 0
         isSessionDeletionUndoAvailable = false
         sessionDeletionTask?.cancel()
         sessionDeletionTask = nil
         scheduleSessionDeletionWorker()
+    }
+
+    func dismissDeletionStatus() {
+        isDeletionStatusDismissed = true
+        guard !isCommittingSessionDeletion else { return }
+
+        let now = Date()
+        var updatedRequests = pendingDeletionRequests
+        for index in updatedRequests.indices {
+            let request = updatedRequests[index]
+            let isUndoable = request.interval == nil
+                ? undoableSessionDeletionIDs.contains(request.sessionID)
+                : undoableIntervalDeletionIDs.contains(request.id)
+            if isUndoable {
+                updatedRequests[index].executeAfter = now
+            }
+        }
+        do {
+            try TimerPersistence.savePendingDeletions(updatedRequests)
+            pendingDeletionRequests = updatedRequests
+        } catch {
+            errorMessage = "The deletion could not be started immediately: \(error.localizedDescription)"
+            return
+        }
+        undoableSessionDeletionIDs.removeAll()
+        undoableIntervalDeletionIDs.removeAll()
+        isSessionDeletionUndoAvailable = false
+        sessionDeletionTask?.cancel()
+        sessionDeletionTask = nil
+        startSessionDeletionWorkerIfNeeded()
     }
 
     private func startSessionDeletionWorkerIfNeeded() {
@@ -426,15 +591,22 @@ final class TimerStore: ObservableObject {
             guard let self else { return }
             self.isCommittingSessionDeletion = true
             self.beginDeletionBackgroundTask()
-            for request in readyRequests {
-                guard !Task.isCancelled else { break }
-                let didDelete: Bool
-                if request.interval == nil {
-                    didDelete = await self.deleteSessions([request.sessionID])
-                } else {
-                    didDelete = await self.deleteSessionInterval(request)
+            let sessionRequests = readyRequests.filter { $0.interval == nil }
+            if !sessionRequests.isEmpty {
+                let sessionIDs = Set(sessionRequests.map(\.sessionID))
+                let didDelete = await self.deleteSessions(sessionIDs)
+                for request in sessionRequests {
+                    guard !Task.isCancelled else { break }
+                    if didDelete {
+                        self.removeCompletedDeletionRequest(request)
+                    } else {
+                        self.scheduleDeletionRetry(for: request)
+                    }
                 }
-                if didDelete {
+            }
+            for request in readyRequests where request.interval != nil {
+                guard !Task.isCancelled else { break }
+                if await self.deleteSessionInterval(request) {
                     self.removeCompletedDeletionRequest(request)
                 } else {
                     self.scheduleDeletionRetry(for: request)
@@ -469,7 +641,6 @@ final class TimerStore: ObservableObject {
         do {
             pendingDeletionRequests = try TimerPersistence.loadPendingDeletions()
             pendingDeletionCount = pendingDeletionRequests.count
-            completedDeletionCount = 0
             pendingSessionDeletionIDs = Set(pendingDeletionRequests
                 .filter { $0.interval == nil }
                 .map(\.sessionID))
@@ -527,7 +698,6 @@ final class TimerStore: ObservableObject {
             pendingSessionDeletionIDs.remove(request.sessionID)
             undoableSessionDeletionIDs.remove(request.sessionID)
         }
-        completedDeletionCount += 1
         isSessionDeletionUndoAvailable =
             !undoableSessionDeletionIDs.isEmpty || !undoableIntervalDeletionIDs.isEmpty
     }
@@ -1126,6 +1296,7 @@ final class TimerStore: ObservableObject {
         guard let startDate = parseISO8601(cloud.startTime) else {
             throw GoogleAppsScriptClientError.invalidResponse
         }
+
         let endDate = cloud.endTime.flatMap(parseISO8601)
         let segments = try cloud.segments.map { segment -> TrackedSegment in
             guard let start = parseISO8601(segment.startTime) else {
@@ -1162,6 +1333,44 @@ final class TimerStore: ObservableObject {
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: openSegment?.startedAt ?? endDate,
             pausedAt: pausedAt,
+            segments: segments
+        )
+    }
+
+    private func makeTrackedSession(from cloud: DeletedCloudSession) throws -> TrackedSession {
+        guard let startDate = parseISO8601(cloud.startTime) else {
+            throw GoogleAppsScriptClientError.invalidResponse
+        }
+        let endDate = cloud.endTime.flatMap(parseISO8601)
+        let segments = try cloud.segments.map { segment -> TrackedSegment in
+            guard let start = parseISO8601(segment.startTime) else {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            if let endString = segment.endTime {
+                guard let end = parseISO8601(endString) else {
+                    throw GoogleAppsScriptClientError.invalidResponse
+                }
+                return TrackedSegment(startedAt: start, endedAt: end)
+            }
+            return TrackedSegment(startedAt: start)
+        }
+        let closedDuration = segments.reduce(0.0) { total, segment in
+            guard let end = segment.endedAt else { return total }
+            return total + max(0, end.timeIntervalSince(segment.startedAt))
+        }
+        let elapsedBeforePause = cloud.durationMinutes.map { $0 * 60 } ?? closedDuration
+        return TrackedSession(
+            id: cloud.id,
+            taskID: cloud.taskId ?? cloud.id,
+            activity: cloud.activity,
+            category: cloud.category,
+            startedAt: startDate,
+            timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
+            estimatedDurationMinutes: cloud.estimatedDurationMinutes,
+            estimatedDurationSeconds: cloud.estimatedDurationSeconds,
+            endedAt: endDate,
+            elapsedBeforePause: elapsedBeforePause,
+            lastResumedAt: endDate,
             segments: segments
         )
     }
