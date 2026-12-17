@@ -193,7 +193,7 @@ enum TimerDisplayMode {
     case stopwatch
     case countdown
 
-    static func for(
+    static func displayMode(
         timerMode: SessionTimerMode,
         estimateSeconds: Int?
     ) -> TimerDisplayMode {

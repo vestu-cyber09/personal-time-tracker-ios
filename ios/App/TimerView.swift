@@ -210,7 +210,7 @@ struct TimerView: View {
                                 let elapsed = activeSession.timerMode == .stopwatch
                                     ? completedTaskWork + sessionElapsed
                                     : sessionElapsed
-                                if TimerDisplayMode.for(
+                                if TimerDisplayMode.displayMode(
                                     timerMode: activeSession.timerMode,
                                     estimateSeconds: activeSession.estimatedDurationSeconds
                                 ) == .countdown,
