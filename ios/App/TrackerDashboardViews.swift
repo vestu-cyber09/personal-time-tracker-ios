@@ -3120,21 +3120,6 @@ private struct ProductivityDashboardView: View {
         return currentSessions.filter { seenIDs.insert($0.id).inserted }
     }
 
-    private var productiveActivityNames: [String] {
-        var names = store.productiveCategories.filter {
-            ActivityClassification.forCategory($0) == .productive
-        }
-        for session in allSessions
-        where ActivityClassification.forCategory(session.category) == .productive {
-            if !names.contains(where: {
-                $0.caseInsensitiveCompare(session.category) == .orderedSame
-            }) {
-                names.append(session.category)
-            }
-        }
-        return names
-    }
-
     private var categoryTotals: [CategoryTotal] {
         let sessions = allSessions
         let days = selectedDays
@@ -3300,11 +3285,10 @@ private struct ProductivityDashboardView: View {
                         distributionRow(item)
                     }
 
-                    if let selectedClassificationTotal,
-                       selectedClassificationTotal.classification == .productive {
+                    if let selectedClassificationTotal {
                         Divider()
                             .padding(.vertical, 2)
-                        productiveActivitiesLink(selectedClassificationTotal)
+                        classificationActivitiesLink(selectedClassificationTotal)
                     }
                 }
             }
@@ -3414,59 +3398,18 @@ private struct ProductivityDashboardView: View {
         .contentShape(Rectangle())
     }
 
-    private func productiveActivityRow(
-        _ category: String,
-        seconds: TimeInterval,
-        productiveSeconds: TimeInterval
-    ) -> some View {
-        NavigationLink {
-            detailPage(title: category, filter: .category(category))
-        } label: {
-            HStack {
-                Text(category)
-                    .foregroundStyle(.primary)
-                Spacer()
-                Text(TrackerCalendar.formatDuration(seconds))
-                    .monospacedDigit()
-                Text("\(classificationCategoryPercentage(seconds, in: productiveSeconds))%")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(minWidth: 44, alignment: .trailing)
-            }
-            .font(.subheadline)
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
-        }
-    }
-
-    private func productiveActivitiesLink(
+    private func classificationActivitiesLink(
         _ classification: ClassificationTotal
     ) -> some View {
         NavigationLink {
-            Form {
-                Section("Activities") {
-                    if productiveActivityNames.isEmpty {
-                        Text("No productive activities are available.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(productiveActivityNames, id: \.self) { category in
-                            productiveActivityRow(
-                                category,
-                                seconds: categorySeconds(
-                                    category,
-                                    in: classification.categories
-                                ),
-                                productiveSeconds: classification.seconds
-                            )
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Productive activities")
-            .navigationBarTitleDisplayMode(.inline)
+            detailPage(
+                title: "\(classification.classification.rawValue) activities",
+                filter: .classification(classification.classification),
+                percentageBaseSeconds: classification.seconds
+            )
         } label: {
             HStack {
-                Text("Productive activities")
+                Text("Productivity activities")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(classification.classification.color)
                 Spacer()
@@ -3474,21 +3417,13 @@ private struct ProductivityDashboardView: View {
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
-        .accessibilityHint("Show productive activity categories.")
-    }
-
-    private func categorySeconds(
-        _ category: String,
-        in totals: [CategoryTotal]
-    ) -> TimeInterval {
-        totals
-            .filter { $0.category.caseInsensitiveCompare(category) == .orderedSame }
-            .reduce(0) { $0 + $1.seconds }
+        .accessibilityHint("Show activity categories for the selected classification.")
     }
 
     private func detailPage(
         title: String,
-        filter: ProductivityDetailFilter
+        filter: ProductivityDetailFilter,
+        percentageBaseSeconds: TimeInterval? = nil
     ) -> ProductivityDetailView {
         ProductivityDetailView(
             title: title,
@@ -3496,7 +3431,7 @@ private struct ProductivityDashboardView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            productiveSeconds: productiveSeconds,
+            percentageBaseSeconds: percentageBaseSeconds ?? productiveSeconds,
             continuationNamespace: continuationNamespace
         )
     }
@@ -3511,6 +3446,9 @@ private struct ProductivityDashboardView: View {
             Text("\(distributionPercentage(item.seconds, of: distributionDenominator)) of tracked time")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(item.color)
+            Text("\(distributionPeriodPercentage(item.seconds))% of total time")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -3520,12 +3458,9 @@ private struct ProductivityDashboardView: View {
         return String(format: "%.2f%%", seconds / total * 100)
     }
 
-    private func classificationCategoryPercentage(
-        _ seconds: TimeInterval,
-        in classificationSeconds: TimeInterval
-    ) -> String {
-        guard classificationSeconds > 0 else { return "0.00" }
-        return String(format: "%.2f", seconds / classificationSeconds * 100)
+    private func distributionPeriodPercentage(_ seconds: TimeInterval) -> String {
+        guard periodSeconds > 0 else { return "0.00" }
+        return String(format: "%.2f", seconds / periodSeconds * 100)
     }
 
     private func metricRow(_ title: String, value: String) -> some View {
@@ -3638,13 +3573,13 @@ private struct AverageDailyProductiveDetailSheet: View {
 }
 
 private enum ProductivityDetailFilter {
-    case classification(ActivityClassification)
+    case classification(TrackedTimeClassification)
     case category(String)
 
     func includes(_ category: String) -> Bool {
         switch self {
         case .classification(let classification):
-            return ActivityClassification.forCategory(category) == classification
+            return TrackedTimeClassification.forCategory(category) == classification
         case .category(let selectedCategory):
             return category.caseInsensitiveCompare(selectedCategory) == .orderedSame
         }
@@ -3653,17 +3588,31 @@ private enum ProductivityDetailFilter {
     var color: Color {
         switch self {
         case .classification(let classification):
-            return TrackerPalette.classificationColor(classification)
+            return classification.color
         case .category(let category):
             return TrackerPalette.categoryColor(category)
         }
     }
 
-    var isProductiveClassification: Bool {
-        if case .classification(.productive) = self {
+    var isClassification: Bool {
+        if case .classification = self {
             return true
         }
         return false
+    }
+
+    var classification: TrackedTimeClassification? {
+        if case .classification(let classification) = self {
+            return classification
+        }
+        return nil
+    }
+
+    var percentageLabel: String {
+        if let classification {
+            return "Percentage of \(classification.rawValue.lowercased()) time"
+        }
+        return "Percentage of productive time"
     }
 }
 
@@ -3681,7 +3630,7 @@ private struct ProductivityDetailView: View {
     @ObservedObject var store: TimerStore
     let selectedDays: [DateInterval]
     let now: Date
-    let productiveSeconds: TimeInterval
+    let percentageBaseSeconds: TimeInterval
     let continuationNamespace: Namespace.ID
 
     @State private var selectedSession: TrackedSession?
@@ -3717,12 +3666,22 @@ private struct ProductivityDetailView: View {
         .sorted { $0.session.startedAt > $1.session.startedAt }
     }
 
-    private var productiveCategories: [String] {
-        var names = store.productiveCategories.filter {
-            ActivityClassification.forCategory($0) == .productive
+    private var classificationCategories: [String] {
+        guard let classification = filter.classification else { return [] }
+        let configuredCategories: [String]
+        switch classification {
+        case .productive:
+            configuredCategories = store.productiveCategories
+        case .unproductive:
+            configuredCategories = store.unproductiveCategories
+        case .personal:
+            configuredCategories = store.personalCategories
+        case .sleep:
+            configuredCategories = ["Sleep"]
         }
+        var names = configuredCategories
         for record in sessionRecords
-        where ActivityClassification.forCategory(record.session.category) == .productive {
+        where TrackedTimeClassification.forCategory(record.session.category) == classification {
             if !names.contains(where: {
                 $0.caseInsensitiveCompare(record.session.category) == .orderedSame
             }) {
@@ -3732,8 +3691,8 @@ private struct ProductivityDetailView: View {
         return names
     }
 
-    private var productiveCategoryTotals: [CategoryTotal] {
-        productiveCategories.map { category in
+    private var classificationCategoryTotals: [CategoryTotal] {
+        classificationCategories.map { category in
             CategoryTotal(
                 category: category,
                 seconds: sessionRecords
@@ -3750,9 +3709,9 @@ private struct ProductivityDetailView: View {
         sessionRecords.reduce(0) { $0 + $1.seconds }
     }
 
-    private var percentageOfProductiveTime: String {
-        guard productiveSeconds > 0 else { return "0.00%" }
-        return String(format: "%.2f%%", totalSeconds / productiveSeconds * 100)
+    private var percentageOfBaseTime: String {
+        guard percentageBaseSeconds > 0 else { return "0.00%" }
+        return String(format: "%.2f%%", totalSeconds / percentageBaseSeconds * 100)
     }
 
     private var averageSessionDuration: TimeInterval {
@@ -3778,7 +3737,7 @@ private struct ProductivityDetailView: View {
         Form {
             Section("\(title) summary") {
                 metricRow("Total \(title.lowercased()) time", value: TrackerCalendar.formatDuration(totalSeconds))
-                metricRow("Percentage of productive time", value: percentageOfProductiveTime)
+                metricRow(filter.percentageLabel, value: percentageOfBaseTime)
                 metricRow("Number of sessions", value: "\(sessionRecords.count)")
                 metricRow(
                     "Average session duration",
@@ -3790,14 +3749,14 @@ private struct ProductivityDetailView: View {
                 )
             }
 
-            if filter.isProductiveClassification {
-                Section("Productive activities") {
-                    if productiveCategoryTotals.isEmpty {
-                        Text("No productive activities are available.")
+            if filter.isClassification {
+                Section("\(title) breakdown") {
+                    if classificationCategoryTotals.isEmpty {
+                        Text("No activities are available.")
                             .foregroundStyle(.secondary)
                     } else {
-                        if productiveCategoryTotals.contains(where: { $0.seconds > 0 }) {
-                            Chart(productiveCategoryTotals) { item in
+                        if classificationCategoryTotals.contains(where: { $0.seconds > 0 }) {
+                            Chart(classificationCategoryTotals) { item in
                                 BarMark(
                                     x: .value("Duration", item.seconds),
                                     y: .value("Activity", item.category)
@@ -3805,7 +3764,7 @@ private struct ProductivityDetailView: View {
                                 .foregroundStyle(TrackerPalette.categoryColor(item.category))
                             }
                             .chartXScale(
-                                domain: 0...max(1, productiveCategoryTotals.map(\.seconds).max() ?? 0)
+                                domain: 0...max(1, classificationCategoryTotals.map(\.seconds).max() ?? 0)
                             )
                             .chartXAxis {
                                 AxisMarks { value in
@@ -3817,16 +3776,16 @@ private struct ProductivityDetailView: View {
                                 }
                             }
                             .chartYAxis { AxisMarks(position: .leading) }
-                            .frame(height: CGFloat(max(1, productiveCategoryTotals.count) * 56 + 24))
+                            .frame(height: CGFloat(max(1, classificationCategoryTotals.count) * 56 + 24))
                         } else {
                             TrackerEmptyState(
-                                title: "No productive activity",
+                                title: "No activity",
                                 symbol: "chart.bar",
-                                description: "There is no productive activity in this date range."
+                                description: "There is no activity in this date range."
                             )
                         }
 
-                        ForEach(productiveCategoryTotals) { item in
+                        ForEach(classificationCategoryTotals) { item in
                             NavigationLink {
                                 detailPage(title: item.category, filter: .category(item.category))
                             } label: {
@@ -4064,7 +4023,8 @@ private struct ProductivityDetailView: View {
 
     private func detailPage(
         title: String,
-        filter: ProductivityDetailFilter
+        filter: ProductivityDetailFilter,
+        percentageBaseSeconds: TimeInterval? = nil
     ) -> ProductivityDetailView {
         ProductivityDetailView(
             title: title,
@@ -4072,7 +4032,7 @@ private struct ProductivityDetailView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            productiveSeconds: productiveSeconds,
+            percentageBaseSeconds: percentageBaseSeconds ?? productiveSeconds,
             continuationNamespace: continuationNamespace
         )
     }

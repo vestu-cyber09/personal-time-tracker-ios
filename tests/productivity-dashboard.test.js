@@ -85,18 +85,15 @@ assert.match(distributionRow, /guard item\.seconds > 0 else \{ return \}/);
 assert.match(distributionRow, /selectedSliceID = selectedSliceID == item\.id \? nil : item\.id/);
 assert.doesNotMatch(distributionRow, /NavigationLink/);
 
-const activityRow = dashboardSection('private func productiveActivityRow(', 'private func categorySeconds(');
-assert.match(activityRow, /NavigationLink\s*\{\s*detailPage\(title: category, filter: \.category\(category\)\)/);
-assert.doesNotMatch(activityRow, /presentedSheet|Button\s*\{/);
-
 const activitiesLink = dashboardSection(
-  'private func productiveActivitiesLink(',
+  'private func classificationActivitiesLink(',
   'private func selectedDistributionDetails('
 );
 assert.match(activitiesLink, /NavigationLink\s*\{/);
-assert.match(activitiesLink, /Form\s*\{\s*Section\("Activities"\)/);
-assert.match(activitiesLink, /productiveActivityRow\(/);
-assert.match(activitiesLink, /\.navigationTitle\("Productive activities"\)/);
+assert.match(activitiesLink, /detailPage\(\s*title:/);
+assert.match(activitiesLink, /filter: \.classification\(classification\.classification\)/);
+assert.match(activitiesLink, /percentageBaseSeconds: classification\.seconds/);
+assert.match(activitiesLink, /Text\("Productivity activities"\)/);
 
 const averageSection = dashboardSection(
   'Section("AVERAGE DAILY PRODUCTIVE TIME")',
@@ -118,18 +115,38 @@ const selectedBreakdown = dashboardSection(
   'if let selectedClassificationTotal',
   'Section("AVERAGE DAILY PRODUCTIVE TIME")'
 );
-assert.match(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
-assert.match(selectedBreakdown, /productiveActivitiesLink\(selectedClassificationTotal\)/);
+assert.doesNotMatch(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
+assert.match(selectedBreakdown, /classificationActivitiesLink\(selectedClassificationTotal\)/);
 assert.doesNotMatch(selectedBreakdown, /Clear selection|PRODUCTIVE ACTIVITIES/);
 
 const detailPage = dashboardSection('private func detailPage(', 'private func selectedDistributionDetails(');
-assert.match(detailPage, /productiveSeconds: productiveSeconds/);
+assert.match(detailPage, /percentageBaseSeconds: percentageBaseSeconds \?\? productiveSeconds/);
+
+const detailViewStart = source.indexOf('private struct ProductivityDetailView: View {');
+const detailViewEnd = source.indexOf('private func metricRow(', detailViewStart);
+assert.notEqual(detailViewStart, -1, 'Productivity detail view should exist.');
+assert.notEqual(detailViewEnd, -1, 'Detail metric row should follow the detail view.');
+const detailView = source.slice(detailViewStart, detailViewEnd);
+assert.match(detailView, /private var classificationCategories:/);
+assert.match(detailView, /private var classificationCategoryTotals:/);
+assert.match(detailView, /if filter\.isClassification/);
+assert.match(detailView, /Section\("\\\(title\) breakdown"\)/);
+assert.match(detailView, /Chart\(classificationCategoryTotals\)/);
+assert.doesNotMatch(detailView, /isProductiveClassification|productiveCategoryTotals/);
 
 const selectedDetails = dashboardSection(
   'private func selectedDistributionDetails(',
   'private func distributionPercentage('
 );
 assert.match(selectedDetails, /of tracked time/);
+assert.match(selectedDetails, /of total time/);
+assert.match(selectedDetails, /distributionPeriodPercentage\(item\.seconds\)/);
+
+const selectedPeriodPercentage = dashboardSection(
+  'private func distributionPeriodPercentage(',
+  'private func metricRow('
+);
+assert.match(selectedPeriodPercentage, /seconds \/ periodSeconds \* 100/);
 
 const averageSheetStart = source.indexOf('private struct AverageDailyProductiveDetailSheet: View {');
 const averageSheetEnd = source.indexOf('private enum ProductivityDetailFilter {', averageSheetStart);

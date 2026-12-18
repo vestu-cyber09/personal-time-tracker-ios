@@ -982,6 +982,7 @@ struct TimerView: View {
                 .listSectionBackground(TrackerTheme.surface)
             }
             .scrollContentBackground(.hidden)
+            .listStyle(.plain)
             .background(TrackerTheme.surface)
             .background {
                 GeometryReader { geometry in
@@ -1162,16 +1163,21 @@ struct TimerView: View {
                 includesEstimate = true
             }
         } label: {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(isSelected ? .white : .secondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(TrackerTheme.accent)
-                    }
+            HStack(spacing: 6) {
+                Image(systemName: mode == .stopwatch ? "stopwatch" : "timer")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 20, height: 20)
+                Text(title)
+                    .font(.headline)
+            }
+            .foregroundStyle(isSelected ? .white : .secondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(TrackerTheme.accent)
                 }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1531,12 +1537,21 @@ struct TimerView: View {
 
             let pickerView = UIPickerView()
             private let unitLabels = (0..<3).map { _ in UILabel() }
-            private let unitWidths: [CGFloat] = [44, 32, 28]
+            private let unitWidths: [CGFloat] = [52, 34, 32]
+            private let pickerFadeMask = CAGradientLayer()
 
             override init(frame: CGRect) {
                 super.init(frame: frame)
                 pickerView.backgroundColor = .clear
                 addSubview(pickerView)
+                pickerFadeMask.colors = [
+                    UIColor.clear.cgColor,
+                    UIColor.black.cgColor,
+                    UIColor.black.cgColor,
+                    UIColor.clear.cgColor
+                ]
+                pickerFadeMask.locations = [0, 0.18, 0.82, 1]
+                pickerView.layer.mask = pickerFadeMask
                 for label in unitLabels {
                     label.font = .systemFont(ofSize: 18, weight: .medium)
                     label.textColor = .label
@@ -1562,6 +1577,7 @@ struct TimerView: View {
             override func layoutSubviews() {
                 super.layoutSubviews()
                 pickerView.frame = bounds
+                pickerFadeMask.frame = pickerView.bounds
 
                 var componentX: CGFloat = 0
                 for index in 0..<unitLabels.count {
@@ -1753,7 +1769,7 @@ private struct AlarmSoundSelectionView: View {
         .environment(\.editMode, $editMode)
         .scrollContentBackground(.hidden)
         .background(TrackerTheme.surface)
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .onDisappear(perform: onDisappear)
         .navigationTitle("Sound")
         .navigationBarTitleDisplayMode(.inline)

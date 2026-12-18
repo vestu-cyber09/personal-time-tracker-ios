@@ -47,12 +47,4 @@ assert.match(
 assert.match(productivityCategoryTotals, /for day in days/);
 assert.doesNotMatch(productivityCategoryTotals, /allSessions\s*\.filter/);
 
-const categorySeconds = between(
-  'private func categorySeconds(',
-  'private func detailPage(',
-  productivityDashboard
-);
-assert.match(categorySeconds, /in totals: \[CategoryTotal\]/);
-assert.doesNotMatch(categorySeconds, /allSessions|TrackerCalendar\.seconds/);
-
 console.log('Dashboard aggregation tests passed.');
