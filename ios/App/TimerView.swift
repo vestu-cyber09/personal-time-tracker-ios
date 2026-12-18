@@ -421,6 +421,7 @@ struct TimerView: View {
                 .tag(MainTab.settings)
         }
         .tint(TrackerTheme.accent)
+        .background(PersonalTimeTrackerApp.ListSurfaceResolver())
         .toolbarBackground(TrackerTheme.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .safeAreaInset(edge: .top, spacing: 0) {
