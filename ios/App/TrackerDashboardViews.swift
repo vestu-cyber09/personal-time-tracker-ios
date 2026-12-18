@@ -3787,7 +3787,11 @@ private struct ProductivityDetailView: View {
 
                         ForEach(classificationCategoryTotals) { item in
                             NavigationLink {
-                                detailPage(title: item.category, filter: .category(item.category))
+                                detailPage(
+                                    title: item.category,
+                                    filter: .category(item.category),
+                                    percentageBaseSeconds: percentageBaseSeconds
+                                )
                             } label: {
                                 HStack {
                                     Circle()
@@ -4032,7 +4036,7 @@ private struct ProductivityDetailView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            percentageBaseSeconds: percentageBaseSeconds ?? productiveSeconds,
+            percentageBaseSeconds: percentageBaseSeconds ?? self.percentageBaseSeconds,
             continuationNamespace: continuationNamespace
         )
     }
