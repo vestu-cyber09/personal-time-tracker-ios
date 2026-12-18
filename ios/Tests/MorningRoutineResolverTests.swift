@@ -382,12 +382,22 @@ precondition(TimerTaskEstimate.latest(from: [
 let timerTimelineNow = Date(timeIntervalSince1970: 3_000)
 let timerTimelineEnd = timerTimelineNow.addingTimeInterval(30)
 precondition(
-    TimerCountdownTimeline.refreshDates(now: timerTimelineNow, endDate: timerTimelineEnd) ==
-        [timerTimelineNow, timerTimelineEnd, timerTimelineEnd.addingTimeInterval(1)]
+    !TimerCountdownTimeline.isEstimateReached(
+        now: timerTimelineEnd.addingTimeInterval(-1),
+        endDate: timerTimelineEnd
+    )
 )
 precondition(
-    TimerCountdownTimeline.refreshDates(now: timerTimelineEnd, endDate: timerTimelineNow) ==
-        [timerTimelineEnd]
+    TimerCountdownTimeline.isEstimateReached(
+        now: timerTimelineEnd,
+        endDate: timerTimelineEnd
+    )
+)
+precondition(
+    TimerCountdownTimeline.isEstimateReached(
+        now: timerTimelineEnd.addingTimeInterval(1),
+        endDate: timerTimelineEnd
+    )
 )
 precondition(
     TimerCountdownTimeline.activityStaleDate(

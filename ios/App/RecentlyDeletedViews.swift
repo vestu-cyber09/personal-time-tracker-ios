@@ -2,135 +2,246 @@ import Charts
 import SwiftUI
 
 private struct DeletedDayCount: Identifiable {
+    let id: String
     let date: Date
     let count: Int
-    var id: TimeInterval { date.timeIntervalSince1970 }
+}
+
+private struct DeletedCategoryCount: Identifiable {
+    let category: String
+    let count: Int
+    var id: String { category }
+}
+
+private struct DeletedSessionRecord {
+    let session: TrackedSession
+    let deletedAt: Date?
+}
+
+private struct DeletedTaskBucketKey: Hashable {
+    let dayKey: String
+    let taskID: String
+    let deletedAt: Date?
+}
+
+private struct DeletedDayGroup: Identifiable {
+    let id: String
+    let date: Date?
+    let tasks: [DeletedTask]
+
+    var title: String {
+        date.map(TrackerCalendar.formatDay) ?? "Deletion date unavailable"
+    }
+}
+
+private func deletedChartPlotFrame(
+    proxy: ChartProxy,
+    geometry: GeometryProxy
+) -> CGRect {
+    if #available(iOS 17.0, *) {
+        guard let plotFrame = proxy.plotFrame else { return .zero }
+        return geometry[plotFrame]
+    }
+    return geometry[proxy.plotAreaFrame]
 }
 
 struct RecentlyDeletedView: View {
     @ObservedObject var store: TimerStore
     @State private var selectedTask: DeletedTask?
+    @State private var selectedDeletedDayKey: String?
     @State private var selectedSessionIDs = Set<String>()
     @State private var isSelecting = false
     @State private var pendingDeletionIDs = Set<String>()
     @State private var isDeleteConfirmationPresented = false
 
-    private var taskGroups: [DeletedTask] {
-        let grouped = Dictionary(grouping: store.recentlyDeletedSessions) {
-            $0.taskIdentifier
-        }
-        return grouped.map { taskID, sessions in
-            DeletedTask(
-                id: taskID,
-                title: sessions.first?.activityListTitle ?? "Deleted task",
-                sessions: sessions.sorted { $0.startedAt > $1.startedAt }
+    private var deletedRecords: [DeletedSessionRecord] {
+        store.recentlyDeletedSessions.map { session in
+            DeletedSessionRecord(
+                session: session,
+                deletedAt: store.recentlyDeletedAtBySessionID[session.id]
             )
-        }
-        .sorted {
-            ($0.sessions.first?.startedAt ?? .distantPast) >
-                ($1.sessions.first?.startedAt ?? .distantPast)
         }
     }
 
     private var dayCounts: [DeletedDayCount] {
-        let grouped = Dictionary(grouping: store.recentlyDeletedDates) {
-            TrackerCalendar.dateKey($0)
+        let grouped = Dictionary(grouping: deletedRecords.compactMap { record in
+            record.deletedAt.map { (record: record, key: TrackerCalendar.dateKey($0)) }
+        }) {
+            $0.key
         }
-        return grouped.compactMap { key, dates in
+        return grouped.compactMap { key, records in
             guard let date = TrackerCalendar.date(from: key) else { return nil }
-            return DeletedDayCount(date: date, count: dates.count)
+            return DeletedDayCount(id: key, date: date, count: records.count)
         }
         .sorted { $0.date < $1.date }
+    }
+
+    private var selectedDay: DeletedDayCount? {
+        guard let selectedDeletedDayKey else { return nil }
+        return dayCounts.first { $0.id == selectedDeletedDayKey }
+    }
+
+    private var selectedDayCategoryCounts: [DeletedCategoryCount] {
+        guard let selectedDeletedDayKey else { return [] }
+        let grouped = Dictionary(grouping: deletedRecords.filter {
+            $0.deletedAt.map(TrackerCalendar.dateKey) == selectedDeletedDayKey
+        }, by: { $0.session.category })
+        return grouped.map { category, records in
+            DeletedCategoryCount(category: category, count: records.count)
+        }
+        .sorted { $0.count == $1.count ? $0.category < $1.category : $0.count > $1.count }
+    }
+
+    private var taskDayGroups: [DeletedDayGroup] {
+        let visibleRecords = deletedRecords.filter { record in
+            guard let selectedDeletedDayKey else { return true }
+            return record.deletedAt.map(TrackerCalendar.dateKey) == selectedDeletedDayKey
+        }
+        let groupedTasks = Dictionary(grouping: visibleRecords) { record in
+            DeletedTaskBucketKey(
+                dayKey: record.deletedAt.map(TrackerCalendar.dateKey) ?? "unknown",
+                taskID: record.session.taskIdentifier,
+                deletedAt: record.deletedAt
+            )
+        }
+        let tasks = groupedTasks.map { key, records in
+            let sessions = records.map { $0.session }.sorted { $0.startedAt > $1.startedAt }
+            return DeletedTask(
+                id: "\(key.dayKey)|\(key.taskID)|\(key.deletedAt?.timeIntervalSince1970 ?? 0)",
+                title: sessions.first?.activityListTitle ?? "Deleted task",
+                sessions: sessions,
+                deletedAt: key.deletedAt
+            )
+        }
+        let groupedDays = Dictionary(grouping: tasks) { task in
+            task.deletedAt.map(TrackerCalendar.dateKey) ?? "unknown"
+        }
+        return groupedDays.map { key, tasks in
+            DeletedDayGroup(
+                id: key,
+                date: key == "unknown" ? nil : TrackerCalendar.date(from: key),
+                tasks: tasks.sorted {
+                    ($0.deletedAt ?? .distantPast) > ($1.deletedAt ?? .distantPast)
+                }
+            )
+        }
+        .sorted {
+            ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
+        }
     }
 
     var body: some View {
         List {
             if !dayCounts.isEmpty {
                 Section("Deleted sessions") {
-                    Chart(dayCounts) { item in
-                        BarMark(
-                            x: .value("Date", item.date, unit: .day),
-                            y: .value("Deleted", item.count)
-                        )
-                        .foregroundStyle(.red)
-                    }
-                    .frame(height: 180)
-                    .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                            AxisGridLine()
-                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    VStack(alignment: .leading, spacing: 8) {
+                        Chart(dayCounts) { item in
+                            BarMark(
+                                x: .value("Date", item.date, unit: .day),
+                                y: .value("Deleted sessions", item.count)
+                            )
+                            .foregroundStyle(
+                                selectedDeletedDayKey == nil ||
+                                    selectedDeletedDayKey == item.id
+                                    ? Color.red
+                                    : Color.red.opacity(0.38)
+                            )
+                        }
+                        .frame(height: 180)
+                        .chartXAxis {
+                            AxisMarks(values: .automatic(desiredCount: 5)) { value in
+                                AxisGridLine()
+                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            }
+                        }
+                        .chartOverlay { proxy in
+                            GeometryReader { geometry in
+                                Rectangle()
+                                    .fill(.clear)
+                                    .contentShape(Rectangle())
+                                    .simultaneousGesture(
+                                        SpatialTapGesture().onEnded { tap in
+                                            let plotFrame = deletedChartPlotFrame(
+                                                proxy: proxy,
+                                                geometry: geometry
+                                            )
+                                            let plotX = tap.location.x - plotFrame.minX
+                                            guard plotFrame.width > 0,
+                                                  plotX >= 0,
+                                                  plotX <= plotFrame.width,
+                                                  let tappedDate = proxy.value(
+                                                    atX: plotX,
+                                                    as: Date.self
+                                                  ),
+                                                  let nearestDay = dayCounts.min(by: {
+                                                      abs($0.date.timeIntervalSince(tappedDate)) <
+                                                          abs($1.date.timeIntervalSince(tappedDate))
+                                                  }),
+                                                  abs(nearestDay.date.timeIntervalSince(tappedDate))
+                                                    < 24 * 60 * 60 else {
+                                                return
+                                            }
+                                            withAnimation(.easeInOut(duration: 0.18)) {
+                                                selectedDeletedDayKey =
+                                                    selectedDeletedDayKey == nearestDay.id
+                                                        ? nil
+                                                        : nearestDay.id
+                                            }
+                                        }
+                                    )
+                            }
+                        }
+                        if let selectedDay {
+                            Text("Selected: \(TrackerCalendar.formatDay(selectedDay.date))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                 }
             }
 
-            Section("Tasks") {
-                if let loadError = store.recentlyDeletedLoadError {
+            if selectedDay != nil {
+                Section("Deleted sessions by category") {
+                    if selectedDayCategoryCounts.isEmpty {
+                        Text("No deleted sessions for this day.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Chart(selectedDayCategoryCounts) { item in
+                            BarMark(
+                                x: .value("Deleted sessions", item.count),
+                                y: .value("Category", item.category)
+                            )
+                            .foregroundStyle(TrackerPalette.categoryColor(item.category))
+                            .annotation(position: .trailing) {
+                                Text("\(item.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .chartXAxis {
+                            AxisMarks(position: .bottom)
+                        }
+                        .frame(height: max(100, CGFloat(selectedDayCategoryCounts.count) * 34))
+                    }
+                }
+            }
+
+            if let loadError = store.recentlyDeletedLoadError {
+                Section("Tasks") {
                     Label(loadError, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
-                } else if taskGroups.isEmpty {
+                }
+            } else if taskDayGroups.isEmpty {
+                Section("Tasks") {
                     Text("No recently deleted sessions.")
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(taskGroups) { task in
-                        SwipeToDeleteRow(
-                            isEnabled: !isSelecting,
-                            onDelete: {
-                                pendingDeletionIDs = Set(task.sessions.map(\.id))
-                                isDeleteConfirmationPresented = true
-                            },
-                            onContinue: {
-                                Task {
-                                    await store.restoreRecentlyDeletedSessions(
-                                        Set(task.sessions.map(\.id))
-                                    )
-                                }
-                            }
-                        ) {
-                            HStack {
-                                if isSelecting {
-                                    Image(systemName: task.sessions.allSatisfy {
-                                        selectedSessionIDs.contains($0.id)
-                                    }
-                                        ? "checkmark.circle.fill"
-                                        : "circle")
-                                        .foregroundStyle(
-                                            task.sessions.allSatisfy {
-                                                selectedSessionIDs.contains($0.id)
-                                            }
-                                                ? TrackerTheme.accent
-                                                : Color.secondary
-                                        )
-                                }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(task.title)
-                                        .font(.headline)
-                                    Text(task.sessions.count == 1
-                                        ? "1 session"
-                                        : "\(task.sessions.count) sessions")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text("\(task.sessions.count)")
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            .contentShape(Rectangle())
-                            .onTapOrLongPress(
-                                onTap: {
-                                    if isSelecting {
-                                        toggleTaskSelection(task)
-                                    } else {
-                                        selectedTask = task
-                                    }
-                                },
-                                onLongPress: {
-                                    isSelecting = true
-                                    selectedSessionIDs = Set(task.sessions.map(\.id))
-                                }
-                            )
+                }
+            } else {
+                ForEach(taskDayGroups) { dayGroup in
+                    Section(dayGroup.title) {
+                        ForEach(dayGroup.tasks) { task in
+                            taskRow(task)
                         }
                     }
                 }
@@ -150,6 +261,15 @@ struct RecentlyDeletedView: View {
         }
         .onAppear {
             Task { await store.loadRecentlyDeletedSessions() }
+        }
+        .onChange(of: store.recentlyDeletedSessions.map(\.id)) { sessionIDs in
+            let survivingDates = Set(sessionIDs.compactMap {
+                store.recentlyDeletedAtBySessionID[$0].map(TrackerCalendar.dateKey)
+            })
+            if let selectedDeletedDayKey,
+               !survivingDates.contains(selectedDeletedDayKey) {
+                self.selectedDeletedDayKey = nil
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if store.isRestoreStatusVisible {
@@ -180,6 +300,78 @@ struct RecentlyDeletedView: View {
         .sheet(item: $selectedTask) { task in
             RecentlyDeletedTaskSheet(store: store, task: task)
                 .presentationDetents([.medium, .large])
+        }
+    }
+
+    @ViewBuilder
+    private func taskRow(_ task: DeletedTask) -> some View {
+        SwipeToDeleteRow(
+            isEnabled: !isSelecting,
+            onDelete: {
+                pendingDeletionIDs = Set(task.sessions.map(\.id))
+                isDeleteConfirmationPresented = true
+            },
+            onContinue: {
+                Task {
+                    await store.restoreRecentlyDeletedSessions(
+                        Set(task.sessions.map(\.id))
+                    )
+                }
+            },
+            continueLabel: "Restore",
+            continueSystemImage: "arrow.uturn.backward",
+            deleteTint: .red
+        ) {
+            HStack(spacing: 12) {
+                if isSelecting {
+                    Image(systemName: task.sessions.allSatisfy {
+                        selectedSessionIDs.contains($0.id)
+                    }
+                        ? "checkmark.circle.fill"
+                        : "circle")
+                        .foregroundStyle(
+                            task.sessions.allSatisfy {
+                                selectedSessionIDs.contains($0.id)
+                            }
+                                ? TrackerTheme.accent
+                                : Color.secondary
+                        )
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(task.title)
+                        .font(.headline)
+                    Text(task.sessions.count == 1
+                        ? "1 session"
+                        : "\(task.sessions.count) sessions")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(TrackerCalendar.formatDuration(task.totalDuration))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Text(task.deletedAt.map {
+                        "Deleted \(TrackerCalendar.formatClock($0))"
+                    } ?? "Deletion time unavailable")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapOrLongPress(
+                onTap: {
+                    if isSelecting {
+                        toggleTaskSelection(task)
+                    } else {
+                        selectedTask = task
+                    }
+                },
+                onLongPress: {
+                    isSelecting = true
+                    selectedSessionIDs = Set(task.sessions.map(\.id))
+                }
+            )
         }
     }
 
@@ -257,6 +449,11 @@ private struct DeletedTask: Identifiable {
     let id: String
     let title: String
     let sessions: [TrackedSession]
+    let deletedAt: Date?
+
+    var totalDuration: TimeInterval {
+        sessions.reduce(0) { $0 + $1.duration }
+    }
 }
 
 private struct RecentlyDeletedTaskSheet: View {
@@ -295,10 +492,6 @@ private struct RecentlyDeletedTaskSheet: View {
                             title: "Total duration",
                             value: duration(taskSessionsTotalDuration)
                         )
-                        SessionMetricCard(
-                            title: "Sessions",
-                            value: "\(task.sessions.count)"
-                        )
                     }
                     HStack(spacing: 12) {
                         Button {
@@ -328,6 +521,7 @@ private struct RecentlyDeletedTaskSheet: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
+                        .tint(.red)
                         .disabled(store.isRestoringRecentlyDeleted)
                     }
                 }

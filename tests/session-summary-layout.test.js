@@ -37,6 +37,10 @@ const sessionCardSource = source.slice(sessionCardStart, sessionCardEnd);
 const sessionMetricCardStart = source.indexOf('struct SessionMetricCard: View');
 const sessionMetricCardEnd = source.indexOf('enum DashboardPeriod', sessionMetricCardStart);
 const sessionMetricCardSource = source.slice(sessionMetricCardStart, sessionMetricCardEnd);
+const themeSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'Shared', 'TrackerTheme.swift'),
+  'utf8'
+);
 const estimateDifferenceStart = source.indexOf('private func estimateDifference(');
 const estimateDifferenceEnd = source.indexOf('private struct SessionMetricValues', estimateDifferenceStart);
 const estimateDifferenceSource = source.slice(estimateDifferenceStart, estimateDifferenceEnd);
@@ -45,8 +49,10 @@ assert.ok(sessionCardStart >= 0);
 assert.doesNotMatch(sessionCardSource, /\.background\(/);
 assert.match(source, /if index < taskSessions\.count - 1 \{\s*Divider\(\)/);
 assert.match(sessionMetricCardSource, /\.background\(backgroundColor, in: RoundedRectangle/);
-assert.match(sessionMetricCardSource, /var backgroundColor: Color = TrackerTheme\.surface/);
+assert.match(sessionMetricCardSource, /var backgroundColor: Color = TrackerTheme\.cardSurface/);
 assert.match(sessionMetricCardSource, /var valueColor: Color = \.primary/);
+assert.match(themeSource, /static let cardSurface = Color\(uiColor: \.tertiarySystemGroupedBackground\)/);
+assert.match(source, /\.background\(\s*TrackerTheme\.cardSurface,\s*in: RoundedRectangle/);
 assert.match(source, /return estimates\.reduce\(0, \+\)/);
 assert.match(estimateDifferenceSource, /session\.elapsed\(at: metricDate\) - estimate/);
 

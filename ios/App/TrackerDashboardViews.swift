@@ -1,6 +1,29 @@
 import Charts
 import SwiftUI
 
+enum SessionContinuationGeometryID {
+    static func timerRecent(sessionID: String) -> String {
+        "session-continuation-timer-recent-\(sessionID)"
+    }
+
+    static func timeActivity(intervalID: String) -> String {
+        "session-continuation-time-activity-\(intervalID)"
+    }
+
+    static func timeDaily(itemID: String) -> String {
+        "session-continuation-time-daily-\(itemID)"
+    }
+
+    static func timeTimeline(itemID: String) -> String {
+        "session-continuation-time-timeline-\(itemID)"
+    }
+
+    static func timeProductivity(sessionID: String) -> String {
+        "session-continuation-time-productivity-\(sessionID)"
+    }
+
+}
+
 enum TrackerPalette {
     private static func color(hex: UInt32) -> Color {
         Color(
@@ -62,7 +85,7 @@ struct CategoryOutlineBadge: View {
                     .stroke(color, lineWidth: 1)
             }
             .fixedSize()
-            .scaleEffect(0.9)
+            .scaleEffect(0.8, anchor: .leading)
     }
 }
 
@@ -70,17 +93,26 @@ struct SwipeToDeleteRow<Content: View>: View {
     let isEnabled: Bool
     let onDelete: () -> Void
     let onContinue: (() -> Void)?
+    let continueLabel: String
+    let continueSystemImage: String
+    let deleteTint: Color
     let content: Content
 
     init(
         isEnabled: Bool = true,
         onDelete: @escaping () -> Void,
         onContinue: (() -> Void)? = nil,
+        continueLabel: String = "Continue",
+        continueSystemImage: String = "play.fill",
+        deleteTint: Color = .green,
         @ViewBuilder content: () -> Content
     ) {
         self.isEnabled = isEnabled
         self.onDelete = onDelete
         self.onContinue = onContinue
+        self.continueLabel = continueLabel
+        self.continueSystemImage = continueSystemImage
+        self.deleteTint = deleteTint
         self.content = content()
     }
 
@@ -91,7 +123,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                 deletableRow
                     .swipeActions(edge: .leading, allowsFullSwipe: true) {
                         Button(action: onContinue) {
-                            Label("Continue", systemImage: "play.fill")
+                            Label(continueLabel, systemImage: continueSystemImage)
                         }
                         .tint(TrackerTheme.accent)
                     }
@@ -115,7 +147,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                         .frame(width: 48, height: 48)
                         .accessibilityLabel("Delete")
                 }
-                .tint(.green)
+                .tint(deleteTint)
             }
     }
 
@@ -123,7 +155,7 @@ struct SwipeToDeleteRow<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                TrackerTheme.surface,
+                TrackerTheme.cardSurface,
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -937,15 +969,9 @@ private enum ProductivityDashboardSheet: Identifiable {
         dayCount: Int,
         categoryAverages: [CategoryTotal]
     )
-    case activity(category: String)
 
     var id: String {
-        switch self {
-        case .average:
-            return "average"
-        case .activity(let category):
-            return "activity-\(category)"
-        }
+        "average"
     }
 }
 
@@ -1816,7 +1842,8 @@ private struct DailyTimeDetailView: View {
         _ session: TrackedSession,
         start: Date,
         end: Date,
-        duration: TimeInterval
+        duration: TimeInterval,
+        continuationGeometryID: String
     ) -> some View {
         let crossesDate = !TrackerCalendar.calendar.isDate(start, inSameDayAs: end)
         return HStack(alignment: .top, spacing: 12) {
@@ -1835,6 +1862,10 @@ private struct DailyTimeDetailView: View {
                     .font(.headline)
                     .lineLimit(2)
                     .foregroundStyle(.primary)
+                    .matchedGeometryEffect(
+                        id: continuationGeometryID,
+                        in: continuationNamespace
+                    )
                 Text(session.category)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1862,7 +1893,15 @@ private struct DailyTimeDetailView: View {
                 store.queueSessionIntervalDeletion([deletion])
             },
             onContinue: isDeletable && store.activeSession == nil
-                ? { store.continueCompletedSession(session) }
+                ? {
+                    store.continueCompletedSession(
+                        session,
+                        sourceGeometryID:
+                            SessionContinuationGeometryID.timeActivity(
+                                intervalID: deletion.id
+                            )
+                    )
+                }
                 : nil
         ) {
             HStack(spacing: 12) {
@@ -1876,7 +1915,16 @@ private struct DailyTimeDetailView: View {
                                 : Color.secondary
                         )
                 }
-                activityRow(session, start: start, end: end, duration: duration)
+                activityRow(
+                    session,
+                    start: start,
+                    end: end,
+                    duration: duration,
+                    continuationGeometryID:
+                        SessionContinuationGeometryID.timeActivity(
+                            intervalID: deletion.id
+                        )
+                )
             }
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -2249,7 +2297,15 @@ private struct DailyActivitySheet: View {
                                     ])
                                 },
                                 onContinue: item.session.endedAt != nil && store.activeSession == nil
-                                    ? { store.continueCompletedSession(item.session) }
+                                    ? {
+                                        store.continueCompletedSession(
+                                            item.session,
+                                            sourceGeometryID:
+                                                SessionContinuationGeometryID.timeDaily(
+                                                    itemID: item.id
+                                                )
+                                        )
+                                    }
                                     : nil
                             ) {
                                 HStack(alignment: .top, spacing: 12) {
@@ -2273,6 +2329,12 @@ private struct DailyActivitySheet: View {
                                         Text(item.session.activityListTitle)
                                             .font(.headline)
                                             .lineLimit(2)
+                                            .matchedGeometryEffect(
+                                                id: SessionContinuationGeometryID.timeDaily(
+                                                    itemID: item.id
+                                                ),
+                                                in: continuationNamespace
+                                            )
                                         Text(item.session.category)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -2393,7 +2455,7 @@ private struct DailyActivitySheet: View {
 struct SessionMetricCard: View {
     let title: String
     let value: String
-    var backgroundColor: Color = TrackerTheme.surface
+    var backgroundColor: Color = TrackerTheme.cardSurface
     var valueColor: Color = .primary
 
     var body: some View {
@@ -2428,6 +2490,7 @@ struct TrackerDashboardView: View {
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
+    let continuationNamespace: Namespace.ID
     @State private var now = Date()
     @State private var selectedCategoryID: String?
     @State private var isDailyChartDetailPresented = false
@@ -2584,7 +2647,7 @@ struct TrackerDashboardView: View {
                     }
                     .pickerStyle(.segmented)
                     .background(
-                        TrackerTheme.surface,
+                        TrackerTheme.cardSurface,
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
 
@@ -2721,7 +2784,6 @@ struct TrackerDashboardView: View {
                 }
             }
             .refreshable { await store.synchronize() }
-            .animation(.easeInOut(duration: 0.18), value: allSessions.map(\.id))
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
             }
@@ -2883,7 +2945,15 @@ struct TrackerDashboardView: View {
                 ])
             },
             onContinue: item.session.endedAt != nil && store.activeSession == nil
-                ? { store.continueCompletedSession(item.session) }
+                ? {
+                    store.continueCompletedSession(
+                        item.session,
+                        sourceGeometryID:
+                            SessionContinuationGeometryID.timeTimeline(
+                                itemID: item.id
+                            )
+                    )
+                }
                 : nil
         ) {
             HStack(alignment: .top, spacing: 12) {
@@ -2912,6 +2982,12 @@ struct TrackerDashboardView: View {
                         .font(.headline)
                         .lineLimit(2)
                         .foregroundStyle(.primary)
+                        .matchedGeometryEffect(
+                            id: SessionContinuationGeometryID.timeTimeline(
+                                itemID: item.id
+                            ),
+                            in: continuationNamespace
+                        )
                     Text(item.session.category)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -2997,6 +3073,7 @@ private struct ProductivityDashboardView: View {
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
+    let continuationNamespace: Namespace.ID
     @State private var now = Date()
     @State private var selectedSliceID: String?
     @State private var presentedSheet: ProductivityDashboardSheet?
@@ -3069,6 +3146,17 @@ private struct ProductivityDashboardView: View {
 
     private var productiveSeconds: TimeInterval {
         categoryTotals.reduce(0) { $0 + $1.seconds }
+    }
+
+    private var periodSeconds: TimeInterval {
+        switch period {
+        case .custom:
+            return selectedDays.reduce(0) { $0 + $1.duration }
+        case .today, .yesterday, .week:
+            return selectedDays.reduce(0) { total, day in
+                total + max(0, min(day.end, now).timeIntervalSince(day.start))
+            }
+        }
     }
 
     private var classificationTotals: [ClassificationTotal] {
@@ -3153,13 +3241,25 @@ private struct ProductivityDashboardView: View {
                 }
                 .pickerStyle(.segmented)
                 .background(
-                    TrackerTheme.surface,
+                    TrackerTheme.cardSurface,
                     in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                 )
                 if period == .custom {
                     DatePicker("From", selection: $customStart, displayedComponents: .date)
                     DatePicker("To", selection: $customEnd, displayedComponents: .date)
                 }
+            }
+            .listSectionBackground(TrackerTheme.surface)
+
+            Section("Summary") {
+                metricRow(
+                    "Tracked time",
+                    value: TrackerCalendar.formatDuration(distributionDenominator)
+                )
+                metricRow(
+                    "Total time",
+                    value: TrackerCalendar.formatDuration(periodSeconds)
+                )
             }
             .listSectionBackground(TrackerTheme.surface)
 
@@ -3189,34 +3289,11 @@ private struct ProductivityDashboardView: View {
                         distributionRow(item)
                     }
 
-                    if let selectedClassificationTotal {
+                    if let selectedClassificationTotal,
+                       selectedClassificationTotal.classification == .productive {
                         Divider()
                             .padding(.vertical, 2)
-                        if selectedClassificationTotal.classification == .productive {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("PRODUCTIVE ACTIVITIES")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(selectedClassificationTotal.classification.color)
-                                ForEach(productiveActivityNames, id: \.self) { category in
-                                    productiveActivityRow(
-                                        category,
-                                        seconds: categorySeconds(
-                                            category,
-                                            in: selectedClassificationTotal.categories
-                                        ),
-                                        productiveSeconds: selectedClassificationTotal.seconds
-                                    )
-                                }
-                            }
-                        }
-                        Button("Clear selection") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                selectedSliceID = nil
-                            }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TrackerTheme.accent)
-                        .buttonStyle(.plain)
+                        productiveActivitiesLink(selectedClassificationTotal)
                     }
                 }
             }
@@ -3269,10 +3346,6 @@ private struct ProductivityDashboardView: View {
                     dayCount: dayCount,
                     categoryAverages: categoryAverages
                 )
-            case .activity(let category):
-                NavigationStack {
-                    detailPage(title: category, filter: .category(category))
-                }
             }
         }
         .onChange(of: distributionSignature) { _ in
@@ -3335,12 +3408,12 @@ private struct ProductivityDashboardView: View {
         seconds: TimeInterval,
         productiveSeconds: TimeInterval
     ) -> some View {
-        Button {
-            presentedSheet = .activity(category: category)
+        NavigationLink {
+            detailPage(title: category, filter: .category(category))
         } label: {
             HStack {
                 Text(category)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                 Spacer()
                 Text(TrackerCalendar.formatDuration(seconds))
                     .monospacedDigit()
@@ -3353,7 +3426,44 @@ private struct ProductivityDashboardView: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+    }
+
+    private func productiveActivitiesLink(
+        _ classification: ClassificationTotal
+    ) -> some View {
+        NavigationLink {
+            Form {
+                Section("Activities") {
+                    if productiveActivityNames.isEmpty {
+                        Text("No productive activities are available.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(productiveActivityNames, id: \.self) { category in
+                            productiveActivityRow(
+                                category,
+                                seconds: categorySeconds(
+                                    category,
+                                    in: classification.categories
+                                ),
+                                productiveSeconds: classification.seconds
+                            )
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Productive activities")
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack {
+                Text("Productive activities")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(classification.classification.color)
+                Spacer()
+            }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .accessibilityHint("Show productive activity categories.")
     }
 
     private func categorySeconds(
@@ -3831,7 +3941,15 @@ private struct ProductivityDetailView: View {
                 queueSessionDeletion([session.id])
             },
             onContinue: isDeletable && store.activeSession == nil
-                ? { store.continueCompletedSession(session) }
+                ? {
+                    store.continueCompletedSession(
+                        session,
+                        sourceGeometryID:
+                            SessionContinuationGeometryID.timeProductivity(
+                                sessionID: session.id
+                            )
+                    )
+                }
                 : nil
         ) {
             HStack(alignment: .top, spacing: 12) {
@@ -3861,6 +3979,12 @@ private struct ProductivityDetailView: View {
                             Text(session.activityListTitle)
                                 .font(.headline)
                                 .lineLimit(2)
+                                .matchedGeometryEffect(
+                                    id: SessionContinuationGeometryID.timeProductivity(
+                                        sessionID: session.id
+                                    ),
+                                    in: continuationNamespace
+                                )
                             Text(session.category)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -3960,6 +4084,7 @@ struct SleepTrackerView: View {
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
+    let continuationNamespace: Namespace.ID
     @State private var selectedPage = AnalyticsDashboardPage.sleep
     @State private var now = Date()
     @State private var selectedSleepEntryID: String?
@@ -4098,7 +4223,7 @@ struct SleepTrackerView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .frame(width: 280)
-        .background(TrackerTheme.surface, in: Capsule())
+        .background(TrackerTheme.cardSurface, in: Capsule())
         .overlay {
             Capsule()
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
@@ -4115,7 +4240,8 @@ struct SleepTrackerView: View {
                         store: store,
                         period: $period,
                         customStart: $customStart,
-                        customEnd: $customEnd
+                        customEnd: $customEnd,
+                        continuationNamespace: continuationNamespace
                     )
                 }
             }
@@ -4225,7 +4351,7 @@ struct SleepTrackerView: View {
                     }
                     .pickerStyle(.segmented)
                     .background(
-                        TrackerTheme.surface,
+                        TrackerTheme.cardSurface,
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
                     if period == .custom {

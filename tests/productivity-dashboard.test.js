@@ -66,6 +66,19 @@ assert.match(averages, /TrackerCalendar\.seconds\(for:/);
 assert.doesNotMatch(averages, /\.allCases|sleep|unproductive|personal|untracked/i);
 assert.match(dashboard, /Section\("AVERAGE DAILY PRODUCTIVE TIME"\)/);
 
+const summarySection = dashboardSection('Section("Summary")', 'Section("Productivity")');
+assert.match(
+  summarySection,
+  /metricRow\(\s*"Tracked time",\s*value: TrackerCalendar\.formatDuration\(distributionDenominator\)\s*\)/
+);
+assert.match(
+  summarySection,
+  /metricRow\(\s*"Total time",\s*value: TrackerCalendar\.formatDuration\(periodSeconds\)\s*\)/
+);
+const periodSeconds = dashboardSection('private var periodSeconds:', 'private var classificationTotals:');
+assert.match(periodSeconds, /case \.custom:[\s\S]*selectedDays\.reduce\(0\) \{ \$0 \+ \$1\.duration \}/);
+assert.match(periodSeconds, /case \.today, \.yesterday, \.week:/);
+
 const distributionRow = dashboardSection('private func distributionRow(', 'private func distributionRowLabel(');
 assert.match(distributionRow, /Button\s*\{/);
 assert.match(distributionRow, /guard item\.seconds > 0 else \{ return \}/);
@@ -73,8 +86,17 @@ assert.match(distributionRow, /selectedSliceID = selectedSliceID == item\.id \? 
 assert.doesNotMatch(distributionRow, /NavigationLink/);
 
 const activityRow = dashboardSection('private func productiveActivityRow(', 'private func categorySeconds(');
-assert.match(activityRow, /Button\s*\{/);
-assert.match(activityRow, /presentedSheet = \.activity\(category: category\)/);
+assert.match(activityRow, /NavigationLink\s*\{\s*detailPage\(title: category, filter: \.category\(category\)\)/);
+assert.doesNotMatch(activityRow, /presentedSheet|Button\s*\{/);
+
+const activitiesLink = dashboardSection(
+  'private func productiveActivitiesLink(',
+  'private func selectedDistributionDetails('
+);
+assert.match(activitiesLink, /NavigationLink\s*\{/);
+assert.match(activitiesLink, /Form\s*\{\s*Section\("Activities"\)/);
+assert.match(activitiesLink, /productiveActivityRow\(/);
+assert.match(activitiesLink, /\.navigationTitle\("Productive activities"\)/);
 
 const averageSection = dashboardSection(
   'Section("AVERAGE DAILY PRODUCTIVE TIME")',
@@ -84,7 +106,7 @@ assert.match(averageSection, /Button\s*\{/);
 assert.doesNotMatch(averageSection, /NavigationLink|chevron\.right/);
 assert.match(dashboard, /\.sheet\(item: \$presentedSheet\)/);
 assert.match(dashboard, /AverageDailyProductiveDetailSheet\(/);
-assert.match(dashboard, /NavigationStack\s*\{\s*detailPage\(title: category, filter: \.category\(category\)\)/);
+assert.doesNotMatch(dashboard, /case \.activity\(category:/);
 
 const productivitySection = dashboardSection(
   'Section("Productivity")',
@@ -97,8 +119,8 @@ const selectedBreakdown = dashboardSection(
   'Section("AVERAGE DAILY PRODUCTIVE TIME")'
 );
 assert.match(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
-assert.match(selectedBreakdown, /PRODUCTIVE ACTIVITIES/);
-assert.match(selectedBreakdown, /Button\("Clear selection"\)/);
+assert.match(selectedBreakdown, /productiveActivitiesLink\(selectedClassificationTotal\)/);
+assert.doesNotMatch(selectedBreakdown, /Clear selection|PRODUCTIVE ACTIVITIES/);
 
 const detailPage = dashboardSection('private func detailPage(', 'private func selectedDistributionDetails(');
 assert.match(detailPage, /productiveSeconds: productiveSeconds/);

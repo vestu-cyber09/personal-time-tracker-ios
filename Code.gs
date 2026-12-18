@@ -3111,25 +3111,40 @@ function buildActiveSessionDurationFormula_() {
     '(' + segmentStarts + '<NOW())*(' + segmentEnds + '-' + segmentStarts + ')),0)';
 }
 
-function sessionInterruptionMinutes_(session, allSessions) {
-  const now = new Date();
+function sessionWorkIntervals_(session, now) {
   const sessionStart = new Date(session.startTime).getTime();
-  const sessionEnd = session.endTime ? new Date(session.endTime).getTime() : now.getTime();
+  const sessionEnd = session.endTime ? new Date(session.endTime).getTime() : now;
+  if (!Array.isArray(session.segments) || session.segments.length === 0) {
+    return session.status !== 'Paused' &&
+      Number.isFinite(sessionStart) &&
+      Number.isFinite(sessionEnd) &&
+      sessionEnd > sessionStart
+      ? [{ start: sessionStart, end: sessionEnd }]
+      : [];
+  }
+
+  return session.segments.map(function (segment) {
+    const start = new Date(segment.startTime).getTime();
+    const end = segment.endTime ? new Date(segment.endTime).getTime() :
+      (session.status === 'Active' ? now : start);
+    return { start: start, end: end };
+  }).filter(function (interval) {
+    return Number.isFinite(interval.start) && Number.isFinite(interval.end) &&
+      interval.end > interval.start;
+  }).sort(function (a, b) { return a.start - b.start; });
+}
+
+function sessionInterruptionMinutes_(session, allSessions) {
+  const now = Date.now();
+  const sessionStart = new Date(session.startTime).getTime();
+  const sessionEnd = session.endTime ? new Date(session.endTime).getTime() : now;
   if (!Number.isFinite(sessionStart) || !Number.isFinite(sessionEnd) ||
       sessionEnd <= sessionStart || !Array.isArray(session.segments) ||
       session.segments.length === 0) {
     return Math.max(0, Number(session.interruptionMinutes) || 0);
   }
 
-  const workIntervals = session.segments.map(function (segment) {
-    const start = new Date(segment.startTime).getTime();
-    const end = segment.endTime ? new Date(segment.endTime).getTime() :
-      (session.status === 'Active' ? now.getTime() : start);
-    return { start: start, end: end };
-  }).filter(function (interval) {
-    return Number.isFinite(interval.start) && Number.isFinite(interval.end) &&
-      interval.end > interval.start;
-  }).sort(function (a, b) { return a.start - b.start; });
+  const workIntervals = sessionWorkIntervals_(session, now);
 
   let cursor = sessionStart;
   const pauseIntervals = [];
@@ -3148,24 +3163,7 @@ function sessionInterruptionMinutes_(session, allSessions) {
   const otherIntervals = allSessions.filter(function (other) {
     return other.id !== session.id;
   }).reduce(function (intervals, other) {
-    const otherStart = new Date(other.startTime).getTime();
-    const otherEnd = other.endTime ? new Date(other.endTime).getTime() : now.getTime();
-    if (!Array.isArray(other.segments) || other.segments.length === 0) {
-      if (other.status !== 'Paused' && Number.isFinite(otherStart) &&
-          Number.isFinite(otherEnd) && otherEnd > otherStart) {
-        intervals.push({ start: otherStart, end: otherEnd });
-      }
-      return intervals;
-    }
-    other.segments.forEach(function (segment) {
-      const start = new Date(segment.startTime).getTime();
-      const end = segment.endTime ? new Date(segment.endTime).getTime() :
-        (other.status === 'Active' ? now.getTime() : start);
-      if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-        intervals.push({ start: start, end: end });
-      }
-    });
-    return intervals;
+    return intervals.concat(sessionWorkIntervals_(other, now));
   }, []);
 
   const recordedDuringPauses = pauseIntervals.reduce(function (total, pause) {
@@ -3196,6 +3194,83 @@ function sessionInterruptionMinutes_(session, allSessions) {
     0,
     Number(session.interruptionMinutes) - recordedDuringPauses / 60000
   );
+}
+
+function sessionInterruptionMinutesForSessions_(sessions) {
+  const now = Date.now();
+  const prepared = sessions.map(function (session) {
+    const start = new Date(session.startTime).getTime();
+    const end = session.endTime ? new Date(session.endTime).getTime() : now;
+    return {
+      session: session,
+      start: start,
+      end: end,
+      workIntervals: sessionWorkIntervals_(session, now)
+    };
+  });
+  const allWorkIntervals = prepared.reduce(function (intervals, item) {
+    return intervals.concat(item.workIntervals);
+  }, []).sort(function (a, b) { return a.start - b.start; });
+  const mergedWorkIntervals = [];
+  allWorkIntervals.forEach(function (interval) {
+    const previous = mergedWorkIntervals[mergedWorkIntervals.length - 1];
+    if (previous && interval.start <= previous.end) {
+      previous.end = Math.max(previous.end, interval.end);
+    } else {
+      mergedWorkIntervals.push({ start: interval.start, end: interval.end });
+    }
+  });
+
+  return prepared.map(function (item) {
+    const session = item.session;
+    if (!Number.isFinite(item.start) || !Number.isFinite(item.end) ||
+        item.end <= item.start || !Array.isArray(session.segments) ||
+        session.segments.length === 0) {
+      return Object.assign({}, session, {
+        interruptionMinutes: Math.max(0, Number(session.interruptionMinutes) || 0)
+      });
+    }
+
+    let cursor = item.start;
+    const pauseIntervals = [];
+    item.workIntervals.forEach(function (interval) {
+      const start = Math.max(item.start, interval.start);
+      const end = Math.min(item.end, interval.end);
+      if (start > cursor) {
+        pauseIntervals.push({ start: cursor, end: start });
+      }
+      cursor = Math.max(cursor, end);
+    });
+    if (cursor < item.end) {
+      pauseIntervals.push({ start: cursor, end: item.end });
+    }
+
+    let coveredMilliseconds = 0;
+    let intervalIndex = 0;
+    pauseIntervals.forEach(function (pause) {
+      while (intervalIndex < mergedWorkIntervals.length &&
+          mergedWorkIntervals[intervalIndex].end <= pause.start) {
+        intervalIndex += 1;
+      }
+      for (let index = intervalIndex;
+        index < mergedWorkIntervals.length &&
+          mergedWorkIntervals[index].start < pause.end;
+        index += 1) {
+        coveredMilliseconds += Math.max(
+          0,
+          Math.min(pause.end, mergedWorkIntervals[index].end) -
+            Math.max(pause.start, mergedWorkIntervals[index].start)
+        );
+      }
+    });
+
+    return Object.assign({}, session, {
+      interruptionMinutes: Math.max(
+        0,
+        Number(session.interruptionMinutes) - coveredMilliseconds / 60000
+      )
+    });
+  });
 }
 
 function sessionDateFor_(category, startTime, endTime) {
@@ -3263,9 +3338,9 @@ function validateSessionInput_(payload) {
   };
 }
 
-function getPersonalCategories_() {
-  const categories = getConfiguredCategories_()
-    .concat(readSessionRecords_(getSessionsSheet_()).map(function (record) {
+function getPersonalCategories_(sessionRecords, configuredCategories) {
+  const categories = (configuredCategories || getConfiguredCategories_())
+    .concat((sessionRecords || readSessionRecords_(getSessionsSheet_())).map(function (record) {
       return String(record.category || '').trim();
     }))
     .concat(['Other', 'Family', 'Personal']);

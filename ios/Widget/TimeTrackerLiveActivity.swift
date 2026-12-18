@@ -108,13 +108,11 @@ struct TimeTrackerLiveActivity: Widget {
     private func compactModeIcon(
         state: TimerActivityAttributes.ContentState
     ) -> some View {
-        Image(systemName: state.timerDurationSeconds == nil ? "stopwatch" : "timer")
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(.orange)
+        let mode: SessionTimerMode = state.timerDurationSeconds == nil ? .stopwatch : .timer
+        return TimerModeIcon(mode: mode)
             .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-            .accessibilityLabel(
-                state.timerDurationSeconds == nil ? "Stopwatch" : "Timer"
-            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(mode == .stopwatch ? "Stopwatch" : "Timer")
     }
 
     private func fixedTimerText<Content: View>(
@@ -200,21 +198,15 @@ struct TimeTrackerLiveActivity: Widget {
                 let segmentStart = state.segmentStartedAt ?? startedAt
                 let endDate = state.countdownEndDate
                     ?? segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
-                if isStale {
-                    Text("+") + Text(
-                        endDate,
-                        style: .timer
-                    )
-                } else {
-                    let now = Date.now
-                    TimelineView(.explicit(
-                        TimerCountdownTimeline.refreshDates(now: now, endDate: endDate)
-                    )) { timeline in
-                        if timeline.date < endDate {
-                            Text(endDate, style: .timer)
-                        } else {
-                            Text("+") + Text(endDate, style: .timer)
-                        }
+                TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                    if isStale ||
+                        TimerCountdownTimeline.isEstimateReached(
+                            now: timeline.date,
+                            endDate: endDate
+                        ) {
+                        Text("+") + Text(endDate, style: .timer)
+                    } else {
+                        Text(endDate, style: .timer)
                     }
                 }
             }

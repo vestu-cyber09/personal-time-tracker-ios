@@ -177,6 +177,34 @@ function makeSleepSheet(headers, existingRow = []) {
     context.sessionInterruptionMinutes_(business, [business, entertainment]),
     0
   );
+
+  const paused = {
+    id: 'paused',
+    startTime: '2026-12-11T03:30:00.000Z',
+    endTime: null,
+    durationMinutes: 10,
+    interruptionMinutes: 4,
+    status: 'Paused',
+    segments: [
+      { startTime: '2026-12-11T03:30:00.000Z', endTime: '2026-12-11T03:40:00.000Z' }
+    ]
+  };
+  const legacy = {
+    id: 'legacy',
+    startTime: '2026-12-11T03:30:00.000Z',
+    endTime: '2026-12-11T03:40:00.000Z',
+    interruptionMinutes: 3,
+    status: 'Completed'
+  };
+  const sessions = [business, entertainment, paused, legacy];
+  const batched = context.sessionInterruptionMinutesForSessions_(sessions);
+
+  assert.deepEqual(
+    Array.from(batched, session => session.interruptionMinutes),
+    sessions.map(session =>
+      context.sessionInterruptionMinutes_(session, sessions)
+    )
+  );
 }
 
 {

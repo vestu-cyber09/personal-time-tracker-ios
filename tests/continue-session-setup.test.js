@@ -11,7 +11,7 @@ const storeSource = fs.readFileSync(
   'utf8'
 );
 
-assert.match(source, /prepareSessionContinuation\(session\)/);
+assert.match(source, /prepareSessionContinuation\(request\.session\)/);
 assert.match(source, /onChange\(of: store\.pendingSessionContinuationRequest\?\.id\)/);
 assert.match(source, /shouldScrollToSessionTop = true[\s\S]*selectedTab = \.session/);
 assert.match(source, /scrollProxy\.scrollTo\("timer-page-top", anchor: \.top\)/);
@@ -20,8 +20,8 @@ assert.match(source, /continuationTaskID = session\.taskIdentifier/);
 assert.match(source, /estimatedDurationSeconds[\s\S]*isEstimateSelectionConfirmed = false/);
 assert.match(source, /guard isEstimateSelectionConfirmed,[\s\S]*timerMode == \.timer \|\| includesEstimate/);
 assert.match(source, /estimatedDurationSeconds: configuredEstimateSeconds,[\s\S]*taskID: continuationTaskID/);
-assert.match(source, /store\.continueCompletedSession\(session\)/);
-assert.match(storeSource, /pendingSessionContinuationRequest = SessionContinuationRequest\(session: session\)/);
+assert.match(source, /store\.continueCompletedSession\(\s*session,\s*sourceGeometryID:/);
+assert.match(storeSource, /pendingSessionContinuationRequest = SessionContinuationRequest\(\s*session: session,\s*sourceGeometryID:/);
 assert.doesNotMatch(
   storeSource.slice(
     storeSource.indexOf('func continueCompletedSession'),

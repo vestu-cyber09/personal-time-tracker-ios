@@ -151,8 +151,8 @@ struct CloudSessionSegment: Decodable {
 }
 
 struct CloudTimerData: Decodable {
-    let sessions: [CloudSession]
-    let activeSession: CloudSession?
+    var sessions: [CloudSession]
+    var activeSession: CloudSession?
     let categories: [String]
     let sleepRecords: [CloudSleepRecord]
     let productiveCategories: [String]

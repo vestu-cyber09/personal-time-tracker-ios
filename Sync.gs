@@ -268,27 +268,18 @@ function getTimerAppData_() {
   lock.waitLock(10000);
 
   try {
-    removeSpreadsheetCharts_();
     const sessionsSheet = getSessionsSheet_();
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
     const segmentRecords = readSessionSegments_(segmentsSheet);
-    const sessions = readSessionRecords_(sessionsSheet, segmentRecords).map(function (record) {
+    const sessionRecords = readSessionRecords_(sessionsSheet, segmentRecords);
+    const records = sessionRecords.map(function (record) {
       return toSessionObject_(record, sessionSegmentsFor_(segmentRecords, record.id));
     }).sort(function (a, b) {
       return b.startTime.localeCompare(a.startTime);
-    }).map(function (session, index, allSessions) {
-      return Object.assign({}, session, {
-        interruptionMinutes: sessionInterruptionMinutes_(session, allSessions)
-      });
     });
-    const dashboard = SpreadsheetApp.openById(SPREADSHEET_ID)
-      .getSheetByName(DASHBOARD_SHEET_NAME);
-    if (!dashboard) {
-      throw new Error('The Dashboard sheet was not found.');
-    }
-    ensureDashboardAnalyticsLayout_(dashboard);
-    initializeDashboardSessionViews_(dashboard);
+    const sessions = sessionInterruptionMinutesForSessions_(records);
+    const categories = getConfiguredCategories_();
     const activeSessions = sessions.filter(function (session) {
       return session.status === 'Active';
     });
@@ -300,11 +291,11 @@ function getTimerAppData_() {
     return {
       sessions: sessions,
       activeSession: activeSessions.length === 1 ? activeSessions[0] : null,
-      categories: getConfiguredCategories_(),
+      categories: categories,
       sleepRecords: readSleepRecords_(),
       productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
       unproductiveCategories: UNPRODUCTIVE_CATEGORIES.slice(),
-      personalCategories: getPersonalCategories_(),
+      personalCategories: getPersonalCategories_(sessionRecords, categories),
       serverTime: new Date().toISOString()
     };
   } finally {

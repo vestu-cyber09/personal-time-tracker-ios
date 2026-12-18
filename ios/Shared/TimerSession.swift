@@ -184,15 +184,8 @@ enum TimerClockFormatter {
 }
 
 enum TimerCountdownTimeline {
-    static func refreshDates(now: Date, endDate: Date) -> [Date] {
-        guard endDate > now else { return [now] }
-
-        // Ensure an overdue render if the deadline refresh is coalesced.
-        return [
-            now,
-            endDate,
-            endDate.addingTimeInterval(1)
-        ]
+    static func isEstimateReached(now: Date, endDate: Date) -> Bool {
+        now >= endDate
     }
 
     static func activityStaleDate(isPaused: Bool, countdownEndDate: Date?) -> Date? {
@@ -222,7 +215,7 @@ enum TimerTaskEstimate {
     }
 }
 
-struct TrackedSession: Codable, Identifiable {
+struct TrackedSession: Codable, Identifiable, Equatable {
     let id: String
     let taskID: String
     let activity: String
@@ -541,7 +534,7 @@ enum SleepIntervalResolver {
     }
 }
 
-struct TrackedSegment: Codable {
+struct TrackedSegment: Codable, Equatable {
     let startedAt: Date
     var endedAt: Date?
 }

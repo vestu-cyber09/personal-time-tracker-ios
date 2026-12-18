@@ -47,7 +47,16 @@ assert.ok(
 );
 assert.match(viewSource, /if let loadError = store\.recentlyDeletedLoadError/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
+assert.match(viewSource, /Chart\(selectedDayCategoryCounts\)/);
+assert.match(viewSource, /selectedDeletedDayKey/);
+assert.match(viewSource, /Section\(dayGroup\.title\)/);
+assert.match(viewSource, /TrackerCalendar\.formatDuration\(task\.totalDuration\)/);
+assert.match(viewSource, /TrackerCalendar\.formatClock\(\$0\)/);
+assert.match(storeSource, /recentlyDeletedAtBySessionID/);
 assert.match(viewSource, /SwipeToDeleteRow/);
+assert.match(viewSource, /continueLabel: "Restore"/);
+assert.match(viewSource, /continueSystemImage: "arrow\.uturn\.backward"/);
+assert.match(viewSource, /deleteTint: \.red/);
 assert.match(viewSource, /SessionSelectionBar/);
 assert.match(viewSource, /Restoring \\\(count\) \\?\(noun\)/);
 assert.match(viewSource, /\\\(count\) \\?\(noun\) restored/);
@@ -59,11 +68,27 @@ assert.match(viewSource, /ProgressView\(\)/);
 const taskSheetSource = viewSource.slice(
   viewSource.indexOf('private struct RecentlyDeletedTaskSheet')
 );
+assert.doesNotMatch(taskSheetSource, /title: "Sessions"/);
 assert.match(
   taskSheetSource,
   /safeAreaInset\(edge: \.bottom\)[\s\S]*store\.isRestoreStatusVisible[\s\S]*RestoreStatusBar\(store: store\)/
 );
 assert.match(taskSheetSource, /\.disabled\(store\.isRestoringRecentlyDeleted\)/);
+const deleteButtonStart = taskSheetSource.indexOf('Button(role: .destructive)');
+const deleteButtonEnd = taskSheetSource.indexOf(
+  '.disabled(store.isRestoringRecentlyDeleted)',
+  deleteButtonStart
+);
+assert.ok(deleteButtonStart >= 0);
+assert.ok(deleteButtonEnd > deleteButtonStart);
+assert.match(
+  taskSheetSource.slice(deleteButtonStart, deleteButtonEnd),
+  /\.tint\(\.red\)/
+);
+assert.match(dashboardSource, /continueLabel: String = "Continue"/);
+assert.match(dashboardSource, /Label\(continueLabel, systemImage: continueSystemImage\)/);
+assert.match(dashboardSource, /deleteTint: Color = \.green/);
+assert.match(dashboardSource, /\.tint\(deleteTint\)/);
 assert.doesNotMatch(viewSource, /Text\("Delete permanently"\)/);
 assert.match(dashboardSource, /Button\("Undo"/);
 assert.doesNotMatch(dashboardSource, /deletions queued/i);

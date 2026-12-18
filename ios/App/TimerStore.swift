@@ -7,6 +7,7 @@ import UIKit
 struct SessionContinuationRequest: Identifiable {
     let id = UUID()
     let session: TrackedSession
+    let sourceGeometryID: String
 }
 
 @MainActor
@@ -34,7 +35,7 @@ final class TimerStore: ObservableObject {
     @Published private(set) var categories = ActivityCategory.allCases.map(\.rawValue)
     @Published private(set) var sleepRecords: [CloudSleepRecord] = []
     @Published private(set) var recentlyDeletedSessions: [TrackedSession] = []
-    @Published private(set) var recentlyDeletedDates: [Date] = []
+    @Published private(set) var recentlyDeletedAtBySessionID: [String: Date] = [:]
     @Published private(set) var recentlyDeletedLoadError: String?
     @Published private(set) var isRestoringRecentlyDeleted = false
     @Published private(set) var restoreStatusCount = 0
@@ -88,13 +89,18 @@ final class TimerStore: ObservableObject {
                 action: "getDeletedSessions",
                 idToken: idToken
             )
-            recentlyDeletedSessions = try result.sessions.map {
-                try makeTrackedSession(from: $0)
+            let deletedSessions = try result.sessions.map { cloudSession in
+                (
+                    session: try makeTrackedSession(from: cloudSession),
+                    deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
+                )
             }
-            recentlyDeletedDates = result.sessions.compactMap { session in
-                guard let backedUpAt = session.backedUpAt else { return nil }
-                return parseISO8601(backedUpAt)
-            }
+            recentlyDeletedAtBySessionID = Dictionary(
+                uniqueKeysWithValues: deletedSessions.compactMap { record in
+                    record.deletedAt.map { (record.session.id, $0) }
+                }
+            )
+            recentlyDeletedSessions = deletedSessions.map { $0.session }
         } catch {
             recentlyDeletedLoadError =
                 "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
@@ -155,6 +161,9 @@ final class TimerStore: ObservableObject {
             }
             recentlyDeletedSessions.removeAll {
                 sessionIDs.contains($0.id)
+            }
+            recentlyDeletedAtBySessionID = recentlyDeletedAtBySessionID.filter {
+                !sessionIDs.contains($0.key)
             }
             if action == "restoreDeletedSessions" {
                 await synchronizeAfterCurrentSync()
@@ -404,20 +413,26 @@ final class TimerStore: ObservableObject {
         Task { await synchronize() }
     }
 
-    func continueCompletedSession(_ session: TrackedSession) {
+    func continueCompletedSession(
+        _ session: TrackedSession,
+        sourceGeometryID: String
+    ) {
         guard session.endedAt != nil else {
             errorMessage = "Only completed sessions can be continued."
             return
         }
-        pendingSessionContinuationRequest = SessionContinuationRequest(session: session)
+        pendingSessionContinuationRequest = SessionContinuationRequest(
+            session: session,
+            sourceGeometryID: sourceGeometryID
+        )
     }
 
-    func takeSessionContinuationRequest(id: UUID) -> TrackedSession? {
+    func takeSessionContinuationRequest(id: UUID) -> SessionContinuationRequest? {
         guard let request = pendingSessionContinuationRequest, request.id == id else {
             return nil
         }
         pendingSessionContinuationRequest = nil
-        return request.session
+        return request
     }
 
     func stop() async -> TrackedSession? {
@@ -1109,33 +1124,30 @@ final class TimerStore: ObservableObject {
                     sessions.insert(completed, at: 0)
                     activeSession = nil
                 } else if matchingRemote == nil && cloudData.activeSession == nil {
-                    try await sendStart(for: localActive, idToken: idToken)
+                    let startedSession = try await sendStart(for: localActive, idToken: idToken)
+                    merge(startedSession, into: &cloudData)
                 }
             }
 
-            try await importLocalCompletedSessions(from: cloudData, idToken: idToken)
-            cloudData = try await syncClient.request(
-                action: "getTimerAppData",
+            for importedSession in try await importLocalCompletedSessions(
+                from: cloudData,
                 idToken: idToken
-            )
+            ) {
+                merge(importedSession, into: &cloudData)
+            }
             try discardPendingActionsForCompletedSessions(in: cloudData)
-            try await processPendingActions(idToken: idToken)
-            cloudData = try await syncClient.request(
-                action: "getTimerAppData",
-                idToken: idToken
-            )
+            for updatedSession in try await processPendingActions(idToken: idToken) {
+                merge(updatedSession, into: &cloudData)
+            }
 
             if let localActive = activeSession,
                let remoteSession = cloudData.sessions.first(where: { $0.id == localActive.id }) {
-                try await reconcilePauseState(
+                let reconciledSession = try await reconcilePauseState(
                     local: localActive,
                     remote: remoteSession,
                     idToken: idToken
                 )
-                cloudData = try await syncClient.request(
-                    action: "getTimerAppData",
-                    idToken: idToken
-                )
+                merge(reconciledSession, into: &cloudData)
             }
 
             if let localActive = activeSession,
@@ -1147,27 +1159,51 @@ final class TimerStore: ObservableObject {
             }
 
             let cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
-            sessions = cloudSessions
+            let sessionsChanged = sessions != cloudSessions
+            if sessionsChanged {
+                sessions = cloudSessions
+            }
             let localPausedSession = activeSession.flatMap { $0.isPaused ? $0 : nil }
             let remotePausedSession = localPausedSession.flatMap { local in
                 cloudData.sessions.first { $0.id == local.id && $0.status == "Paused" }
             }
+            let updatedActiveSession: TrackedSession?
             if let remotePausedSession {
-                activeSession = try makeTrackedSession(from: remotePausedSession)
+                updatedActiveSession = try makeTrackedSession(from: remotePausedSession)
             } else {
-                activeSession = try cloudData.activeSession.map { try makeTrackedSession(from: $0) }
+                updatedActiveSession = try cloudData.activeSession.map {
+                    try makeTrackedSession(from: $0)
+                }
             }
-            categories = ActivityCategory.orderedNames(from: cloudData.categories)
-            sleepRecords = cloudData.sleepRecords
-            productiveCategories = cloudData.productiveCategories.isEmpty
+            let activeSessionChanged = activeSession != updatedActiveSession
+            if activeSessionChanged {
+                activeSession = updatedActiveSession
+            }
+            let updatedCategories = ActivityCategory.orderedNames(from: cloudData.categories)
+            if categories != updatedCategories {
+                categories = updatedCategories
+            }
+            if sleepRecords != cloudData.sleepRecords {
+                sleepRecords = cloudData.sleepRecords
+            }
+            let updatedProductiveCategories = cloudData.productiveCategories.isEmpty
                 ? ["Business", "Studies"]
                 : cloudData.productiveCategories
-            unproductiveCategories = cloudData.unproductiveCategories.isEmpty
+            if productiveCategories != updatedProductiveCategories {
+                productiveCategories = updatedProductiveCategories
+            }
+            let updatedUnproductiveCategories = cloudData.unproductiveCategories.isEmpty
                 ? ["Entertainment"]
                 : cloudData.unproductiveCategories
-            personalCategories = cloudData.personalCategories.isEmpty
+            if unproductiveCategories != updatedUnproductiveCategories {
+                unproductiveCategories = updatedUnproductiveCategories
+            }
+            let updatedPersonalCategories = cloudData.personalCategories.isEmpty
                 ? ["Personal", "Family", "Other"]
                 : cloudData.personalCategories
+            if personalCategories != updatedPersonalCategories {
+                personalCategories = updatedPersonalCategories
+            }
 
             if let activeSession {
                 if !sessionIDsMatch(activeLiveActivity?.attributes.sessionID, activeSession.id) {
@@ -1177,7 +1213,9 @@ final class TimerStore: ObservableObject {
                 await endAnyLiveActivity()
             }
 
-            try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
+            if sessionsChanged || activeSessionChanged {
+                try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
+            }
             syncMessage = "Synced with your Google Sheet."
         } catch {
             syncMessage = syncFailureMessage(for: error)
@@ -1279,7 +1317,8 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    private func processPendingActions(idToken: String) async throws {
+    private func processPendingActions(idToken: String) async throws -> [CloudSession] {
+        var updatedSessions: [CloudSession] = []
         for action in try TimerPersistence.loadPendingActions() {
             switch action.type {
             case .start:
@@ -1288,24 +1327,30 @@ final class TimerStore: ObservableObject {
                         "A saved timer start could not be matched to its session."
                     )
                 }
-                try await sendStart(for: session, idToken: idToken)
+                updatedSessions.append(try await sendStart(for: session, idToken: idToken))
             case .pause:
-                let _: CloudSession = try await syncClient.request(
-                    action: "pauseSession",
-                    parameters: [action.sessionID, iso8601(action.timestamp)],
-                    idToken: idToken
+                updatedSessions.append(
+                    try await syncClient.request(
+                        action: "pauseSession",
+                        parameters: [action.sessionID, iso8601(action.timestamp)],
+                        idToken: idToken
+                    )
                 )
             case .resume:
-                let _: CloudSession = try await syncClient.request(
-                    action: "resumeSession",
-                    parameters: [action.sessionID, iso8601(action.timestamp)],
-                    idToken: idToken
+                updatedSessions.append(
+                    try await syncClient.request(
+                        action: "resumeSession",
+                        parameters: [action.sessionID, iso8601(action.timestamp)],
+                        idToken: idToken
+                    )
                 )
             case .stop:
-                let _: CloudSession = try await syncClient.request(
-                    action: "stopSession",
-                    parameters: [action.sessionID, iso8601(action.timestamp)],
-                    idToken: idToken
+                updatedSessions.append(
+                    try await syncClient.request(
+                        action: "stopSession",
+                        parameters: [action.sessionID, iso8601(action.timestamp)],
+                        idToken: idToken
+                    )
                 )
             case .updateEstimate:
                 guard let estimatedDurationSeconds = action.estimatedDurationSeconds else {
@@ -1313,14 +1358,17 @@ final class TimerStore: ObservableObject {
                         "A saved estimate change is missing its duration."
                     )
                 }
-                let _: CloudSession = try await syncClient.request(
-                    action: "updateSessionEstimate",
-                    parameters: [action.sessionID, estimatedDurationSeconds],
-                    idToken: idToken
+                updatedSessions.append(
+                    try await syncClient.request(
+                        action: "updateSessionEstimate",
+                        parameters: [action.sessionID, estimatedDurationSeconds],
+                        idToken: idToken
+                    )
                 )
             }
             try TimerPersistence.removePendingAction(id: action.id)
         }
+        return updatedSessions
     }
 
     private func discardPendingActionsForCompletedSessions(in cloudData: CloudTimerData) throws {
@@ -1333,7 +1381,10 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    private func sendStart(for session: TrackedSession, idToken: String) async throws {
+    private func sendStart(
+        for session: TrackedSession,
+        idToken: String
+    ) async throws -> CloudSession {
         let payload: [String: Any] = [
             "sessionId": session.id,
             "taskId": session.taskIdentifier,
@@ -1356,20 +1407,24 @@ final class TimerStore: ObservableObject {
                 "The matching cloud session is already completed."
             )
         }
+        return result
     }
 
     private func importLocalCompletedSessions(
         from cloudData: CloudTimerData,
         idToken: String
-    ) async throws {
+    ) async throws -> [CloudSession] {
+        var importedSessions: [CloudSession] = []
         for session in sessions where session.endedAt != nil {
             let remote = cloudData.sessions.first(where: { $0.id == session.id })
             if let remote {
                 if remote.status == "Active" || remote.status == "Paused" {
-                    let _: CloudSession = try await syncClient.request(
-                        action: "stopSession",
-                        parameters: [session.id, iso8601(session.endedAt!)],
-                        idToken: idToken
+                    importedSessions.append(
+                        try await syncClient.request(
+                            action: "stopSession",
+                            parameters: [session.id, iso8601(session.endedAt!)],
+                            idToken: idToken
+                        )
                     )
                 }
                 continue
@@ -1400,31 +1455,49 @@ final class TimerStore: ObservableObject {
                     return value
                 }
             }
-            let _: CloudSession = try await syncClient.request(
-                action: "importCompletedSession",
-                parameters: [payload],
-                idToken: idToken
+            importedSessions.append(
+                try await syncClient.request(
+                    action: "importCompletedSession",
+                    parameters: [payload],
+                    idToken: idToken
+                )
             )
         }
+        return importedSessions
     }
 
     private func reconcilePauseState(
         local: TrackedSession,
         remote: CloudSession,
         idToken: String
-    ) async throws {
+    ) async throws -> CloudSession {
         if local.isPaused && remote.status == "Active" {
-            let _: CloudSession = try await syncClient.request(
+            return try await syncClient.request(
                 action: "pauseSession",
                 parameters: [local.id, iso8601(local.pausedAt ?? Date())],
                 idToken: idToken
             )
         } else if !local.isPaused && remote.status == "Paused" {
-            let _: CloudSession = try await syncClient.request(
+            return try await syncClient.request(
                 action: "resumeSession",
                 parameters: [local.id, iso8601(local.lastResumedAt ?? Date())],
                 idToken: idToken
             )
+        }
+        return remote
+    }
+
+    private func merge(_ session: CloudSession, into cloudData: inout CloudTimerData) {
+        if let index = cloudData.sessions.firstIndex(where: { $0.id == session.id }) {
+            cloudData.sessions[index] = session
+        } else {
+            cloudData.sessions.append(session)
+        }
+
+        if session.status == "Active" {
+            cloudData.activeSession = session
+        } else if cloudData.activeSession?.id == session.id {
+            cloudData.activeSession = nil
         }
     }
 

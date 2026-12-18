@@ -12,13 +12,18 @@ const wheel = source.slice(wheelStart, wheelEnd);
 
 assert.ok(wheelStart >= 0);
 assert.match(wheel, /func numberOfComponents\(in pickerView: UIPickerView\) -> Int \{\s*3\s*\}/);
-assert.match(wheel, /case 0:\s*return 25\s*case 1, 2:\s*return 60/s);
-assert.match(wheel, /unit = row == 1 \? "hour" : "hours"/);
-assert.match(wheel, /unit = "min"/);
-assert.match(wheel, /unit = "sec"/);
-assert.match(wheel, /unitLabel\.alpha = isSelected \? 1 : 0/);
-assert.match(wheel, /ofSize: isSelected \? 21 : 20/);
-assert.match(wheel, /weight: isSelected \? \.semibold : \.regular/);
-assert.match(wheel, /if row == 24[\s\S]*parent\.minutes = 0[\s\S]*parent\.seconds = 0/);
+assert.match(wheel, /private static let cycleCount = 1_000/);
+assert.match(wheel, /private static let rowsPerCycle = \[25, 60, 60\]/);
+assert.match(wheel, /parent\.rowsInCycle\(for: component\) \* DurationWheel\.cycleCount/);
+assert.match(wheel, /row % parent\.rowsInCycle\(for: component\)/);
+assert.match(wheel, /near: force \? nil : selectedRow/);
+assert.match(wheel, /unitLabel\.alpha = 0/);
+assert.match(wheel, /private let unitLabels = \(0\.\.<3\)\.map \{ _ in UILabel\(\) \}/);
+assert.match(wheel, /label\.frame = CGRect\([\s\S]*y: \(bounds\.height - labelHeight\) \/ 2/);
+assert.match(wheel, /rowHeightForComponent[\s\S]*?\n\s*40/);
+assert.doesNotMatch(wheel, /\.reloadComponent\(/);
+assert.match(wheel, /ofSize: isSelectedRow \? 21 : 20/);
+assert.match(wheel, /weight: isSelectedRow \? \.semibold : \.regular/);
+assert.match(wheel, /if value == 24[\s\S]*parent\.minutes = 0[\s\S]*parent\.seconds = 0/);
 
 console.log('Estimate duration wheel styling tests passed.');
