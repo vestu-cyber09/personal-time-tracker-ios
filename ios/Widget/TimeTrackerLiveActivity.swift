@@ -109,15 +109,8 @@ struct TimeTrackerLiveActivity: Widget {
         state: TimerActivityAttributes.ContentState
     ) -> some View {
         let mode: SessionTimerMode = state.timerDurationSeconds == nil ? .stopwatch : .timer
-        return Image(mode == .stopwatch ? "StopwatchIslandIcon" : "TimerIslandIcon")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.orange)
-            .frame(
-                width: TimerLiveActivityLayout.compactIconSize,
-                height: TimerLiveActivityLayout.compactIconSize
-            )
+        return TimerModeIcon(mode: mode)
+            .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(mode == .stopwatch ? "Stopwatch" : "Timer")
     }
@@ -297,7 +290,6 @@ private enum TimerLiveActivityLayout {
     static let timeColumnWidth: CGFloat = 160
     static let expandedTimeColumnWidth: CGFloat = 96
     static let compactTimeColumnWidth: CGFloat = 44
-    static let compactIconSize: CGFloat = 16
 }
 
 struct StopwatchDial: View {

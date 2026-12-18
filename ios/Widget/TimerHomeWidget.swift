@@ -4,7 +4,6 @@ import WidgetKit
 private struct TimerHomeWidgetEntry: TimelineEntry {
     let date: Date
 }
-
 private struct TimerHomeWidgetProvider: TimelineProvider {
     func placeholder(in context: Context) -> TimerHomeWidgetEntry {
         TimerHomeWidgetEntry(date: Date())
@@ -134,33 +133,5 @@ private struct TimerHomeWidgetRow: View {
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
         }
         .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-    }
-}
-
-struct TimerModeIcon: View {
-    let mode: SessionTimerMode
-
-    private var glyph: some View {
-        Image(mode == .stopwatch ? "StopwatchIslandIcon" : "TimerIslandIcon")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(.orange)
-    }
-
-    var body: some View {
-        ZStack {
-            // Slightly offset copies add weight without altering the vector shape.
-            glyph
-            glyph.offset(x: -0.35)
-            glyph.offset(x: 0.35)
-            glyph.offset(y: -0.35)
-            glyph.offset(y: 0.35)
-        }
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .scaleEffect(mode == .timer ? 0.9 * 1.15 : 0.9)
-        .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-        .offset(y: mode == .stopwatch ? TimerDialMetrics.verticalOffset : 0)
-        .accessibilityHidden(true)
     }
 }

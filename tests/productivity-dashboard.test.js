@@ -64,7 +64,8 @@ assert.match(averages, /ActivityClassification\.forCategory\(\$0\.category\) == 
 assert.match(averages, /for day in selectedDays/);
 assert.match(averages, /TrackerCalendar\.seconds\(for:/);
 assert.doesNotMatch(averages, /\.allCases|sleep|unproductive|personal|untracked/i);
-assert.match(dashboard, /Section\("AVERAGE DAILY PRODUCTIVE TIME"\)/);
+assert.match(dashboard, /Section\("AVERAGE DAILY TIME"\)/);
+assert.doesNotMatch(dashboard, /AVERAGE DAILY PRODUCTIVE TIME/);
 
 const summarySection = dashboardSection('Section("Summary")', 'Section("Productivity")');
 assert.match(
@@ -90,13 +91,21 @@ const activitiesLink = dashboardSection(
   'private func selectedDistributionDetails('
 );
 assert.match(activitiesLink, /NavigationLink\s*\{/);
-assert.match(activitiesLink, /detailPage\(\s*title:/);
-assert.match(activitiesLink, /filter: \.classification\(classification\.classification\)/);
-assert.match(activitiesLink, /percentageBaseSeconds: classification\.seconds/);
+assert.match(activitiesLink, /Form\s*\{\s*Section\("Activities"\)/);
+assert.match(activitiesLink, /classificationActivityRow\(/);
+assert.match(activitiesLink, /\.navigationTitle\("Productivity activities"\)/);
 assert.match(activitiesLink, /Text\("Productivity activities"\)/);
 
+const activityRow = dashboardSection(
+  'private func classificationActivityRow(',
+  'private func classificationCategoryPercentage('
+);
+assert.match(activityRow, /NavigationLink\s*\{/);
+assert.match(activityRow, /detailPage\(\s*title: item\.category,\s*filter: \.category\(item\.category\)/);
+assert.match(activityRow, /percentageBaseSeconds: classificationSeconds/);
+
 const averageSection = dashboardSection(
-  'Section("AVERAGE DAILY PRODUCTIVE TIME")',
+  'Section("AVERAGE DAILY TIME")',
   '.listSectionBackground(TrackerTheme.surface)'
 );
 assert.match(averageSection, /Button\s*\{/);
@@ -107,13 +116,13 @@ assert.doesNotMatch(dashboard, /case \.activity\(category:/);
 
 const productivitySection = dashboardSection(
   'Section("Productivity")',
-  'Section("AVERAGE DAILY PRODUCTIVE TIME")'
+  'Section("AVERAGE DAILY TIME")'
 );
 assert.match(productivitySection, /ForEach\(classificationTotals\)/);
 
 const selectedBreakdown = dashboardSection(
   'if let selectedClassificationTotal',
-  'Section("AVERAGE DAILY PRODUCTIVE TIME")'
+  'Section("AVERAGE DAILY TIME")'
 );
 assert.doesNotMatch(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
 assert.match(selectedBreakdown, /classificationActivitiesLink\(selectedClassificationTotal\)/);

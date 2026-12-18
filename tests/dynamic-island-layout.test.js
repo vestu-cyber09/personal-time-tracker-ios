@@ -7,13 +7,8 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(
-  source,
-  /Image\(mode == \.stopwatch \? "StopwatchIslandIcon" : "TimerIslandIcon"\)/
-);
-assert.doesNotMatch(source, /return TimerModeIcon\(mode:/);
+assert.match(source, /return TimerModeIcon\(mode: mode\)/);
 assert.match(source, /static let compactTimeColumnWidth: CGFloat = 44/);
-assert.match(source, /static let compactIconSize: CGFloat = 16/);
-assert.match(source, /width: TimerLiveActivityLayout\.compactIconSize/);
+assert.doesNotMatch(source, /Image\(mode == \.stopwatch \? "StopwatchIslandIcon"/);
 
 console.log('Dynamic Island layout tests passed.');

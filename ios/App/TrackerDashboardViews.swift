@@ -2747,6 +2747,7 @@ struct TrackerDashboardView: View {
 
             }
             .scrollContentBackground(.hidden)
+            .listStyle(.insetGrouped)
             .background(TrackerTheme.surface)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
@@ -3294,7 +3295,7 @@ private struct ProductivityDashboardView: View {
             }
             .listSectionBackground(TrackerTheme.surface)
 
-            Section("AVERAGE DAILY PRODUCTIVE TIME") {
+            Section("AVERAGE DAILY TIME") {
                 if let averageDailyProductiveSummary {
                     Button {
                         presentedSheet = .average(
@@ -3402,11 +3403,23 @@ private struct ProductivityDashboardView: View {
         _ classification: ClassificationTotal
     ) -> some View {
         NavigationLink {
-            detailPage(
-                title: "\(classification.classification.rawValue) activities",
-                filter: .classification(classification.classification),
-                percentageBaseSeconds: classification.seconds
-            )
+            Form {
+                Section("Activities") {
+                    if classification.categories.isEmpty {
+                        Text("No activities are available.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(classification.categories) { item in
+                            classificationActivityRow(
+                                item,
+                                classificationSeconds: classification.seconds
+                            )
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Productivity activities")
+            .navigationBarTitleDisplayMode(.inline)
         } label: {
             HStack {
                 Text("Productivity activities")
@@ -3418,6 +3431,45 @@ private struct ProductivityDashboardView: View {
             .contentShape(Rectangle())
         }
         .accessibilityHint("Show activity categories for the selected classification.")
+    }
+
+    private func classificationActivityRow(
+        _ item: CategoryTotal,
+        classificationSeconds: TimeInterval
+    ) -> some View {
+        NavigationLink {
+            detailPage(
+                title: item.category,
+                filter: .category(item.category),
+                percentageBaseSeconds: classificationSeconds
+            )
+        } label: {
+            HStack {
+                Circle()
+                    .fill(TrackerPalette.categoryColor(item.category))
+                    .frame(width: 8, height: 8)
+                Text(item.category)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text(TrackerCalendar.formatDuration(item.seconds))
+                    .monospacedDigit()
+                Text("\(classificationCategoryPercentage(item.seconds, in: classificationSeconds))%")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, alignment: .trailing)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+    }
+
+    private func classificationCategoryPercentage(
+        _ seconds: TimeInterval,
+        in classificationSeconds: TimeInterval
+    ) -> String {
+        guard classificationSeconds > 0 else { return "0.00" }
+        return String(format: "%.2f", seconds / classificationSeconds * 100)
     }
 
     private func detailPage(

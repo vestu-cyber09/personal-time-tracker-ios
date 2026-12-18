@@ -13,7 +13,7 @@ const timerSource = fs.readFileSync(
 const percentageFormatters = [...source.matchAll(/String\(format: "([^"]+)"/g)]
   .map(match => match[1]);
 
-assert.equal(percentageFormatters.length, 8);
+assert.equal(percentageFormatters.length, 9);
 assert.ok(percentageFormatters.every(format => format.includes('%.2f')));
 assert.doesNotMatch(source, /0\.0%|"\.1f/);
 assert.match(source, /guard trackedSeconds > 0 else \{ return "0\.00%"/);

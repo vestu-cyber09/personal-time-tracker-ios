@@ -991,7 +991,7 @@ struct TimerView: View {
                 .listSectionBackground(TrackerTheme.surface)
             }
             .scrollContentBackground(.hidden)
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
             .background(TrackerTheme.surface)
             .background {
                 GeometryReader { geometry in
@@ -1192,16 +1192,20 @@ struct TimerView: View {
                 includesEstimate = true
             }
         } label: {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(isSelected ? .white : .secondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(TrackerTheme.accent)
-                    }
+            HStack(spacing: 6) {
+                TimerModeIcon(mode: mode)
+                    .frame(width: 20, height: 20)
+                Text(title)
+                    .font(.headline)
+            }
+            .foregroundStyle(isSelected ? .white : .secondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(TrackerTheme.accent)
                 }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1417,13 +1421,15 @@ struct TimerView: View {
                 }
                 let disabled = parent.hours == 24 && (2...5).contains(component)
                 let selected = pickerView.selectedRow(inComponent: component) == row
+                let isUnitComponent = component % 2 == 1
                 return NSAttributedString(
                     string: title,
                     attributes: [
                         .foregroundColor: disabled ? UIColor.tertiaryLabel : UIColor.label,
                         .font: UIFont.systemFont(
-                            ofSize: selected ? 21 : 20,
-                            weight: selected ? .semibold : .regular
+                            ofSize: isUnitComponent ? 16 : (selected ? 21 : 20),
+                            weight: isUnitComponent ? .regular :
+                                (selected ? .semibold : .regular)
                         )
                     ]
                 )
@@ -1433,7 +1439,7 @@ struct TimerView: View {
                 _ pickerView: UIPickerView,
                 widthForComponent component: Int
             ) -> CGFloat {
-                let proportions: [CGFloat] = [0.16, 0.18, 0.16, 0.17, 0.16, 0.17]
+                let proportions: [CGFloat] = [0.18, 0.20, 0.18, 0.16, 0.18, 0.10]
                 return pickerView.bounds.width * proportions[component]
             }
 
@@ -1567,7 +1573,7 @@ private struct AlarmSoundSelectionView: View {
         .environment(\.editMode, $editMode)
         .scrollContentBackground(.hidden)
         .background(TrackerTheme.surface)
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
         .onDisappear(perform: onDisappear)
         .navigationTitle("Sound")
         .navigationBarTitleDisplayMode(.inline)

@@ -28,6 +28,7 @@ targets:
       - path: Shared/TimerActivityAttributes.swift
       - path: Shared/TrackerTheme.swift
       - path: Shared/TimerControlIntents.swift
+      - path: Shared/TimerModeIcon.swift
       - path: App/TimerAlarm.wav
         buildPhase: resources
       - path: App/TimerClockAlarm.wav
@@ -160,6 +161,8 @@ targets:
         buildPhase: resources
       - path: App/Assets.xcassets
         buildPhase: resources
+      - path: Widget/Assets.xcassets
+        buildPhase: resources
     dependencies:
       - package: GoogleSignIn
         product: GoogleSignIn
@@ -181,6 +184,7 @@ targets:
       - path: Shared/TimerActivityAttributes.swift
       - path: Shared/TrackerTheme.swift
       - path: Shared/TimerControlIntents.swift
+      - path: Shared/TimerModeIcon.swift
       - path: App/TimerAlarm.wav
         buildPhase: resources
       - path: App/TimerClockAlarm.wav

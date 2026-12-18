@@ -20,10 +20,12 @@ assert.match(wheel, /case 2, 4:[\s\S]*return 60/);
 assert.match(wheel, /case 1:[\s\S]*title = "hours"/);
 assert.match(wheel, /case 3:[\s\S]*title = "min"/);
 assert.match(wheel, /case 5:[\s\S]*title = "sec"/);
-assert.match(wheel, /let proportions: \[CGFloat\] = \[0\.16, 0\.18, 0\.16, 0\.17, 0\.16, 0\.17\]/);
+assert.match(wheel, /let proportions: \[CGFloat\] = \[0\.18, 0\.20, 0\.18, 0\.16, 0\.18, 0\.10\]/);
+assert.match(wheel, /ofSize: isUnitComponent \? 16 : \(selected \? 21 : 20\)/);
+assert.match(wheel, /weight: isUnitComponent \? \.regular :/);
 assert.match(wheel, /\.reloadComponent\(/);
-assert.match(wheel, /ofSize: selected \? 21 : 20/);
-assert.match(wheel, /weight: selected \? \.semibold : \.regular/);
+assert.match(wheel, /ofSize: isUnitComponent \? 16 : \(selected \? 21 : 20\)/);
+assert.match(wheel, /weight: isUnitComponent \? \.regular :/);
 assert.match(wheel, /if row == 24[\s\S]*parent\.minutes = 0[\s\S]*parent\.seconds = 0/);
 
 console.log('Estimate duration wheel styling tests passed.');
