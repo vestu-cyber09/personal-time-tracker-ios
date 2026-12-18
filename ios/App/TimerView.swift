@@ -1300,7 +1300,7 @@ struct TimerView: View {
         }
     }
 
-    private struct DurationWheel: UIViewRepresentable {
+    fileprivate struct DurationWheel: UIViewRepresentable {
         @Binding var hours: Int
         @Binding var minutes: Int
         @Binding var seconds: Int
@@ -1308,11 +1308,11 @@ struct TimerView: View {
         private static let cycleCount = 1_000
         private static let rowsPerCycle = [25, 60, 60]
 
-        private func makeCoordinator() -> Coordinator {
+        fileprivate func makeCoordinator() -> Coordinator {
             Coordinator(self)
         }
 
-        private func makeUIView(context: Context) -> DurationWheelContainerView {
+        fileprivate func makeUIView(context: Context) -> DurationWheelContainerView {
             let container = DurationWheelContainerView()
             let picker = container.pickerView
             picker.dataSource = context.coordinator
@@ -1324,14 +1324,14 @@ struct TimerView: View {
             return container
         }
 
-        private func updateUIView(_ container: DurationWheelContainerView, context: Context) {
+        fileprivate func updateUIView(_ container: DurationWheelContainerView, context: Context) {
             context.coordinator.parent = self
             container.updateUnits(hours: hours)
             selectCurrentValues(in: container)
             updateVisibleRows(in: container.pickerView)
         }
 
-        private func sizeThatFits(
+        fileprivate func sizeThatFits(
             _ proposal: ProposedViewSize,
             uiView: DurationWheelContainerView,
             context: Context
@@ -1526,7 +1526,7 @@ struct TimerView: View {
             }
         }
 
-        private final class DurationWheelContainerView: UIView {
+        fileprivate final class DurationWheelContainerView: UIView {
             static let componentProportions: [CGFloat] = [0.36, 0.32, 0.32]
 
             let pickerView = UIPickerView()
