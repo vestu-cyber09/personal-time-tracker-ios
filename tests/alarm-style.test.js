@@ -14,6 +14,10 @@ const timerStoreSource = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TimerStore.swift'),
   'utf8'
 );
+const timerControlSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'Shared', 'TimerControlIntents.swift'),
+  'utf8'
+);
 const enumSource = source
   .split('enum TimerAlarmStyle')[1]
   .split('var id:')[0];
@@ -46,15 +50,34 @@ assert.match(timerStoreSource, /let pauseAt = estimateDeadline\.addingTimeInterv
 assert.match(timerStoreSource, /let resumeAt = estimateDeadline\.addingTimeInterval\(0\.3\)/);
 assert.match(
   timerStoreSource,
-  /await togglePause\(at: pauseAt, synchronizeAfter: false\)/
+  /await togglePause\(\s*at: pauseAt,\s*synchronizeAfter: false,\s*preserveAlarm: true\s*\)/
 );
 assert.match(
   timerStoreSource,
-  /await togglePause\(at: resumeAt, synchronizeAfter: false\)/
+  /await togglePause\(\s*at: resumeAt,\s*synchronizeAfter: false,\s*preserveAlarm: true\s*\)/
 );
-assert.doesNotMatch(timerStoreSource, /triggerCompletionAlert/);
-assert.doesNotMatch(timerStoreSource, /TimerAlarmNotifications\.schedule/);
-assert.doesNotMatch(source, /TimerAlarmNotifications\.schedule/);
+assert.match(timerStoreSource, /TimerAlarmService\.shared\.triggerCompletionAlert/);
+assert.match(timerStoreSource, /scheduleEstimateNotification\(for: session\)/);
+assert.match(timerStoreSource, /ensureEstimateNotification\(for: activeSession\)/);
+const foregroundHandler = timerStoreSource.slice(
+  timerStoreSource.indexOf('    func setAppIsForeground('),
+  timerStoreSource.indexOf('    func loadRecentlyDeletedSessions(')
+);
+assert.doesNotMatch(foregroundHandler, /TimerAlarmNotifications\.cancel/);
+assert.match(
+  timerStoreSource,
+  /synchronizeAfter: false,\s*preserveAlarm: true/
+);
+assert.match(timerStoreSource, /TimerAlarmNotifications\.schedule\(for: session\)/);
+assert.match(
+  timerControlSource,
+  /at now: Date = Date\(\),\s*preserveAlarm: Bool = false/
+);
+assert.match(
+  timerControlSource,
+  /if !preserveAlarm \{\s*if let message = TimerAlarmNotifications\.cancel\(sessionID: session\.id\)/
+);
+assert.match(alarmServiceSource, /TimerAlarmNotifications\.scheduleBackgroundHandoff/);
 const orderedStyles = source
   .split('static var orderedStyles')[1]
   .split('static func saveStyleOrder')[0];

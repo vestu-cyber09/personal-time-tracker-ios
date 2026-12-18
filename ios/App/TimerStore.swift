@@ -64,6 +64,7 @@ final class TimerStore: ObservableObject {
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
     private var estimateMonitorTask: Task<Void, Never>?
+    private var alarmNotificationGeneration = UUID()
     private var automaticEstimateTransitionSessionID: String?
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
     private var liveActivityStopwatchRefreshGeneration = UUID()
@@ -222,7 +223,6 @@ final class TimerStore: ObservableObject {
     }
 
     func setAppIsForeground(_ isForeground: Bool) {
-        let wasAppForeground = self.isAppForeground
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
@@ -235,14 +235,9 @@ final class TimerStore: ObservableObject {
             foregroundSyncTask = nil
             return
         }
-        if !wasAppForeground,
-           let activeSession,
-           activeSession.estimatedDurationSeconds != nil,
-           let message = TimerAlarmNotifications.cancel(sessionID: activeSession.id) {
-            errorMessage = message
-        }
         if let activeSession {
             startEstimateMonitor(for: activeSession)
+            ensureEstimateNotification(for: activeSession)
         }
         startSessionDeletionWorkerIfNeeded()
         guard foregroundSyncTask == nil else { return }
@@ -344,6 +339,7 @@ final class TimerStore: ObservableObject {
             startedAt: startDate,
             timerMode: timerMode,
             estimatedDurationSeconds: estimatedDurationSeconds,
+            initialEstimatedDurationSeconds: estimatedDurationSeconds,
             taskEstimateChangeCount: taskEstimateChangeCount,
             segments: [TrackedSegment(startedAt: startDate)]
         )
@@ -351,6 +347,7 @@ final class TimerStore: ObservableObject {
         saveState()
         enqueue(.start, sessionID: session.id, at: startDate)
         startLiveActivity(for: session)
+        scheduleEstimateNotification(for: session)
         Task { await synchronize() }
     }
 
@@ -374,6 +371,8 @@ final class TimerStore: ObservableObject {
             }
             .reduce(0) { $0 + $1.sessionEstimateChangeCount } +
             sessionEstimateChangeCount
+        let initialEstimatedDurationSeconds = session.initialEstimatedDurationSeconds ??
+            (session.sessionEstimateChangeCount == 0 ? session.estimatedDurationSeconds : nil)
 
         let updatedSession = TrackedSession(
             id: session.id,
@@ -383,6 +382,7 @@ final class TimerStore: ObservableObject {
             startedAt: session.startedAt,
             timerMode: session.timerMode,
             estimatedDurationSeconds: estimatedDurationSeconds,
+            initialEstimatedDurationSeconds: initialEstimatedDurationSeconds,
             sessionEstimateChangeCount: sessionEstimateChangeCount,
             taskEstimateChangeCount: taskEstimateChangeCount,
             endedAt: session.endedAt,
@@ -989,8 +989,12 @@ final class TimerStore: ObservableObject {
 
     func togglePause(
         at date: Date = Date(),
-        synchronizeAfter: Bool = true
+        synchronizeAfter: Bool = true,
+        preserveAlarm: Bool = false
     ) async {
+        if !preserveAlarm {
+            alarmNotificationGeneration = UUID()
+        }
         guard let session = activeSession,
               let sessionID = UUID(uuidString: session.id) else {
             errorMessage = "There is no running timer to pause or resume."
@@ -1001,14 +1005,19 @@ final class TimerStore: ObservableObject {
             let result = try await TimerActivityController.togglePause(
                 sessionID: sessionID,
                 activity: liveActivity,
-                at: date
+                at: date,
+                preserveAlarm: preserveAlarm
             )
             activeSession = result.session
-            if activeSession?.isPaused == true {
+            if activeSession?.isPaused == true && !preserveAlarm {
                 TimerAlarmService.shared.stopAlert(cancelScheduledAlarm: false)
             }
             if let message = result.notificationResult.noticeMessage {
                 errorMessage = message
+            }
+            if activeSession?.isPaused == false && !preserveAlarm,
+               let activeSession {
+                scheduleEstimateNotification(for: activeSession)
             }
             if synchronizeAfter {
                 await synchronize()
@@ -1041,14 +1050,19 @@ final class TimerStore: ObservableObject {
             }
 
             let state = activity.content.state
+            let activitySessionID = activity.attributes.sessionID?.uuidString
+            let initialEstimate = activitySessionID.flatMap { sessionID in
+                sessions.first { $0.id == sessionID }?.initialEstimatedDurationSeconds
+            }
             let reconstructedSession = TrackedSession(
-                id: activity.attributes.sessionID?.uuidString ?? UUID().uuidString,
+                id: activitySessionID ?? UUID().uuidString,
                 taskID: activity.attributes.taskID,
                 activity: activity.attributes.activity,
                 category: activity.attributes.category,
                 startedAt: activity.attributes.startedAt,
                 timerMode: state.timerDurationSeconds == nil ? .stopwatch : .timer,
                 estimatedDurationSeconds: state.timerDurationSeconds.map { Int($0) },
+                initialEstimatedDurationSeconds: initialEstimate,
                 elapsedBeforePause: state.elapsedBeforePause,
                 lastResumedAt: state.isPaused
                     ? nil
@@ -1198,7 +1212,7 @@ final class TimerStore: ObservableObject {
             details.localizedCaseInsensitiveContains("Session.getEffectiveUser") {
             return "One-time setup needed: run authorizeTrackerOwnerEmailAccess in Apps Script, then tap Sync now."
         }
-        return "Sync is waiting: \(details)"
+        return "Sync failed: \(details)"
     }
 
     private func syncActiveSessionDuration() async {
@@ -1338,6 +1352,7 @@ final class TimerStore: ObservableObject {
             "timerMode": session.timerMode.rawValue,
             "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
             "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
+            "initialEstimatedDurationSeconds": session.initialEstimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
             "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
             "startTime": iso8601(session.startedAt)
         ]
@@ -1378,6 +1393,7 @@ final class TimerStore: ObservableObject {
                 "timerMode": session.timerMode.rawValue,
                 "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
                 "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
+                "initialEstimatedDurationSeconds": session.initialEstimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
                 "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
                 "startTime": iso8601(session.startedAt),
                 "endTime": iso8601(session.endedAt!),
@@ -1466,6 +1482,7 @@ final class TimerStore: ObservableObject {
             timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
             estimatedDurationMinutes: cloud.estimatedDurationMinutes,
             estimatedDurationSeconds: cloud.estimatedDurationSeconds,
+            initialEstimatedDurationSeconds: cloud.initialEstimatedDurationSeconds,
             sessionEstimateChangeCount: cloud.sessionEstimateChangeCount ?? 0,
             taskEstimateChangeCount: cloud.taskEstimateChangeCount ?? 0,
             endedAt: endDate,
@@ -1478,16 +1495,22 @@ final class TimerStore: ObservableObject {
 
     private func makeTrackedSession(from cloud: DeletedCloudSession) throws -> TrackedSession {
         guard let startDate = parseISO8601(cloud.startTime) else {
-            throw GoogleAppsScriptClientError.invalidResponse
+            throw GoogleAppsScriptClientError.invalidSessionData(
+                "sessions[\(cloud.id)].startTime is not a valid ISO-8601 timestamp."
+            )
         }
         let endDate = cloud.endTime.flatMap(parseISO8601)
-        let segments = try cloud.segments.map { segment -> TrackedSegment in
+        let segments = try cloud.segments.enumerated().map { index, segment -> TrackedSegment in
             guard let start = parseISO8601(segment.startTime) else {
-                throw GoogleAppsScriptClientError.invalidResponse
+                throw GoogleAppsScriptClientError.invalidSessionData(
+                    "sessions[\(cloud.id)].segments[\(index)].startTime is not a valid ISO-8601 timestamp."
+                )
             }
             if let endString = segment.endTime, !endString.isEmpty {
                 guard let end = parseISO8601(endString) else {
-                    throw GoogleAppsScriptClientError.invalidResponse
+                    throw GoogleAppsScriptClientError.invalidSessionData(
+                        "sessions[\(cloud.id)].segments[\(index)].endTime is not a valid ISO-8601 timestamp."
+                    )
                 }
                 return TrackedSegment(startedAt: start, endedAt: end)
             }
@@ -1781,6 +1804,10 @@ final class TimerStore: ObservableObject {
                     TimeInterval(estimate) + 0.1 else {
                 return
             }
+            TimerAlarmService.shared.triggerCompletionAlert(
+                sessionID: currentSession.id,
+                style: TimerAlarmNotifications.selectedStyle
+            )
             await self.autoPauseAndResumeAtEstimate(
                 sessionID: session.id,
                 pauseAt: pauseAt,
@@ -1804,7 +1831,11 @@ final class TimerStore: ObservableObject {
         resumeAt: Date
     ) async {
         automaticEstimateTransitionSessionID = sessionID
-        await togglePause(at: pauseAt, synchronizeAfter: false)
+        await togglePause(
+            at: pauseAt,
+            synchronizeAfter: false,
+            preserveAlarm: true
+        )
 
         guard activeSession?.id == sessionID else {
             automaticEstimateTransitionSessionID = nil
@@ -1846,9 +1877,58 @@ final class TimerStore: ObservableObject {
             sessionID,
             forKey: Self.estimateAutoPauseHandledSessionIDKey
         )
-        await togglePause(at: resumeAt, synchronizeAfter: false)
+        await togglePause(
+            at: resumeAt,
+            synchronizeAfter: false,
+            preserveAlarm: true
+        )
         automaticEstimateTransitionSessionID = nil
         estimateMonitorTask = nil
+    }
+
+    private func ensureEstimateNotification(for session: TrackedSession) {
+        guard !session.isPaused, session.estimatedDurationSeconds != nil else { return }
+        let sessionID = session.id
+        Task { [weak self] in
+            do {
+                let hasScheduledAlarm = try await TimerAlarmNotifications.hasScheduledAlarm(
+                    sessionID: sessionID
+                )
+                guard !hasScheduledAlarm else { return }
+            } catch {
+                guard let self, self.activeSession?.id == sessionID else { return }
+                self.errorMessage =
+                    "The scheduled iPhone alarm could not be checked: \(error.localizedDescription)"
+                return
+            }
+            guard let self,
+                  let activeSession = self.activeSession,
+                  activeSession.id == sessionID,
+                  !activeSession.isPaused else {
+                return
+            }
+            self.scheduleEstimateNotification(for: activeSession)
+        }
+    }
+
+    private func scheduleEstimateNotification(for session: TrackedSession) {
+        guard !session.isPaused, session.estimatedDurationSeconds != nil else { return }
+        let generation = UUID()
+        alarmNotificationGeneration = generation
+
+        Task { [weak self] in
+            let result = await TimerAlarmNotifications.schedule(for: session)
+            guard let self,
+                  self.alarmNotificationGeneration == generation,
+                  let activeSession = self.activeSession,
+                  activeSession.id == session.id,
+                  !activeSession.isPaused else {
+                return
+            }
+            if let message = result.noticeMessage {
+                self.errorMessage = message
+            }
+        }
     }
 
     private func endLiveActivity(for session: TrackedSession) async {

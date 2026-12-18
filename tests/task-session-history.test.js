@@ -125,8 +125,8 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     activity: payload.activity,
     category: payload.category,
     timerMode: 'stopwatch',
-    estimatedDurationMinutes: null,
-    estimatedDurationSeconds: null
+    estimatedDurationMinutes: payload.estimatedDurationMinutes ?? null,
+    estimatedDurationSeconds: payload.estimatedDurationSeconds ?? null
   });
   context.parseClientTimestamp_ = value => new Date(value);
   context.validateClientTimestampNotInFuture_ = () => {};
@@ -155,6 +155,7 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     taskId: 'task-one',
     activity: 'Draft',
     category: 'Business',
+    estimatedDurationSeconds: 1200,
     startTime: '2026-12-16T08:00:00Z'
   };
   context.startSession_(firstSession);
@@ -163,6 +164,7 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
   assert.equal(sessionRows[0][15], 'task-one');
   assert.equal(sessionRows[0][16], 0);
   assert.equal(sessionRows[0][17], 0);
+  assert.equal(sessionRows[0][18], 1200);
 
   sessionRows[0][4] = new Date('2026-12-16T08:20:00Z');
   sessionRows[0][5] = 20;

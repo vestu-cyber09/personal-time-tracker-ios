@@ -7,6 +7,10 @@ const storeSource = fs.readFileSync(
   path.join(root, 'ios', 'App', 'TimerStore.swift'),
   'utf8'
 );
+const clientSource = fs.readFileSync(
+  path.join(root, 'ios', 'App', 'GoogleAppsScriptClient.swift'),
+  'utf8'
+);
 const viewSource = fs.readFileSync(
   path.join(root, 'ios', 'App', 'RecentlyDeletedViews.swift'),
   'utf8'
@@ -32,6 +36,15 @@ assert.notEqual(loadMethodStart, -1);
 const loadMethod = storeSource.slice(loadMethodStart, loadMethodEnd);
 assert.match(loadMethod, /recentlyDeletedLoadError =/);
 assert.doesNotMatch(loadMethod, /errorMessage\s*=/);
+assert.match(clientSource, /decodeOptionalInteger\(forKey: \.estimatedDurationSeconds\)/);
+assert.match(clientSource, /decodeOptionalNumber\(forKey: \.durationMinutes\)/);
+assert.ok(clientSource.includes('"\\(action) JSON decoding failed at \\(decodingPath'));
+assert.match(clientSource, /case invalidSessionData\(String\)/);
+assert.ok(
+  storeSource.includes(
+    '"sessions[\\(cloud.id)].segments[\\(index)].startTime is not a valid ISO-8601 timestamp.'
+  )
+);
 assert.match(viewSource, /if let loadError = store\.recentlyDeletedLoadError/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
 assert.match(viewSource, /SwipeToDeleteRow/);

@@ -15,6 +15,11 @@ const taskMetricsSection = source.slice(
 assert.ok(taskMetricsStart >= 0);
 assert.match(taskMetricsSection, /Divider\(\)[\s\S]*Text\("Total Task Metrics"\)/);
 assert.doesNotMatch(taskMetricsSection, /\.background\(/);
+assert.match(taskMetricsSection, /if let taskEstimatedWork/);
+assert.match(taskMetricsSection, /estimateDifference\(\s*for: taskSessions,\s*at: context\.date\s*\)/);
+assert.match(taskMetricsSection, /Time over estimate/);
+assert.match(taskMetricsSection, /Time under estimate/);
+assert.match(taskMetricsSection, /backgroundColor: metricCardBackground/);
 
 const sessionCardStart = source.indexOf('private func sessionCard(');
 const sessionCardEnd = source.indexOf('private func summaryDuration', sessionCardStart);
@@ -22,10 +27,17 @@ const sessionCardSource = source.slice(sessionCardStart, sessionCardEnd);
 const sessionMetricCardStart = source.indexOf('struct SessionMetricCard: View');
 const sessionMetricCardEnd = source.indexOf('enum DashboardPeriod', sessionMetricCardStart);
 const sessionMetricCardSource = source.slice(sessionMetricCardStart, sessionMetricCardEnd);
+const estimateDifferenceStart = source.indexOf('private func estimateDifference(');
+const estimateDifferenceEnd = source.indexOf('private struct SessionMetricValues', estimateDifferenceStart);
+const estimateDifferenceSource = source.slice(estimateDifferenceStart, estimateDifferenceEnd);
 
 assert.ok(sessionCardStart >= 0);
 assert.doesNotMatch(sessionCardSource, /\.background\(/);
 assert.match(source, /if index < taskSessions\.count - 1 \{\s*Divider\(\)/);
-assert.match(sessionMetricCardSource, /\.background\(TrackerTheme\.surface, in: RoundedRectangle/);
+assert.match(sessionMetricCardSource, /\.background\(backgroundColor, in: RoundedRectangle/);
+assert.match(sessionMetricCardSource, /var backgroundColor: Color = TrackerTheme\.surface/);
+assert.match(sessionMetricCardSource, /var valueColor: Color = \.primary/);
+assert.match(source, /return estimates\.reduce\(0, \+\)/);
+assert.match(estimateDifferenceSource, /session\.elapsed\(at: metricDate\) - estimate/);
 
 console.log('Session summary layout tests passed.');

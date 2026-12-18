@@ -108,6 +108,7 @@ function loadAppsScript(sheet) {
 
   assert.equal(sheet.rows[0][16], 'Estimate Changes in Session');
   assert.equal(sheet.rows[0][17], 'Estimate Changes for Task');
+  assert.equal(sheet.rows[0][18], 'Initial Estimated Duration in Seconds');
   assert.equal(sheet.rows[1][16], 0);
   assert.equal(sheet.rows[1][17], 0);
 }
@@ -162,12 +163,15 @@ function loadAppsScript(sheet) {
   context.updateSessionEstimate_(sessionB, 1800);
   assert.equal(sheet.rows[3][16], 1, 'a later estimate change increments from baseline');
   assert.equal(sheet.rows[3][17], 1);
+  assert.equal(sheet.rows[3][18], 1200, 'the first estimate is retained as the baseline');
 }
 
 assert.match(timerSessionSource, /decodeIfPresent\(Int\.self, forKey: \.sessionEstimateChangeCount\)\s*\?\?\s*0/);
 assert.match(timerSessionSource, /decodeIfPresent\(Int\.self, forKey: \.taskEstimateChangeCount\)\s*\?\?\s*0/);
 assert.match(timerStoreSource, /case \.updateEstimate:/);
 assert.match(timerStoreSource, /"sessionEstimateChangeCount": session\.sessionEstimateChangeCount/);
+assert.match(timerStoreSource, /"initialEstimatedDurationSeconds": session\.initialEstimatedDurationSeconds/);
+assert.match(timerSessionSource, /initialEstimatedDurationSeconds/);
 assert.match(timerStoreSource, /\.filter \{\s*\$0\.taskIdentifier == session\.taskIdentifier && \$0\.id != session\.id\s*\}/);
 assert.match(timerStoreSource, /action\.type != \.updateEstimate/);
 assert.match(syncScript, /case 'updateSessionEstimate':\s*result = updateSessionEstimate_\(/);

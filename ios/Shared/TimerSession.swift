@@ -231,6 +231,7 @@ struct TrackedSession: Codable, Identifiable {
     let timerMode: SessionTimerMode
     let estimatedDurationMinutes: Int?
     let estimatedDurationSeconds: Int?
+    let initialEstimatedDurationSeconds: Int?
     var sessionEstimateChangeCount: Int
     var taskEstimateChangeCount: Int
     var endedAt: Date?
@@ -260,6 +261,7 @@ struct TrackedSession: Codable, Identifiable {
         timerMode: SessionTimerMode = .stopwatch,
         estimatedDurationMinutes: Int? = nil,
         estimatedDurationSeconds: Int? = nil,
+        initialEstimatedDurationSeconds: Int? = nil,
         sessionEstimateChangeCount: Int = 0,
         taskEstimateChangeCount: Int = 0,
         endedAt: Date? = nil,
@@ -274,11 +276,15 @@ struct TrackedSession: Codable, Identifiable {
         self.category = category
         self.startedAt = startedAt
         self.timerMode = timerMode
-        self.estimatedDurationSeconds = estimatedDurationSeconds ??
+        let currentEstimate = estimatedDurationSeconds ??
             estimatedDurationMinutes.map { $0 * 60 }
+        self.estimatedDurationSeconds = currentEstimate
         self.estimatedDurationMinutes = estimatedDurationMinutes ??
             estimatedDurationSeconds.map { $0 / 60 }
-        self.sessionEstimateChangeCount = max(0, sessionEstimateChangeCount)
+        let normalizedEstimateChangeCount = max(0, sessionEstimateChangeCount)
+        self.initialEstimatedDurationSeconds = initialEstimatedDurationSeconds ??
+            (normalizedEstimateChangeCount == 0 ? currentEstimate : nil)
+        self.sessionEstimateChangeCount = normalizedEstimateChangeCount
         self.taskEstimateChangeCount = max(0, taskEstimateChangeCount)
         self.endedAt = endedAt
         self.elapsedBeforePause = elapsedBeforePause
@@ -393,6 +399,7 @@ struct TrackedSession: Codable, Identifiable {
         case timerMode
         case estimatedDurationMinutes
         case estimatedDurationSeconds
+        case initialEstimatedDurationSeconds
         case sessionEstimateChangeCount
         case taskEstimateChangeCount
         case endedAt
@@ -412,12 +419,18 @@ struct TrackedSession: Codable, Identifiable {
         timerMode = try values.decodeIfPresent(SessionTimerMode.self, forKey: .timerMode) ?? .stopwatch
         let legacyMinutes = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationMinutes)
         let preciseSeconds = try values.decodeIfPresent(Int.self, forKey: .estimatedDurationSeconds)
-        estimatedDurationSeconds = preciseSeconds ?? legacyMinutes.map { $0 * 60 }
+        let currentEstimate = preciseSeconds ?? legacyMinutes.map { $0 * 60 }
+        estimatedDurationSeconds = currentEstimate
         estimatedDurationMinutes = legacyMinutes ?? preciseSeconds.map { $0 / 60 }
-        sessionEstimateChangeCount = max(
+        let decodedEstimateChangeCount = max(
             0,
             try values.decodeIfPresent(Int.self, forKey: .sessionEstimateChangeCount) ?? 0
         )
+        sessionEstimateChangeCount = decodedEstimateChangeCount
+        initialEstimatedDurationSeconds = try values.decodeIfPresent(
+            Int.self,
+            forKey: .initialEstimatedDurationSeconds
+        ) ?? (decodedEstimateChangeCount == 0 ? currentEstimate : nil)
         taskEstimateChangeCount = max(
             0,
             try values.decodeIfPresent(Int.self, forKey: .taskEstimateChangeCount) ?? 0

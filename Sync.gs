@@ -383,6 +383,10 @@ function importCompletedSession_(payload) {
     ? 0
     : validateEstimateChangeCount_(payload.sessionEstimateChangeCount);
   const sessionInput = validateSessionInput_(payload);
+  const initialEstimatedDurationSeconds = initialEstimateSecondsForPayload_(
+    payload,
+    sessionInput.estimatedDurationSeconds
+  );
   const startTime = parseClientTimestamp_(payload.startTime, 'start time');
   const endTime = parseClientTimestamp_(payload.endTime, 'end time');
   validateClientTimestampNotInFuture_(startTime, 'start time');
@@ -455,7 +459,8 @@ function importCompletedSession_(payload) {
       '',
       taskId,
       sessionEstimateChangeCount,
-      taskEstimateChangeCount
+      taskEstimateChangeCount,
+      initialEstimatedDurationSeconds === null ? '' : initialEstimatedDurationSeconds
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -484,6 +489,7 @@ function importCompletedSession_(payload) {
       durationMinutes: durationMinutes,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
+      initialEstimatedDurationSeconds: initialEstimatedDurationSeconds,
       sessionEstimateChangeCount: sessionEstimateChangeCount,
       taskEstimateChangeCount: taskEstimateChangeCount,
       timerMode: sessionInput.timerMode,

@@ -44,7 +44,8 @@ const SESSION_HEADERS = [
   'Over/Under Estimate (Minutes)',
   'Task ID',
   'Estimate Changes in Session',
-  'Estimate Changes for Task'
+  'Estimate Changes for Task',
+  'Initial Estimated Duration in Seconds'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -320,6 +321,10 @@ function startSession_(payload) {
       timerMode: sessionInput.timerMode,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
+      initialEstimatedDurationSeconds: initialEstimateSecondsForPayload_(
+        payload,
+        sessionInput.estimatedDurationSeconds
+      ),
       sessionEstimateChangeCount: requestedEstimateChangeCount === null
         ? 0
         : requestedEstimateChangeCount,
@@ -353,7 +358,10 @@ function startSession_(payload) {
       '',
       session.taskId,
       session.sessionEstimateChangeCount,
-      taskEstimateChangeCount
+      taskEstimateChangeCount,
+      session.initialEstimatedDurationSeconds === null
+        ? ''
+        : session.initialEstimatedDurationSeconds
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -420,11 +428,22 @@ function updateSessionEstimate_(sessionId, requestedEstimateSeconds) {
     const sessionEstimateChangeCount =
       normalizeEstimateChangeCount_(record.sessionEstimateChangeCount) +
       (previousEstimateSeconds === null ? 0 : 1);
+    const initialEstimatedDurationSeconds =
+      record.initialEstimatedDurationSeconds === '' ||
+      record.initialEstimatedDurationSeconds === null ||
+      record.initialEstimatedDurationSeconds === undefined
+        ? normalizeEstimateChangeCount_(record.sessionEstimateChangeCount) === 0
+          ? previousEstimateSeconds
+          : null
+        : Number(record.initialEstimatedDurationSeconds);
     sheet.getRange(record.rowNumber, 8).setValue(
       Math.floor(estimatedDurationSeconds / 60)
     );
     sheet.getRange(record.rowNumber, 10).setValue(estimatedDurationSeconds);
     sheet.getRange(record.rowNumber, 17).setValue(sessionEstimateChangeCount);
+    if (initialEstimatedDurationSeconds !== null) {
+      sheet.getRange(record.rowNumber, 19).setValue(initialEstimatedDurationSeconds);
+    }
     writeSessionCalculatedFormulas_(sheet, record.rowNumber, 1);
     ensureSessionEstimateChangeCounts_(sheet, sheet.getLastRow());
     SpreadsheetApp.flush();
@@ -812,6 +831,9 @@ function getDeletedSessions_() {
       taskId: values[15] || values[0],
       sessionEstimateChangeCount: normalizeEstimateChangeCount_(values[16]),
       taskEstimateChangeCount: normalizeEstimateChangeCount_(values[17]),
+      initialEstimatedDurationSeconds: values[18] === '' || values[18] === null
+        ? null
+        : Number(values[18]),
       status: 'Completed',
       segments: (segmentRowsById.get(String(values[0])) || []).map(function (segment) {
         return { startTime: segment[2], endTime: segment[3] };
@@ -1280,6 +1302,7 @@ function readSessionRecords_(sheet, sessionSegments) {
         estimatedDurationSeconds: values[9],
         sessionEstimateChangeCount: values[16],
         taskEstimateChangeCount: values[17],
+        initialEstimatedDurationSeconds: values[18],
         taskId: values[15] === '' || values[15] === null || values[15] === undefined
           ? String(values[0])
           : String(values[15]),
@@ -1329,10 +1352,10 @@ function sessionStatusFrom_(record, sessionSegments) {
 }
 
 function toSessionObject_(record, sessionSegments) {
-  if (!(record.startTime instanceof Date) || isNaN(record.startTime.getTime())) {
-    throw new Error('Session ' + record.id + ' has an invalid start time.');
-  }
-
+  const startTime = toValidDate_(
+    record.startTime,
+    'start time for session ' + record.id
+  );
   const isActive = record.status === 'Active' || record.status === 'Paused';
   const endTime = isActive || record.endTime === '' || record.endTime === null
     ? null
@@ -1355,9 +1378,20 @@ function toSessionObject_(record, sessionSegments) {
   const estimatedDurationMinutes = estimatedDurationSeconds === null
     ? null
     : Math.floor(estimatedDurationSeconds / 60);
+  const sessionEstimateChangeCount = normalizeEstimateChangeCount_(
+    record.sessionEstimateChangeCount
+  );
+  const initialEstimatedDurationSeconds =
+    record.initialEstimatedDurationSeconds === '' ||
+    record.initialEstimatedDurationSeconds === null ||
+    record.initialEstimatedDurationSeconds === undefined
+      ? sessionEstimateChangeCount === 0
+        ? estimatedDurationSeconds
+        : null
+      : Number(record.initialEstimatedDurationSeconds);
   const totalElapsedMilliseconds = Math.max(
     0,
-    (endTime || new Date()).getTime() - record.startTime.getTime()
+    (endTime || new Date()).getTime() - startTime.getTime()
   );
   const date = record.date instanceof Date
     ? Utilities.formatDate(record.date, TIME_ZONE, 'yyyy-MM-dd')
@@ -1368,14 +1402,13 @@ function toSessionObject_(record, sessionSegments) {
     taskId: String(record.taskId || record.id),
     activity: String(record.activity),
     category: String(record.category),
-    startTime: record.startTime.toISOString(),
+    startTime: startTime.toISOString(),
     endTime: endTime ? endTime.toISOString() : null,
     durationMinutes: durationMinutes,
     estimatedDurationMinutes: estimatedDurationMinutes,
     estimatedDurationSeconds: estimatedDurationSeconds,
-    sessionEstimateChangeCount: normalizeEstimateChangeCount_(
-      record.sessionEstimateChangeCount
-    ),
+    initialEstimatedDurationSeconds: initialEstimatedDurationSeconds,
+    sessionEstimateChangeCount: sessionEstimateChangeCount,
     taskEstimateChangeCount: normalizeEstimateChangeCount_(
       record.taskEstimateChangeCount
     ),
@@ -1916,6 +1949,21 @@ function estimatedSecondsForRecord_(record) {
     return Number(record.estimatedDurationMinutes) * 60;
   }
   return null;
+}
+
+function initialEstimateSecondsForPayload_(payload, currentEstimateSeconds) {
+  if (payload.initialEstimatedDurationSeconds === undefined) {
+    return currentEstimateSeconds;
+  }
+  const value = payload.initialEstimatedDurationSeconds;
+  if (value === null || value === '') {
+    return null;
+  }
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 24 * 60 * 60) {
+    throw new Error('Initial estimated duration must be from 1 second to 24 hours.');
+  }
+  return seconds;
 }
 
 function sleepRecordFromSession_(record) {

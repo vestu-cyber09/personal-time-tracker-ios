@@ -522,6 +522,27 @@ enum TimerAlarmNotifications {
         UserDefaults.standard.bool(forKey: alarmKitScheduleKey(sessionID: sessionID))
     }
 
+    @MainActor
+    static func hasScheduledAlarm(sessionID: String) async throws -> Bool {
+        if try hasAlarmKitAlarm(sessionID: sessionID) {
+            return true
+        }
+
+        let identifiers = Set([
+            identifier(for: sessionID),
+            backgroundHandoffIdentifier(for: sessionID)
+        ])
+        let center = UNUserNotificationCenter.current()
+        let pendingRequests = await center.pendingNotificationRequests()
+        if pendingRequests.contains(where: { identifiers.contains($0.identifier) }) {
+            return true
+        }
+        let deliveredNotifications = await center.deliveredNotifications()
+        return deliveredNotifications.contains {
+            identifiers.contains($0.request.identifier)
+        }
+    }
+
     static func identifier(for sessionID: String) -> String {
         "timer-alarm-\(sessionID)"
     }
@@ -937,7 +958,8 @@ enum TimerActivityController {
     static func togglePause(
         sessionID: UUID,
         activity: Activity<TimerActivityAttributes>?,
-        at now: Date = Date()
+        at now: Date = Date(),
+        preserveAlarm: Bool = false
     ) async throws -> TimerActivityToggleResult {
         var session: TrackedSession
         let storedActiveSession = try TimerPersistence.loadActiveSession()
@@ -1023,8 +1045,10 @@ enum TimerActivityController {
                 forKey: TimerPersistence.sessionsKey
             )
         }
-        if let message = TimerAlarmNotifications.cancel(sessionID: session.id) {
-            notificationResult = .failed(message)
+        if !preserveAlarm {
+            if let message = TimerAlarmNotifications.cancel(sessionID: session.id) {
+                notificationResult = .failed(message)
+            }
         }
         if let activity {
             await activity.update(

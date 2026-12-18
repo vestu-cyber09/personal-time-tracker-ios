@@ -46,10 +46,13 @@ from the original session's interruption time.
 Continuing a completed task creates a new Session ID linked to the earlier
 sessions by a Task ID. Session details show current-session metrics, cumulative
 task metrics, and previous sessions newest first. The Apps Script adds Task ID
-and both estimate-count columns to the Sessions sheet, and backfills existing
-rows on the next sync. Changing an estimate while paused increments that
-session's count; its first estimate is the baseline and remains at zero. The
-Edit Estimate screen shows the cumulative task count.
+both estimate-count columns, and the initial-estimate column to the Sessions
+sheet, and backfills existing rows on the next sync. Changing an estimate while
+paused increments that session's count; its first estimate is the baseline.
+The paused estimate details show spent and remaining progress, plus the change
+count and net estimate change when the original estimate is known. Older
+changed sessions without a saved baseline can show the count but not a net
+change. The Edit Estimate screen shows the cumulative task count.
 Older rows without a task link are assigned their own Session ID as Task ID;
 their earlier continuation relationships cannot be inferred reliably.
 
@@ -62,10 +65,13 @@ progress ring do not animate. The system-rendered elapsed-time text continues
 to update independently.
 
 When an estimate is reached, the timer briefly auto-pauses at +0.1 seconds and
-auto-resumes at +0.3 seconds, then continues counting overtime. This short
-pause is silent, and estimate completion does not schedule an alarm or
-notification. If iOS suspends Truth in the background, the app applies these
-transitions when it next becomes active.
+auto-resumes at +0.3 seconds, then continues counting overtime. The selected
+alarm is scheduled for the estimate deadline and is preserved during this
+brief transition. On iOS 26 and later, AlarmKit presents the blue system
+"Estimate reached" alarm; supported sound styles use a notification fallback
+on earlier versions. If iOS suspends Truth in the background, the system alarm
+or notification can still fire, and the app applies the timer transition when
+it next becomes active.
 
 ## Build and signing limits
 

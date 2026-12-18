@@ -116,7 +116,7 @@ function createHarness(records, segments, sleepRows = [], existingSessionRows = 
             ));
         },
         setValues(values) {
-          if (column === 1 && columnCount === 18) {
+          if (column === 1 && columnCount === 19) {
             restoredSessionRows.push(...values);
             existingSessionRows.push(...values);
             return;
@@ -593,7 +593,8 @@ function createSessionSheet(headerRow) {
       'Over/Under Estimate (Minutes)',
       'Task ID',
       'Estimate Changes in Session',
-      'Estimate Changes for Task'
+      'Estimate Changes for Task',
+      'Initial Estimated Duration in Seconds'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -615,7 +616,8 @@ function createSessionSheet(headerRow) {
     'Over/Under Estimate (Minutes)',
     'Task ID',
     'Estimate Changes in Session',
-    'Estimate Changes for Task'
+    'Estimate Changes for Task',
+    'Initial Estimated Duration in Seconds'
   ]);
 }
 
@@ -654,7 +656,8 @@ function createSessionSheet(headerRow) {
       'Over/Under Estimate (Minutes)',
       'Task ID',
       'Estimate Changes in Session',
-      'Estimate Changes for Task'
+      'Estimate Changes for Task',
+      'Initial Estimated Duration in Seconds'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -669,7 +672,8 @@ function createSessionSheet(headerRow) {
     'Over/Under Estimate (Minutes)',
     'Task ID',
     'Estimate Changes in Session',
-    'Estimate Changes for Task'
+    'Estimate Changes for Task',
+    'Initial Estimated Duration in Seconds'
   ]);
 }
 

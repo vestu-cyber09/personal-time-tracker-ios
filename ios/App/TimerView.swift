@@ -80,10 +80,11 @@ private struct EstimateProgressPreview: View {
             }
 
             if let estimate {
+                let percentage = String(format: "%.2f%%", progress * 100)
                 EstimateProgressBar(
                     progress: progress,
-                    label: "\(Int(progress * 100))%",
-                    accessibilityDescription: "\(Int(progress * 100))% completed"
+                    label: percentage,
+                    accessibilityDescription: "\(percentage) completed"
                 )
             }
         }
@@ -92,8 +93,14 @@ private struct EstimateProgressPreview: View {
     }
 }
 
+private enum EstimateProgressMetric: Equatable {
+    case spent
+    case remaining
+}
+
 private struct EstimateProgressDetailsView<EditorDestination: View>: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedMetric = EstimateProgressMetric.spent
 
     let session: TrackedSession
     let elapsed: TimeInterval
@@ -110,8 +117,20 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         return min(max(elapsed / estimate, 0), 1)
     }
 
-    private var progressPercent: Int {
-        Int((progress * 100).rounded(.down))
+    private var progressPercent: Double {
+        progress * 100
+    }
+
+    private var selectedProgress: Double {
+        guard estimate != nil else { return 0 }
+        return selectedMetric == .spent ? progress : 1 - progress
+    }
+
+    private var selectedProgressPercent: Double {
+        if selectedMetric == .spent {
+            return progressPercent
+        }
+        return estimate == nil ? 0 : 100 - progressPercent
     }
 
     private var remaining: TimeInterval? {
@@ -123,52 +142,34 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         return elapsed - estimate
     }
 
+    private var totalEstimateChange: Int? {
+        guard let initial = session.initialEstimatedDurationSeconds,
+              let current = session.estimatedDurationSeconds else {
+            return nil
+        }
+        return current - initial
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 overviewCard
 
-                VStack(spacing: 0) {
-                    metricRow(
-                        symbol: "stopwatch",
-                        title: "Total duration",
-                        subtitle: "Time spent so far",
-                        value: TimerClockFormatter.string(from: elapsed)
-                    )
-
-                    Divider()
-
-                    metricRow(
-                        symbol: "flag",
-                        title: "Estimated duration",
-                        subtitle: "Your planned time",
-                        value: estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set"
-                    )
-
-                    Divider()
-
-                    metricRow(
-                        symbol: "hourglass",
-                        title: overEstimateBy == nil ? "Remaining time" : "Over estimate",
-                        subtitle: overEstimateBy == nil
-                            ? "Time left to reach estimate"
-                            : "Time beyond estimate",
-                        value: overEstimateBy.map { TimerClockFormatter.string(from: $0) }
-                            ?? remaining.map { TimerClockFormatter.string(from: $0) }
-                            ?? "—"
-                    )
+                if session.sessionEstimateChangeCount > 0 {
+                    estimateChangeCard
                 }
-                .padding(.horizontal, 14)
-                .background(
-                    TrackerTheme.surface,
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
 
                 NavigationLink(destination: editDestination) {
                     Label("Edit estimate", systemImage: "pencil")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(TrackerTheme.accent)
+                        .background(
+                            TrackerTheme.accent.opacity(0.32),
+                            in: Capsule()
+                        )
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
             }
             .padding(16)
         }
@@ -191,7 +192,7 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
                 Circle()
                     .stroke(Color.secondary.opacity(0.2), lineWidth: 12)
                 Circle()
-                    .trim(from: 0, to: progress)
+                    .trim(from: 0, to: selectedProgress)
                     .stroke(
                         TrackerTheme.accent,
                         style: StrokeStyle(lineWidth: 12, lineCap: .round)
@@ -199,10 +200,16 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
                     .rotationEffect(.degrees(-90))
 
                 VStack(spacing: 2) {
-                    Text(estimate == nil ? "—" : "\(progressPercent)%")
+                    Text(
+                        estimate == nil
+                            ? "—"
+                            : String(format: "%.2f%%", selectedProgressPercent)
+                    )
                         .font(.title2.weight(.bold))
                         .monospacedDigit()
-                    Text(estimate == nil ? "No estimate" : "Completed")
+                    Text(estimate == nil
+                        ? "No estimate"
+                        : selectedMetric == .spent ? "Completed" : "Remaining")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -210,7 +217,10 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
             .frame(width: 116, height: 116)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                estimate == nil ? "No estimate set" : "\(progressPercent) percent completed"
+                estimate == nil
+                    ? "No estimate set"
+                    : "\(String(format: "%.2f", selectedProgressPercent)) percent " +
+                        (selectedMetric == .spent ? "completed" : "remaining")
             )
 
             Rectangle()
@@ -218,7 +228,7 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
                 .frame(width: 1, height: 112)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Estimated")
+                Text("Estimated time")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(estimate.map { TimerClockFormatter.string(from: $0) } ?? "Not set")
@@ -228,17 +238,23 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
                     .minimumScaleFactor(0.8)
 
                 metricLegend(
-                    title: "Used",
+                    title: "Spent",
                     value: TimerClockFormatter.string(from: elapsed),
-                    color: TrackerTheme.accent
-                )
+                    color: TrackerTheme.accent,
+                    isSelected: selectedMetric == .spent
+                ) {
+                    selectedMetric = .spent
+                }
                 metricLegend(
-                    title: overEstimateBy == nil ? "Left" : "Over",
+                    title: overEstimateBy == nil ? "Remaining" : "Over",
                     value: overEstimateBy.map { TimerClockFormatter.string(from: $0) }
                         ?? remaining.map { TimerClockFormatter.string(from: $0) }
                         ?? "—",
-                    color: overEstimateBy == nil ? Color.gray : Color.orange
-                )
+                    color: overEstimateBy == nil ? Color.gray : Color.orange,
+                    isSelected: selectedMetric == .remaining
+                ) {
+                    selectedMetric = .remaining
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -249,53 +265,75 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
         )
     }
 
-    private func metricLegend(title: String, value: String, color: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 7, height: 7)
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Text(value)
-                .font(.caption.weight(.medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-    }
-
-    private func metricRow(
-        symbol: String,
-        title: String,
-        subtitle: String,
-        value: String
-    ) -> some View {
+    private var estimateChangeCard: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(TrackerTheme.accent)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .background(
-                    TrackerTheme.accent.opacity(0.14),
+                    TrackerTheme.accent.opacity(0.18),
                     in: RoundedRectangle(cornerRadius: 10)
                 )
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text(subtitle)
-                    .font(.caption)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Estimate changed")
+                    .font(.headline)
+                Text(estimateChangeDescription)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
+            Spacer(minLength: 0)
         }
-        .padding(.vertical, 11)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            TrackerTheme.accent.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(TrackerTheme.accent.opacity(0.45), lineWidth: 1)
+        }
+    }
+
+    private var estimateChangeDescription: String {
+        let count = session.sessionEstimateChangeCount
+        let countLabel = "\(count) \(count == 1 ? "time" : "times")"
+        guard let totalEstimateChange else { return countLabel }
+        let sign = totalEstimateChange >= 0 ? "+" : "−"
+        let change = TimerClockFormatter.string(from: TimeInterval(abs(totalEstimateChange)))
+        return "\(countLabel) (Total change: \(sign)\(change))"
+    }
+
+    private func metricLegend(
+        title: String,
+        value: String,
+        color: Color,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isSelected ? color : Color.secondary.opacity(0.7))
+                    .frame(width: 7, height: 7)
+                Text(title)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? .primary : .secondary)
+                Spacer(minLength: 4)
+                Text(value)
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(isSelected ? color : Color.primary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(value)")
+        .accessibilityHint("Show \(title.lowercased()) as a percentage in the progress ring.")
     }
 }
 
