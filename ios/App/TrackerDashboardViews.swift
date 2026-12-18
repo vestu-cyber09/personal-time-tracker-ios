@@ -1456,6 +1456,7 @@ private struct DailyTimeChartDetailView: View {
     let fullRange: DateInterval
     let sessions: [TrackedSession]
     let now: Date
+    let continuationNamespace: Namespace.ID
 
     @State private var selectedDay: DayTotal?
     @State private var isDailyDetailPresented = false
@@ -1523,7 +1524,8 @@ private struct DailyTimeChartDetailView: View {
                     store: store,
                     day: selectedDay.day,
                     sessions: sessions,
-                    now: now
+                    now: now,
+                    continuationNamespace: continuationNamespace
                 )
             }
         }
@@ -1543,6 +1545,7 @@ private struct DailyTimeDetailView: View {
     let day: DateInterval
     let sessions: [TrackedSession]
     let now: Date
+    let continuationNamespace: Namespace.ID
 
     @State private var chartZoom = ChartZoomState()
     @State private var selectedBinStart: Date?
@@ -2137,6 +2140,7 @@ private struct DailyActivitySheet: View {
     let sessions: [TrackedSession]
     let day: DateInterval
     let now: Date
+    let continuationNamespace: Namespace.ID
     @State private var isSelectingSessions = false
     @State private var selectedTimelineItemIDs = Set<String>()
     @State private var pendingIntervalDeletionItemIDs = Set<String>()
@@ -2765,7 +2769,8 @@ struct TrackerDashboardView: View {
                         totals: dailyActivityTotals,
                         fullRange: dailyChartFullRange,
                         sessions: selectedCategorySessions,
-                        now: now
+                        now: now,
+                        continuationNamespace: continuationNamespace
                     )
                 } else {
                     TrackerEmptyState(
@@ -2795,8 +2800,14 @@ struct TrackerDashboardView: View {
                     SessionSummarySheet(session: session, otherSessions: allSessions)
                         .presentationDetents([.medium, .large])
                 case .day(let day):
-                    DailyActivitySheet(store: store, sessions: allSessions, day: day, now: now)
-                        .presentationDetents([.large])
+                    DailyActivitySheet(
+                        store: store,
+                        sessions: allSessions,
+                        day: day,
+                        now: now,
+                        continuationNamespace: continuationNamespace
+                    )
+                    .presentationDetents([.large])
                 }
             }
             .alert("Delete activity intervals?", isPresented: $isTimelineDeleteConfirmationPresented) {
@@ -3485,7 +3496,8 @@ private struct ProductivityDashboardView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            productiveSeconds: productiveSeconds
+            productiveSeconds: productiveSeconds,
+            continuationNamespace: continuationNamespace
         )
     }
 
@@ -3670,6 +3682,7 @@ private struct ProductivityDetailView: View {
     let selectedDays: [DateInterval]
     let now: Date
     let productiveSeconds: TimeInterval
+    let continuationNamespace: Namespace.ID
 
     @State private var selectedSession: TrackedSession?
     @State private var isSelectingSessions = false
@@ -4059,7 +4072,8 @@ private struct ProductivityDetailView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            productiveSeconds: productiveSeconds
+            productiveSeconds: productiveSeconds,
+            continuationNamespace: continuationNamespace
         )
     }
 }

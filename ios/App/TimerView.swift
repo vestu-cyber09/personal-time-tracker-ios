@@ -1308,11 +1308,11 @@ struct TimerView: View {
         private static let cycleCount = 1_000
         private static let rowsPerCycle = [25, 60, 60]
 
-        func makeCoordinator() -> Coordinator {
+        private func makeCoordinator() -> Coordinator {
             Coordinator(self)
         }
 
-        func makeUIView(context: Context) -> DurationWheelContainerView {
+        private func makeUIView(context: Context) -> DurationWheelContainerView {
             let container = DurationWheelContainerView()
             let picker = container.pickerView
             picker.dataSource = context.coordinator
@@ -1324,14 +1324,14 @@ struct TimerView: View {
             return container
         }
 
-        func updateUIView(_ container: DurationWheelContainerView, context: Context) {
+        private func updateUIView(_ container: DurationWheelContainerView, context: Context) {
             context.coordinator.parent = self
             container.updateUnits(hours: hours)
             selectCurrentValues(in: container)
             updateVisibleRows(in: container.pickerView)
         }
 
-        func sizeThatFits(
+        private func sizeThatFits(
             _ proposal: ProposedViewSize,
             uiView: DurationWheelContainerView,
             context: Context
