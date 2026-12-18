@@ -68,6 +68,13 @@ function makeSheet(headers, dataRows) {
 
 function loadAppsScript(sheet) {
   const context = {
+    Utilities: {
+      parseDate(value, _timeZone, format) {
+        return format === 'yyyy-MM-dd'
+          ? new Date(`${value}T00:00:00Z`)
+          : new Date(value);
+      }
+    },
     SpreadsheetApp: {
       openById() {
         return { getSheetByName() { return sheet; } };

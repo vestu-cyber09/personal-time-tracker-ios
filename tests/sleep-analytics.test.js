@@ -28,6 +28,7 @@ function makeContext(additionalContext = {}) {
 
 function makeSleepSheet(headers, existingRow = []) {
   const originalRow = existingRow.slice();
+  const existingRows = existingRow.length ? [existingRow.slice()] : [];
   const headerRow = headers.slice();
   const writes = [];
   const charts = [];
@@ -40,20 +41,30 @@ function makeSleepSheet(headers, existingRow = []) {
           }
           const result = [];
           for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
-            result.push(Array.from({ length: columnCount }, (_, columnIndex) => {
-              return (existingRow[column - 1 + columnIndex] ?? '');
-            }));
+            const values = row === 1
+              ? headerRow
+              : existingRows[row - 2 + rowIndex] || [];
+            result.push(Array.from({ length: columnCount }, (_, columnIndex) =>
+              values[column - 1 + columnIndex] ?? ''
+            ));
           }
           return result;
         },
         getValue() {
-          return existingRow[column - 1] ?? '';
+          return (row === 1 ? headerRow : existingRows[row - 2] || [])[column - 1] ?? '';
         },
         setValues(values) {
           writes.push({ row, column, values });
           if (row === 1) {
             values[0].forEach((value, index) => {
               headerRow[column - 1 + index] = value;
+            });
+          } else {
+            values.forEach((valueRow, rowIndex) => {
+              const target = existingRows[row - 2 + rowIndex];
+              valueRow.forEach((value, index) => {
+                target[column - 1 + index] = value;
+              });
             });
           }
           return this;
@@ -87,11 +98,12 @@ function makeSleepSheet(headers, existingRow = []) {
       };
     },
     insertChart(chart) { charts.push(chart); },
-    getLastRow() { return existingRow.length ? 2 : 1; },
+    getLastRow() { return existingRows.length ? 2 : 1; },
     setColumnWidth() {},
     setColumnWidths() {},
     setFrozenRows() {},
     getOriginalData() { return originalRow; },
+    getCurrentData() { return existingRows[0]; },
     getHeaderData() { return headerRow; }
   };
   return { sheet, writes, charts };
@@ -190,17 +202,20 @@ function makeSleepSheet(headers, existingRow = []) {
 
   assert.equal(context.getOrCreateSleepSheet_({ getSheetByName() { return sheet; } }), sheet);
   assert.deepEqual(
-    writes.map(write => JSON.parse(JSON.stringify(write.values[0]))),
-    [[
+    JSON.parse(JSON.stringify(writes[0].values[0])),
+    [
       'Sleep Session ID',
       'First Productive Activity',
       'Morning Routine Elapsed in Minutes',
       'Morning Routine Activities in Minutes',
       'Morning Entertainment in Minutes',
       'Productive Time on Wake-up Date in Minutes'
-    ]]
+    ]
   );
   assert.deepEqual(sheet.getOriginalData(), legacyRow);
+  assert.equal(sheet.getCurrentData()[0].toISOString(), '2026-12-11T18:30:00.000Z');
+  assert.equal(sheet.getCurrentData()[1].toISOString(), '2026-12-11T18:00:00.000Z');
+  assert.equal(sheet.getCurrentData()[2].toISOString(), '2026-12-12T02:00:00.000Z');
 }
 
 {

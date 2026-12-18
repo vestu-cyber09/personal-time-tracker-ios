@@ -11,9 +11,6 @@ struct SessionContinuationRequest: Identifiable {
 
 @MainActor
 final class TimerStore: ObservableObject {
-    private static let estimateAutoPauseHandledSessionIDKey =
-        "timerEstimateAutoPauseHandledSessionID"
-
     @Published private(set) var sessions: [TrackedSession] = []
     @Published private(set) var pendingSessionDeletionIDs = Set<String>()
     @Published private(set) var pendingIntervalDeletionKeys = Set<String>()
@@ -26,11 +23,10 @@ final class TimerStore: ObservableObject {
     @Published private(set) var activeSession: TrackedSession? {
         didSet {
             if let activeSession {
-                startEstimateMonitor(for: activeSession)
+                startEstimateAlertMonitor(for: activeSession)
             } else {
-                estimateMonitorTask?.cancel()
-                estimateMonitorTask = nil
-                automaticEstimateTransitionSessionID = nil
+                estimateAlertMonitorTask?.cancel()
+                estimateAlertMonitorTask = nil
             }
             synchronizeLiveActivityStopwatchRefresh()
         }
@@ -63,9 +59,8 @@ final class TimerStore: ObservableObject {
     private var isAppForeground = false
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
-    private var estimateMonitorTask: Task<Void, Never>?
+    private var estimateAlertMonitorTask: Task<Void, Never>?
     private var alarmNotificationGeneration = UUID()
-    private var automaticEstimateTransitionSessionID: String?
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
     private var liveActivityStopwatchRefreshGeneration = UUID()
     private var sessionDeletionTask: Task<Void, Never>?
@@ -226,17 +221,15 @@ final class TimerStore: ObservableObject {
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
-            if automaticEstimateTransitionSessionID != activeSession?.id {
-                estimateMonitorTask?.cancel()
-                estimateMonitorTask = nil
-            }
+            estimateAlertMonitorTask?.cancel()
+            estimateAlertMonitorTask = nil
             foregroundSyncGeneration = UUID()
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
             return
         }
         if let activeSession {
-            startEstimateMonitor(for: activeSession)
+            startEstimateAlertMonitor(for: activeSession)
             ensureEstimateNotification(for: activeSession)
         }
         startSessionDeletionWorkerIfNeeded()
@@ -359,9 +352,6 @@ final class TimerStore: ObservableObject {
             return
         }
         guard session.estimatedDurationSeconds != estimatedDurationSeconds else { return }
-        UserDefaults.standard.removeObject(
-            forKey: Self.estimateAutoPauseHandledSessionIDKey
-        )
 
         let sessionEstimateChangeCount = session.sessionEstimateChangeCount +
             (session.estimatedDurationSeconds == nil ? 0 : 1)
@@ -1764,27 +1754,19 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    private func startEstimateMonitor(for session: TrackedSession) {
-        if automaticEstimateTransitionSessionID == session.id {
-            return
-        }
-        automaticEstimateTransitionSessionID = nil
-        estimateMonitorTask?.cancel()
-        estimateMonitorTask = nil
+    private func startEstimateAlertMonitor(for session: TrackedSession) {
+        estimateAlertMonitorTask?.cancel()
+        estimateAlertMonitorTask = nil
         guard isAppForeground,
               !session.isPaused,
               let estimate = session.estimatedDurationSeconds,
-              UserDefaults.standard.string(
-                forKey: Self.estimateAutoPauseHandledSessionIDKey
-              ) != session.id,
               let estimateDeadline = estimateDeadline(for: session) else {
             return
         }
 
-        let pauseAt = estimateDeadline.addingTimeInterval(0.1)
-        let resumeAt = estimateDeadline.addingTimeInterval(0.3)
-        estimateMonitorTask = Task { [weak self] in
-            let delay = pauseAt.timeIntervalSinceNow
+        let alertAt = estimateDeadline.addingTimeInterval(0.1)
+        estimateAlertMonitorTask = Task { [weak self] in
+            let delay = alertAt.timeIntervalSinceNow
             if delay > 0 {
                 do {
                     try await Task.sleep(
@@ -1796,7 +1778,6 @@ final class TimerStore: ObservableObject {
             }
             guard let self,
                   !Task.isCancelled,
-                  self.isAppForeground,
                   let currentSession = self.activeSession,
                   currentSession.id == session.id,
                   !currentSession.isPaused,
@@ -1808,11 +1789,6 @@ final class TimerStore: ObservableObject {
                 sessionID: currentSession.id,
                 style: TimerAlarmNotifications.selectedStyle
             )
-            await self.autoPauseAndResumeAtEstimate(
-                sessionID: session.id,
-                pauseAt: pauseAt,
-                resumeAt: resumeAt
-            )
         }
     }
 
@@ -1823,67 +1799,6 @@ final class TimerStore: ObservableObject {
         })?.startedAt ?? session.lastResumedAt ?? session.startedAt
         let remaining = TimeInterval(estimate) - session.elapsedBeforePause
         return segmentStartedAt.addingTimeInterval(max(0, remaining))
-    }
-
-    private func autoPauseAndResumeAtEstimate(
-        sessionID: String,
-        pauseAt: Date,
-        resumeAt: Date
-    ) async {
-        automaticEstimateTransitionSessionID = sessionID
-        await togglePause(
-            at: pauseAt,
-            synchronizeAfter: false,
-            preserveAlarm: true
-        )
-
-        guard activeSession?.id == sessionID else {
-            automaticEstimateTransitionSessionID = nil
-            estimateMonitorTask = nil
-            return
-        }
-        guard activeSession?.isPaused == true else {
-            UserDefaults.standard.set(
-                sessionID,
-                forKey: Self.estimateAutoPauseHandledSessionIDKey
-            )
-            automaticEstimateTransitionSessionID = nil
-            estimateMonitorTask = nil
-            return
-        }
-
-        let delay = resumeAt.timeIntervalSinceNow
-        if delay > 0 {
-            do {
-                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            } catch {
-                automaticEstimateTransitionSessionID = nil
-                estimateMonitorTask = nil
-                return
-            }
-        }
-
-        guard activeSession?.id == sessionID,
-              activeSession?.isPaused == true else {
-            UserDefaults.standard.set(
-                sessionID,
-                forKey: Self.estimateAutoPauseHandledSessionIDKey
-            )
-            automaticEstimateTransitionSessionID = nil
-            estimateMonitorTask = nil
-            return
-        }
-        UserDefaults.standard.set(
-            sessionID,
-            forKey: Self.estimateAutoPauseHandledSessionIDKey
-        )
-        await togglePause(
-            at: resumeAt,
-            synchronizeAfter: false,
-            preserveAlarm: true
-        )
-        automaticEstimateTransitionSessionID = nil
-        estimateMonitorTask = nil
     }
 
     private func ensureEstimateNotification(for session: TrackedSession) {

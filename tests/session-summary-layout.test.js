@@ -16,10 +16,20 @@ assert.ok(taskMetricsStart >= 0);
 assert.match(taskMetricsSection, /Divider\(\)[\s\S]*Text\("Total Task Metrics"\)/);
 assert.doesNotMatch(taskMetricsSection, /\.background\(/);
 assert.match(taskMetricsSection, /if let taskEstimatedWork/);
-assert.match(taskMetricsSection, /estimateDifference\(\s*for: taskSessions,\s*at: context\.date\s*\)/);
+assert.match(source, /let taskEstimateDifference = estimateDifference\(\s*for: taskSessions,\s*at: context\.date\s*\)/);
 assert.match(taskMetricsSection, /Time over estimate/);
 assert.match(taskMetricsSection, /Time under estimate/);
 assert.match(taskMetricsSection, /backgroundColor: metricCardBackground/);
+const taskEstimateRowStart = taskMetricsSection.indexOf('if let taskEstimateDifference');
+const taskMetricsGridStart = taskMetricsSection.indexOf('LazyVGrid(columns: columns, spacing: 10)');
+assert.ok(taskEstimateRowStart > taskMetricsGridStart);
+assert.doesNotMatch(
+  taskMetricsSection.slice(taskMetricsGridStart, taskEstimateRowStart),
+  /differenceTitle|differenceValue/
+);
+assert.match(taskMetricsSection.slice(taskEstimateRowStart), /HStack\s*\{/);
+assert.match(taskMetricsSection.slice(taskEstimateRowStart), /Text\(differenceTitle\)/);
+assert.match(taskMetricsSection.slice(taskEstimateRowStart), /Text\(differenceValue\)/);
 
 const sessionCardStart = source.indexOf('private func sessionCard(');
 const sessionCardEnd = source.indexOf('private func summaryDuration', sessionCardStart);

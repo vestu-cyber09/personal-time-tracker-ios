@@ -51,6 +51,49 @@ function refreshActiveSessionDurationForTrigger() {
   };
 }
 
+function repairTrackerMetricStorage() {
+  const sessionsSheet = getSessionsSheet_();
+  const segmentsSheet = getSessionSegmentsSheet_();
+  backfillSessionSegments_(sessionsSheet, segmentsSheet);
+  const sleepSheet = getSleepSheet_();
+  SpreadsheetApp.flush();
+  const sessionMetricErrors = metricFormulaErrorCount_(
+    sessionsSheet,
+    2,
+    sessionsSheet.getLastRow() - 1,
+    11,
+    5
+  );
+  const sleepMetricErrors = metricFormulaErrorCount_(
+    sleepSheet,
+    2,
+    sleepSheet.getLastRow() - 1,
+    4,
+    8
+  );
+  return {
+    sessionRows: Math.max(0, sessionsSheet.getLastRow() - 1),
+    segmentRows: Math.max(0, segmentsSheet.getLastRow() - 1),
+    sleepRows: Math.max(0, sleepSheet.getLastRow() - 1),
+    sessionMetricErrors: sessionMetricErrors,
+    sleepMetricErrors: sleepMetricErrors
+  };
+}
+
+function metricFormulaErrorCount_(sheet, firstRow, rowCount, firstColumn, columnCount) {
+  if (rowCount <= 0) {
+    return 0;
+  }
+  return sheet.getRange(firstRow, firstColumn, rowCount, columnCount)
+    .getValues()
+    .reduce(function (total, row) {
+      return total + row.filter(function (value) {
+        return typeof value === 'string' &&
+          /^#(?:REF!|VALUE!|DIV\/0!|N\/A|NAME\?|NUM!|NULL!)/.test(value);
+      }).length;
+    }, 0);
+}
+
 function installActiveSessionRefreshTrigger() {
   const handler = 'refreshActiveSessionDurationForTrigger';
   const existing = ScriptApp.getProjectTriggers().some(function (trigger) {
@@ -448,7 +491,7 @@ function importCompletedSession_(payload) {
       startTime,
       endTime,
       durationMinutes,
-      sessionDate,
+      spreadsheetDateValue_(sessionDate),
       sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
       sessionInput.timerMode,
       sessionInput.estimatedDurationSeconds === null ? '' : sessionInput.estimatedDurationSeconds,
@@ -624,10 +667,14 @@ function getSessionSegmentsSheet_(skipNormalization) {
   })) {
     throw new Error('The Session Segments sheet headers do not match the required schema.');
   }
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    normalizeDateColumn_(sheet, 3, lastRow, 'segment start time', false);
+    normalizeDateColumn_(sheet, 4, lastRow, 'segment end time', false);
+  }
   if (!skipNormalization && !sheet.isSheetHidden()) {
     sheet.hideSheet();
   }
-  const lastRow = sheet.getLastRow();
   if (!skipNormalization && lastRow > 1) {
     sheet.getRange(2, 3, lastRow - 1, 2)
       .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -644,15 +691,18 @@ function backfillSessionSegments_(sessionsSheet, segmentsSheet) {
   const missing = sessions.filter(function (session) {
     return !existingSessionIds.has(session.id);
   }).map(function (session) {
-    if (!(session.startTime instanceof Date) || isNaN(session.startTime.getTime())) {
-      throw new Error('Session ' + session.id + ' has an invalid start time.');
-    }
+    const startTimeLabel = 'start time for session ' + session.id +
+      (session.rowNumber ? ' in row ' + session.rowNumber : '');
+    const startTime = toValidDate_(
+      session.startTime,
+      startTimeLabel
+    );
     const segmentEnd = session.status === 'Completed'
       ? toValidDate_(session.endTime, 'end time for session ' + session.id)
       : session.status === 'Paused'
-        ? new Date(session.startTime.getTime() + Number(session.durationMinutes) * 60000)
+        ? new Date(startTime.getTime() + Number(session.durationMinutes) * 60000)
         : '';
-    return [session.id, session.category, session.startTime, segmentEnd];
+    return [session.id, session.category, startTime, segmentEnd];
   });
 
   if (missing.length === 0) {

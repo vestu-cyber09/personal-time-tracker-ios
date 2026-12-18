@@ -8,7 +8,7 @@ VESTU website is not part of this project.
 
 - Run one timer at a time, with paused sessions resumable after tracking another activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
-- Automatically pause a session when its estimate is reached
+- Show a date-driven countdown that continues into overtime in the Live Activity
 - See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and compact Dynamic Island
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
@@ -64,14 +64,13 @@ The Dynamic Island shows a fixed mode icon; its stopwatch hand and timer
 progress ring do not animate. The system-rendered elapsed-time text continues
 to update independently.
 
-When an estimate is reached, the timer briefly auto-pauses at +0.1 seconds and
-auto-resumes at +0.3 seconds, then continues counting overtime. The selected
-alarm is scheduled for the estimate deadline and is preserved during this
-brief transition. On iOS 26 and later, AlarmKit presents the blue system
-"Estimate reached" alarm; supported sound styles use a notification fallback
-on earlier versions. If iOS suspends Truth in the background, the system alarm
-or notification can still fire, and the app applies the timer transition when
-it next becomes active.
+The Live Activity uses a system-rendered date timer to count down to the
+estimate deadline, then count up from it with a `+` prefix. This display
+transition does not pause or otherwise change the session, so its work segment
+continues uninterrupted while Truth is in the background. The selected alarm
+is scheduled independently for the estimate deadline. On iOS 26 and later,
+AlarmKit presents the blue system "Estimate reached" alarm; supported sound
+styles use a notification fallback on earlier versions.
 
 ## Build and signing limits
 

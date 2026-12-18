@@ -26,9 +26,38 @@ assert.match(
   /for session in sessions\s+where ActivityClassification\.forCategory\(session\.category\) == \.productive/
 );
 
-const distribution = dashboardSection('private var distributionSlices:', 'private var distributionDenominator:');
-assert.match(distribution, /ActivityClassification\.productive/);
-assert.doesNotMatch(distribution, /Sleep|Unproductive|Personal|Untracked/);
+const classificationTotals = dashboardSection(
+  'private var classificationTotals:',
+  'private var distributionSlices:'
+);
+assert.match(classificationTotals, /for session in allSessions/);
+assert.match(classificationTotals, /TrackedTimeClassification\.forCategory\(session\.category\)/);
+assert.match(classificationTotals, /for day in selectedDays/);
+assert.match(classificationTotals, /TrackedTimeClassification\.allCases\.map/);
+
+const distribution = dashboardSection(
+  'private var distributionSlices:',
+  'private var distributionDenominator:'
+);
+assert.match(distribution, /classificationTotals/);
+assert.match(distribution, /\$0\.seconds > 0/);
+assert.match(distribution, /classification\.rawValue/);
+assert.match(distribution, /classification\.color/);
+
+const denominator = dashboardSection(
+  'private var distributionDenominator:',
+  'private var selectedDistributionSlice:'
+);
+assert.match(denominator, /classificationTotals\.reduce/);
+
+const trackedTimeClassification = source.slice(
+  source.indexOf('private enum TrackedTimeClassification:'),
+  source.indexOf('private enum ProductivityDashboardSheet:')
+);
+assert.match(trackedTimeClassification, /case sleep = "Sleep"/);
+assert.match(trackedTimeClassification, /case productive = "Productive"/);
+assert.match(trackedTimeClassification, /case unproductive = "Unproductive"/);
+assert.match(trackedTimeClassification, /case personal = "Personal"/);
 
 const averages = dashboardSection('private var averageDailyProductiveSummary:', 'var body: some View');
 assert.match(averages, /ActivityClassification\.forCategory\(\$0\.category\) == \.productive/);
@@ -39,12 +68,13 @@ assert.match(dashboard, /Section\("AVERAGE DAILY PRODUCTIVE TIME"\)/);
 
 const distributionRow = dashboardSection('private func distributionRow(', 'private func distributionRowLabel(');
 assert.match(distributionRow, /Button\s*\{/);
+assert.match(distributionRow, /guard item\.seconds > 0 else \{ return \}/);
 assert.match(distributionRow, /selectedSliceID = selectedSliceID == item\.id \? nil : item\.id/);
-assert.match(distributionRow, /filter: \.classification\(\.productive\)/);
+assert.doesNotMatch(distributionRow, /NavigationLink/);
 
 const activityRow = dashboardSection('private func productiveActivityRow(', 'private func categorySeconds(');
-assert.match(activityRow, /NavigationLink\s*\{/);
-assert.match(activityRow, /filter: \.category\(category\)/);
+assert.match(activityRow, /Button\s*\{/);
+assert.match(activityRow, /presentedSheet = \.activity\(category: category\)/);
 
 const averageSection = dashboardSection(
   'Section("AVERAGE DAILY PRODUCTIVE TIME")',
@@ -52,8 +82,32 @@ const averageSection = dashboardSection(
 );
 assert.match(averageSection, /Button\s*\{/);
 assert.doesNotMatch(averageSection, /NavigationLink|chevron\.right/);
-assert.match(dashboard, /\.sheet\(isPresented: \$isAverageDetailPresented\)/);
+assert.match(dashboard, /\.sheet\(item: \$presentedSheet\)/);
 assert.match(dashboard, /AverageDailyProductiveDetailSheet\(/);
+assert.match(dashboard, /NavigationStack\s*\{\s*detailPage\(title: category, filter: \.category\(category\)\)/);
+
+const productivitySection = dashboardSection(
+  'Section("Productivity")',
+  'Section("AVERAGE DAILY PRODUCTIVE TIME")'
+);
+assert.match(productivitySection, /ForEach\(classificationTotals\)/);
+
+const selectedBreakdown = dashboardSection(
+  'if let selectedClassificationTotal',
+  'Section("AVERAGE DAILY PRODUCTIVE TIME")'
+);
+assert.match(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
+assert.match(selectedBreakdown, /PRODUCTIVE ACTIVITIES/);
+assert.match(selectedBreakdown, /Button\("Clear selection"\)/);
+
+const detailPage = dashboardSection('private func detailPage(', 'private func selectedDistributionDetails(');
+assert.match(detailPage, /productiveSeconds: productiveSeconds/);
+
+const selectedDetails = dashboardSection(
+  'private func selectedDistributionDetails(',
+  'private func distributionPercentage('
+);
+assert.match(selectedDetails, /of tracked time/);
 
 const averageSheetStart = source.indexOf('private struct AverageDailyProductiveDetailSheet: View {');
 const averageSheetEnd = source.indexOf('private enum ProductivityDetailFilter {', averageSheetStart);

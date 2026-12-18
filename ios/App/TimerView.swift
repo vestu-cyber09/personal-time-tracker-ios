@@ -1330,7 +1330,7 @@ struct TimerView: View {
         }
 
         private func selectCurrentValues(in picker: UIPickerView) {
-            let values = [hours, 0, minutes, 0, seconds, 0]
+            let values = [hours, minutes, seconds]
             for (component, value) in values.enumerated()
             where picker.selectedRow(inComponent: component) != value {
                 picker.selectRow(value, inComponent: component, animated: false)
@@ -1347,7 +1347,7 @@ struct TimerView: View {
             }
 
             func numberOfComponents(in pickerView: UIPickerView) -> Int {
-                6
+                3
             }
 
             func pickerView(
@@ -1357,45 +1357,45 @@ struct TimerView: View {
                 switch component {
                 case 0:
                     return 25
-                case 2, 4:
+                case 1, 2:
                     return 60
                 default:
-                    return 1
+                    return 0
                 }
             }
 
             func pickerView(
                 _ pickerView: UIPickerView,
-                attributedTitleForRow row: Int,
-                forComponent component: Int
-            ) -> NSAttributedString? {
-                let title: String
+                viewForRow row: Int,
+                forComponent component: Int,
+                reusing view: UIView?
+            ) -> UIView? {
+                let unit: String
                 switch component {
-                case 0, 2, 4:
-                    title = "\(row)"
+                case 0:
+                    unit = row == 1 ? "hour" : "hours"
                 case 1:
-                    title = "hours"
-                case 3:
-                    title = "min"
-                case 5:
-                    title = "sec"
+                    unit = "min"
+                case 2:
+                    unit = "sec"
                 default:
                     return nil
                 }
-                let disabled = parent.hours == 24 && (2...5).contains(component)
-                return NSAttributedString(
-                    string: title,
-                    attributes: [
-                        .foregroundColor: disabled ? UIColor.tertiaryLabel : UIColor.label
-                    ]
+                let rowView = (view as? DurationWheelRow) ?? DurationWheelRow()
+                rowView.configure(
+                    value: "\(row)",
+                    unit: unit,
+                    isSelected: pickerView.selectedRow(inComponent: component) == row,
+                    isDisabled: parent.hours == 24 && component > 0
                 )
+                return rowView
             }
 
             func pickerView(
                 _ pickerView: UIPickerView,
                 widthForComponent component: Int
             ) -> CGFloat {
-                let proportions: [CGFloat] = [0.16, 0.18, 0.16, 0.17, 0.16, 0.17]
+                let proportions: [CGFloat] = [0.36, 0.32, 0.32]
                 return pickerView.bounds.width * proportions[component]
             }
 
@@ -1410,27 +1410,91 @@ struct TimerView: View {
                     if row == 24 {
                         parent.minutes = 0
                         parent.seconds = 0
+                        pickerView.selectRow(0, inComponent: 1, animated: false)
                         pickerView.selectRow(0, inComponent: 2, animated: false)
-                        pickerView.selectRow(0, inComponent: 4, animated: false)
                     }
-                    for component in 2...5 {
+                    for component in 0..<3 {
                         pickerView.reloadComponent(component)
                     }
-                case 2:
+                case 1:
                     guard parent.hours < 24 else {
-                        pickerView.selectRow(0, inComponent: 2, animated: false)
+                        pickerView.selectRow(0, inComponent: 1, animated: false)
+                        pickerView.reloadComponent(1)
                         return
                     }
                     parent.minutes = row
-                case 4:
+                    pickerView.reloadComponent(1)
+                case 2:
                     guard parent.hours < 24 else {
-                        pickerView.selectRow(0, inComponent: 4, animated: false)
+                        pickerView.selectRow(0, inComponent: 2, animated: false)
+                        pickerView.reloadComponent(2)
                         return
                     }
                     parent.seconds = row
+                    pickerView.reloadComponent(2)
                 default:
                     break
                 }
+            }
+        }
+
+        private final class DurationWheelRow: UIView {
+            private let stack = UIStackView()
+            private let valueLabel = UILabel()
+            private let unitLabel = UILabel()
+
+            override init(frame: CGRect) {
+                super.init(frame: frame)
+                configureView()
+            }
+
+            required init?(coder: NSCoder) {
+                super.init(coder: coder)
+                configureView()
+            }
+
+            private func configureView() {
+                stack.axis = .horizontal
+                stack.alignment = .center
+                stack.spacing = 4
+                stack.translatesAutoresizingMaskIntoConstraints = false
+                valueLabel.textAlignment = .right
+                valueLabel.widthAnchor.constraint(equalToConstant: 36).isActive = true
+                valueLabel.isAccessibilityElement = false
+                unitLabel.isAccessibilityElement = false
+                stack.addArrangedSubview(valueLabel)
+                stack.addArrangedSubview(unitLabel)
+                addSubview(stack)
+                NSLayoutConstraint.activate([
+                    stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+                    stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+                ])
+                isAccessibilityElement = true
+            }
+
+            func configure(
+                value: String,
+                unit: String,
+                isSelected: Bool,
+                isDisabled: Bool
+            ) {
+                valueLabel.text = value
+                unitLabel.text = unit
+                unitLabel.alpha = isSelected ? 1 : 0
+                let color = isDisabled
+                    ? UIColor.tertiaryLabel
+                    : isSelected ? UIColor.label : UIColor.secondaryLabel
+                valueLabel.textColor = color
+                unitLabel.textColor = color
+                valueLabel.font = UIFont.systemFont(
+                    ofSize: isSelected ? 21 : 20,
+                    weight: isSelected ? .semibold : .regular
+                )
+                unitLabel.font = UIFont.systemFont(
+                    ofSize: 18,
+                    weight: isSelected ? .medium : .regular
+                )
+                accessibilityLabel = "\(value) \(unit)"
             }
         }
     }

@@ -631,7 +631,14 @@ private struct CategoryTotal: Identifiable {
 private struct DayTotal: Identifiable {
     let day: DateInterval
     let seconds: TimeInterval
+    let dominantCategory: String?
     var id: Date { day.start }
+
+    init(day: DateInterval, seconds: TimeInterval, dominantCategory: String? = nil) {
+        self.day = day
+        self.seconds = seconds
+        self.dominantCategory = dominantCategory
+    }
 }
 
 private struct HourCategoryTotal: Identifiable {
@@ -881,10 +888,65 @@ private struct SleepDetail: Identifiable {
 }
 
 private struct ClassificationTotal: Identifiable {
-    let classification: ActivityClassification
+    let classification: TrackedTimeClassification
     let seconds: TimeInterval
     let categories: [CategoryTotal]
     var id: String { classification.id }
+}
+
+private enum TrackedTimeClassification: String, CaseIterable, Identifiable, Hashable {
+    case productive = "Productive"
+    case unproductive = "Unproductive"
+    case personal = "Personal"
+    case sleep = "Sleep"
+
+    var id: String { rawValue }
+
+    var color: Color {
+        switch self {
+        case .productive:
+            return TrackerPalette.classificationColor(.productive)
+        case .unproductive:
+            return TrackerPalette.classificationColor(.unproductive)
+        case .personal:
+            return TrackerPalette.classificationColor(.personal)
+        case .sleep:
+            return TrackerPalette.categoryColor("Sleep")
+        }
+    }
+
+    static func forCategory(_ category: String) -> Self {
+        if category.trimmingCharacters(in: .whitespacesAndNewlines)
+            .caseInsensitiveCompare("Sleep") == .orderedSame {
+            return .sleep
+        }
+        switch ActivityClassification.forCategory(category) {
+        case .some(.productive):
+            return .productive
+        case .some(.unproductive):
+            return .unproductive
+        case .some(.personal), .none:
+            return .personal
+        }
+    }
+}
+
+private enum ProductivityDashboardSheet: Identifiable {
+    case average(
+        averageSeconds: TimeInterval,
+        dayCount: Int,
+        categoryAverages: [CategoryTotal]
+    )
+    case activity(category: String)
+
+    var id: String {
+        switch self {
+        case .average:
+            return "average"
+        case .activity(let category):
+            return "activity-\(category)"
+        }
+    }
 }
 
 private struct SleepCategoryDetailView: View {
@@ -1111,6 +1173,10 @@ struct SessionSummarySheet: View {
                             sessionCount: taskSessions.count
                         ) {
                             let totalMetrics = metrics(for: taskSessions, at: context.date)
+                            let taskEstimateDifference = estimateDifference(
+                                for: taskSessions,
+                                at: context.date
+                            )
                             VStack(alignment: .leading, spacing: 12) {
                                 Divider()
                                 Text("Total Task Metrics")
@@ -1138,24 +1204,28 @@ struct SessionSummarySheet: View {
                                         value: summaryDuration(totalMetrics.totalDuration),
                                         backgroundColor: metricCardBackground
                                     )
-                                    if let estimateDifference = estimateDifference(
-                                        for: taskSessions,
-                                        at: context.date
-                                    ) {
-                                        let differenceTitle = estimateDifference > 0
-                                            ? "Time over estimate"
-                                            : estimateDifference < 0
-                                                ? "Time under estimate"
-                                                : "On estimate"
-                                        let differenceValue =
-                                            "\(estimateDifference >= 0 ? "+" : "−")" +
-                                            summaryDuration(abs(estimateDifference))
-                                        SessionMetricCard(
-                                            title: differenceTitle,
-                                            value: differenceValue,
-                                            backgroundColor: metricCardBackground,
-                                            valueColor: estimateDifference > 0 ? .red : TrackerTheme.accent
-                                        )
+                                }
+                                if let taskEstimateDifference {
+                                    let differenceTitle = taskEstimateDifference > 0
+                                        ? "Time over estimate"
+                                        : taskEstimateDifference < 0
+                                            ? "Time under estimate"
+                                            : "On estimate"
+                                    let differenceValue =
+                                        "\(taskEstimateDifference >= 0 ? "+" : "−")" +
+                                        summaryDuration(abs(taskEstimateDifference))
+                                    HStack {
+                                        Text(differenceTitle)
+                                            .font(.headline)
+                                        Spacer()
+                                        Text(differenceValue)
+                                            .font(.headline)
+                                            .foregroundStyle(
+                                                taskEstimateDifference > 0
+                                                    ? .red
+                                                    : TrackerTheme.accent
+                                            )
+                                            .monospacedDigit()
                                     }
                                 }
                             }
@@ -1318,18 +1388,20 @@ private struct DailyTimeChartView: View {
     var body: some View {
         VStack(spacing: 8) {
             Chart(totals) { item in
+                let color = item.dominantCategory.map(TrackerPalette.categoryColor)
+                    ?? TrackerTheme.accent
                 BarMark(
                     x: .value("Day", item.day.start, unit: .day),
                     y: .value("Tracked duration", item.seconds)
                 )
-                .foregroundStyle(TrackerTheme.accent)
+                .foregroundStyle(color)
                 if item.seconds < shortBarThreshold {
                     PointMark(
                         x: .value("Day", item.day.start, unit: .day),
                         y: .value("Tracked duration", item.seconds)
                     )
                     .symbolSize(20)
-                    .foregroundStyle(TrackerTheme.accent)
+                    .foregroundStyle(color)
                 }
             }
             .zoomableDateChart(
@@ -1395,7 +1467,10 @@ private struct DailyTimeChartDetailView: View {
                                 Text(TrackerCalendar.formatDuration(item.seconds))
                                     .fontWeight(.semibold)
                                     .monospacedDigit()
-                                    .foregroundStyle(TrackerTheme.accent)
+                                    .foregroundStyle(
+                                        item.dominantCategory.map(TrackerPalette.categoryColor)
+                                            ?? TrackerTheme.accent
+                                    )
                                 Image(systemName: "chevron.right")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.tertiary)
@@ -2409,7 +2484,46 @@ struct TrackerDashboardView: View {
     }
 
     private var dailyActivityTotals: [DayTotal] {
-        dailyTotals.filter { $0.seconds > 0 }
+        let sessions = selectedCategorySessions
+        return selectedDays.compactMap { day in
+            let seconds = sessions.reduce(0.0) {
+                $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
+            }
+            return seconds > 0
+                ? DayTotal(
+                    day: day,
+                    seconds: seconds,
+                    dominantCategory: dominantActivityCategory(on: day)
+                )
+                : nil
+        }
+    }
+
+    private func dominantActivityCategory(on day: DateInterval) -> String? {
+        let categoryTotals = allSessions.reduce(
+            into: [String: (category: String, seconds: TimeInterval)]()
+        ) { totals, session in
+            let category = session.category.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !category.isEmpty,
+                  category.caseInsensitiveCompare("Sleep") != .orderedSame else { return }
+            let seconds = TrackerCalendar.seconds(for: session, in: day, now: now)
+            guard seconds > 0 else { return }
+            let key = category.lowercased()
+            let previousSeconds = totals[key]?.seconds ?? 0
+            totals[key] = (category: category, seconds: previousSeconds + seconds)
+        }
+        return categoryTotals.values.sorted { lhs, rhs in
+            if lhs.seconds == rhs.seconds {
+                return lhs.category.localizedCaseInsensitiveCompare(rhs.category) ==
+                    .orderedAscending
+            }
+            return lhs.seconds > rhs.seconds
+        }.first?.category
+    }
+
+    private var selectedCategorySessions: [TrackedSession] {
+        guard let selectedCategoryID else { return allSessions }
+        return allSessions.filter { $0.category == selectedCategoryID }
     }
 
     private var dailyChartFullRange: DateInterval? {
@@ -2425,6 +2539,12 @@ struct TrackerDashboardView: View {
                 }
             }
             .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    private var filteredTimelineSessions: [TrackedSession] {
+        filteredSessions.filter { session in
+            selectedCategoryID == nil || session.category == selectedCategoryID
+        }
     }
 
     private var totalSeconds: TimeInterval {
@@ -2537,7 +2657,7 @@ struct TrackerDashboardView: View {
                 }
 
                 Section("Daily activity timeline") {
-                    if filteredSessions.isEmpty {
+                    if filteredTimelineSessions.isEmpty {
                         TrackerEmptyState(title: "No activity", symbol: "clock", description: "There are no sessions in this date range.")
                     } else {
                         ForEach(selectedDays.reversed(), id: \.start) { day in
@@ -2581,7 +2701,7 @@ struct TrackerDashboardView: View {
                         store: store,
                         totals: dailyActivityTotals,
                         fullRange: dailyChartFullRange,
-                        sessions: allSessions,
+                        sessions: selectedCategorySessions,
                         now: now
                     )
                 } else {
@@ -2635,6 +2755,9 @@ struct TrackerDashboardView: View {
             }
             .onChange(of: customEnd) { _ in
                 selectedCategoryID = nil
+                cancelTimelineSelection()
+            }
+            .onChange(of: selectedCategoryID) { _ in
                 cancelTimelineSelection()
             }
             .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
@@ -2734,7 +2857,7 @@ struct TrackerDashboardView: View {
     }
 
     private func timelineItems(for day: DateInterval) -> [TimelineItem] {
-        allSessions
+        filteredTimelineSessions
             .flatMap { session in
                 TrackerCalendar.intervals(for: session, in: day, now: now)
                     .map { TimelineItem(session: session, interval: $0) }
@@ -2876,7 +2999,7 @@ private struct ProductivityDashboardView: View {
     @Binding var customEnd: Date
     @State private var now = Date()
     @State private var selectedSliceID: String?
-    @State private var isAverageDetailPresented = false
+    @State private var presentedSheet: ProductivityDashboardSheet?
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -2948,32 +3071,56 @@ private struct ProductivityDashboardView: View {
         categoryTotals.reduce(0) { $0 + $1.seconds }
     }
 
-    private var distributionSlices: [DonutSlice] {
-        guard productiveSeconds > 0 else { return [] }
-        return [
-            DonutSlice(
-                id: ActivityClassification.productive.id,
-                name: ActivityClassification.productive.rawValue,
-                seconds: productiveSeconds,
-                color: TrackerPalette.classificationColor(.productive)
+    private var classificationTotals: [ClassificationTotal] {
+        var secondsByClassification: [TrackedTimeClassification: TimeInterval] = [:]
+        var categoriesByClassification: [TrackedTimeClassification: [String: TimeInterval]] = [:]
+        for session in allSessions {
+            let classification = TrackedTimeClassification.forCategory(session.category)
+            for day in selectedDays {
+                let seconds = TrackerCalendar.seconds(for: session, in: day, now: now)
+                guard seconds > 0 else { continue }
+                secondsByClassification[classification, default: 0] += seconds
+                var categories = categoriesByClassification[classification] ?? [:]
+                categories[session.category, default: 0] += seconds
+                categoriesByClassification[classification] = categories
+            }
+        }
+
+        return TrackedTimeClassification.allCases.map { classification in
+            let categories = (categoriesByClassification[classification] ?? [:])
+                .map { CategoryTotal(category: $0.key, seconds: $0.value) }
+                .sorted { $0.seconds > $1.seconds }
+            return ClassificationTotal(
+                classification: classification,
+                seconds: secondsByClassification[classification] ?? 0,
+                categories: categories
             )
-        ]
+        }
     }
 
-    private var distributionDenominator: TimeInterval { productiveSeconds }
+    private var distributionSlices: [DonutSlice] {
+        classificationTotals
+            .filter { $0.seconds > 0 }
+            .map { total in
+                DonutSlice(
+                    id: total.id,
+                    name: total.classification.rawValue,
+                    seconds: total.seconds,
+                    color: total.classification.color
+                )
+            }
+    }
+
+    private var distributionDenominator: TimeInterval {
+        classificationTotals.reduce(0) { $0 + $1.seconds }
+    }
 
     private var selectedDistributionSlice: DonutSlice? {
         distributionSlices.first { $0.id == selectedSliceID }
     }
 
     private var selectedClassificationTotal: ClassificationTotal? {
-        guard selectedSliceID == ActivityClassification.productive.id else { return nil }
-        let categories = categoryTotals
-        return ClassificationTotal(
-            classification: .productive,
-            seconds: categories.reduce(0) { $0 + $1.seconds },
-            categories: categories
-        )
+        classificationTotals.first { $0.id == selectedSliceID }
     }
 
     private var averageDailyProductiveSummary: (seconds: TimeInterval, dayCount: Int)? {
@@ -3017,7 +3164,7 @@ private struct ProductivityDashboardView: View {
             .listSectionBackground(TrackerTheme.surface)
 
             Section("Productivity") {
-                VStack(spacing: 12) {
+                VStack(spacing: 8) {
                     if distributionDenominator <= 0 {
                         TrackerEmptyState(
                             title: "No productive time",
@@ -3038,17 +3185,18 @@ private struct ProductivityDashboardView: View {
                         }
                     }
 
-                    ForEach(distributionSlices) { item in
+                    ForEach(classificationTotals) { item in
                         distributionRow(item)
                     }
 
                     if let selectedClassificationTotal {
+                        Divider()
+                            .padding(.vertical, 2)
                         if selectedClassificationTotal.classification == .productive {
-                            Divider()
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("PRODUCTIVE ACTIVITIES")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(TrackerPalette.classificationColor(selectedClassificationTotal.classification))
+                                    .foregroundStyle(selectedClassificationTotal.classification.color)
                                 ForEach(productiveActivityNames, id: \.self) { category in
                                     productiveActivityRow(
                                         category,
@@ -3061,6 +3209,14 @@ private struct ProductivityDashboardView: View {
                                 }
                             }
                         }
+                        Button("Clear selection") {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                selectedSliceID = nil
+                            }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TrackerTheme.accent)
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -3069,7 +3225,16 @@ private struct ProductivityDashboardView: View {
             Section("AVERAGE DAILY PRODUCTIVE TIME") {
                 if let averageDailyProductiveSummary {
                     Button {
-                        isAverageDetailPresented = true
+                        presentedSheet = .average(
+                            averageSeconds: averageDailyProductiveSummary.seconds,
+                            dayCount: averageDailyProductiveSummary.dayCount,
+                            categoryAverages: categoryTotals.map {
+                                CategoryTotal(
+                                    category: $0.category,
+                                    seconds: $0.seconds / Double(averageDailyProductiveSummary.dayCount)
+                                )
+                            }
+                        )
                     } label: {
                         metricRow(
                             ActivityClassification.productive.rawValue,
@@ -3096,24 +3261,18 @@ private struct ProductivityDashboardView: View {
         .task(id: store.activeSession?.isPaused) {
             await updateClockWhileTimerRuns()
         }
-        .sheet(isPresented: $isAverageDetailPresented) {
-            if let summary = averageDailyProductiveSummary {
+        .sheet(item: $presentedSheet) { sheet in
+            switch sheet {
+            case .average(let averageSeconds, let dayCount, let categoryAverages):
                 AverageDailyProductiveDetailSheet(
-                    averageSeconds: summary.seconds,
-                    dayCount: summary.dayCount,
-                    categoryAverages: categoryTotals.map {
-                        CategoryTotal(
-                            category: $0.category,
-                            seconds: $0.seconds / Double(summary.dayCount)
-                        )
-                    }
+                    averageSeconds: averageSeconds,
+                    dayCount: dayCount,
+                    categoryAverages: categoryAverages
                 )
-            } else {
-                TrackerEmptyState(
-                    title: "No productive time",
-                    symbol: "chart.bar",
-                    description: "There is no productive time in this date range."
-                )
+            case .activity(let category):
+                NavigationStack {
+                    detailPage(title: category, filter: .category(category))
+                }
             }
         }
         .onChange(of: distributionSignature) { _ in
@@ -3138,45 +3297,29 @@ private struct ProductivityDashboardView: View {
         )
     }
 
-    private func distributionRow(_ item: DonutSlice) -> some View {
-        HStack(spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    selectedSliceID = selectedSliceID == item.id ? nil : item.id
-                }
-            } label: {
-                distributionRowLabel(item)
+    private func distributionRow(_ item: ClassificationTotal) -> some View {
+        Button {
+            guard item.seconds > 0 else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                selectedSliceID = selectedSliceID == item.id ? nil : item.id
             }
-            .buttonStyle(.plain)
-
-            NavigationLink {
-                detailPage(
-                    title: ActivityClassification.productive.rawValue,
-                    filter: .classification(.productive)
-                )
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 44, height: 44, alignment: .trailing)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("View \(item.name) details")
+        } label: {
+            distributionRowLabel(item)
         }
+        .buttonStyle(.plain)
     }
 
-    private func distributionRowLabel(_ item: DonutSlice) -> some View {
+    private func distributionRowLabel(_ item: ClassificationTotal) -> some View {
         HStack {
             Circle()
-                .fill(item.color)
+                .fill(item.classification.color)
                 .frame(width: 8, height: 8)
-            Text(item.name)
+            Text(item.classification.rawValue)
             Spacer()
             Text(TrackerCalendar.formatDuration(item.seconds))
                 .fontWeight(.semibold)
                 .monospacedDigit()
-                .foregroundStyle(item.color)
+                .foregroundStyle(item.classification.color)
             if selectedSliceID == item.id {
                 Image(systemName: "checkmark")
                     .font(.caption.weight(.bold))
@@ -3192,8 +3335,8 @@ private struct ProductivityDashboardView: View {
         seconds: TimeInterval,
         productiveSeconds: TimeInterval
     ) -> some View {
-        NavigationLink {
-            detailPage(title: category, filter: .category(category))
+        Button {
+            presentedSheet = .activity(category: category)
         } label: {
             HStack {
                 Text(category)
@@ -3210,7 +3353,7 @@ private struct ProductivityDashboardView: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(SubtleNavigationPressStyle())
+        .buttonStyle(.plain)
     }
 
     private func categorySeconds(
@@ -3232,7 +3375,7 @@ private struct ProductivityDashboardView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            productiveSeconds: distributionDenominator
+            productiveSeconds: productiveSeconds
         )
     }
 
@@ -3243,7 +3386,7 @@ private struct ProductivityDashboardView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text("\(distributionPercentage(item.seconds, of: distributionDenominator)) of productive time")
+            Text("\(distributionPercentage(item.seconds, of: distributionDenominator)) of tracked time")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(item.color)
         }

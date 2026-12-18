@@ -41,4 +41,60 @@ assert.throws(
   /start time for session session-text-date is invalid/
 );
 
+const sheetDateSerial = 46378.5;
+const expectedSheetDate = new Date(
+  Date.UTC(1899, 11, 30) + sheetDateSerial * 24 * 60 * 60 * 1000
+);
+assert.equal(
+  context.toValidDate_(sheetDateSerial, 'sheet start time').getTime(),
+  expectedSheetDate.getTime()
+);
+
+context.SpreadsheetApp = { flush() {} };
+context.readSessionSegments_ = () => [];
+const segmentRows = [];
+const segmentsSheet = {
+  getLastRow() { return 1; },
+  getRange() {
+    return {
+      setValues(values) { segmentRows.push(...values); },
+      setNumberFormat() { return this; }
+    };
+  }
+};
+context.readSessionRecords_ = () => [
+  {
+    id: 'session-text-start',
+    category: 'Business',
+    startTime: record.startTime,
+    endTime: record.endTime,
+    status: 'Completed'
+  },
+  {
+    id: 'session-serial-start',
+    category: 'Personal',
+    startTime: sheetDateSerial,
+    endTime: sheetDateSerial + 0.25,
+    status: 'Completed'
+  }
+];
+context.backfillSessionSegments_({}, segmentsSheet);
+assert.equal(segmentRows.length, 2);
+assert.equal(segmentRows[0][2].toISOString(), record.startTime);
+assert.equal(segmentRows[1][2].getTime(), expectedSheetDate.getTime());
+
+context.readSessionRecords_ = () => [
+  {
+    id: 'session-invalid-start',
+    rowNumber: 23,
+    category: 'Personal',
+    startTime: 'not-a-date',
+    status: 'Active'
+  }
+];
+assert.throws(
+  () => context.backfillSessionSegments_({}, segmentsSheet),
+  /start time for session session-invalid-start in row 23 is invalid/
+);
+
 console.log('Session time normalization tests passed.');

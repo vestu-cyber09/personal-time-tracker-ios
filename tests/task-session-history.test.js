@@ -56,6 +56,13 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     setColumnWidth() {}
   };
   const context = {
+    Utilities: {
+      parseDate(value, _timeZone, format) {
+        return format === 'yyyy-MM-dd'
+          ? new Date(`${value}T00:00:00Z`)
+          : new Date(value);
+      }
+    },
     SpreadsheetApp: {
       openById() {
         return { getSheetByName() { return sheet; } };
@@ -110,7 +117,12 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     },
     SpreadsheetApp: { flush() {} },
     Utilities: {
-      formatDate(date) { return date.toISOString().slice(0, 10); }
+      formatDate(date) { return date.toISOString().slice(0, 10); },
+      parseDate(value, _timeZone, format) {
+        return format === 'yyyy-MM-dd'
+          ? new Date(`${value}T00:00:00Z`)
+          : new Date(value);
+      }
     }
   };
   vm.createContext(context);
@@ -216,7 +228,12 @@ const script = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
     },
     SpreadsheetApp: { flush() {} },
     Utilities: {
-      formatDate() { return '2026-12-16'; }
+      formatDate() { return '2026-12-16'; },
+      parseDate(value, _timeZone, format) {
+        return format === 'yyyy-MM-dd'
+          ? new Date(`${value}T00:00:00Z`)
+          : new Date(value);
+      }
     }
   };
   vm.createContext(context);

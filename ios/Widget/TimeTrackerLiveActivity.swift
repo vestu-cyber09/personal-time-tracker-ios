@@ -202,9 +202,8 @@ struct TimeTrackerLiveActivity: Widget {
                     ?? segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
                 if isStale {
                     Text("+") + Text(
-                        timerInterval: endDate...Date.distantFuture,
-                        countsDown: false,
-                        showsHours: true
+                        endDate,
+                        style: .timer
                     )
                 } else {
                     let now = Date.now
@@ -212,17 +211,9 @@ struct TimeTrackerLiveActivity: Widget {
                         TimerCountdownTimeline.refreshDates(now: now, endDate: endDate)
                     )) { timeline in
                         if timeline.date < endDate {
-                            Text(
-                                timerInterval: segmentStart...endDate,
-                                countsDown: true,
-                                showsHours: true
-                            )
+                            Text(endDate, style: .timer)
                         } else {
-                            Text("+") + Text(
-                                timerInterval: endDate...Date.distantFuture,
-                                countsDown: false,
-                                showsHours: true
-                            )
+                            Text("+") + Text(endDate, style: .timer)
                         }
                     }
                 }

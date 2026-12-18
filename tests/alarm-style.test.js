@@ -46,16 +46,12 @@ assert.match(
   /style == \.vibrationTwo \? \.heavy : \.medium/
 );
 assert.match(alarmServiceSource, /impactOccurred\(intensity: 1\)/);
-assert.match(timerStoreSource, /let pauseAt = estimateDeadline\.addingTimeInterval\(0\.1\)/);
-assert.match(timerStoreSource, /let resumeAt = estimateDeadline\.addingTimeInterval\(0\.3\)/);
-assert.match(
-  timerStoreSource,
-  /await togglePause\(\s*at: pauseAt,\s*synchronizeAfter: false,\s*preserveAlarm: true\s*\)/
+const estimateAlertMonitor = timerStoreSource.slice(
+  timerStoreSource.indexOf('    private func startEstimateAlertMonitor('),
+  timerStoreSource.indexOf('    private func estimateDeadline(')
 );
-assert.match(
-  timerStoreSource,
-  /await togglePause\(\s*at: resumeAt,\s*synchronizeAfter: false,\s*preserveAlarm: true\s*\)/
-);
+assert.match(estimateAlertMonitor, /let alertAt = estimateDeadline\.addingTimeInterval\(0\.1\)/);
+assert.doesNotMatch(estimateAlertMonitor, /togglePause/);
 assert.match(timerStoreSource, /TimerAlarmService\.shared\.triggerCompletionAlert/);
 assert.match(timerStoreSource, /scheduleEstimateNotification\(for: session\)/);
 assert.match(timerStoreSource, /ensureEstimateNotification\(for: activeSession\)/);
@@ -64,10 +60,6 @@ const foregroundHandler = timerStoreSource.slice(
   timerStoreSource.indexOf('    func loadRecentlyDeletedSessions(')
 );
 assert.doesNotMatch(foregroundHandler, /TimerAlarmNotifications\.cancel/);
-assert.match(
-  timerStoreSource,
-  /synchronizeAfter: false,\s*preserveAlarm: true/
-);
 assert.match(timerStoreSource, /TimerAlarmNotifications\.schedule\(for: session\)/);
 assert.match(
   timerControlSource,
