@@ -1369,7 +1369,7 @@ struct TimerView: View {
                 viewForRow row: Int,
                 forComponent component: Int,
                 reusing view: UIView?
-            ) -> UIView? {
+            ) -> UIView {
                 let unit: String
                 switch component {
                 case 0:
@@ -1379,7 +1379,8 @@ struct TimerView: View {
                 case 2:
                     unit = "sec"
                 default:
-                    return nil
+                    assertionFailure("Unexpected duration wheel component.")
+                    return UIView()
                 }
                 let rowView = (view as? DurationWheelRow) ?? DurationWheelRow()
                 rowView.configure(
