@@ -384,6 +384,7 @@ struct TimerView: View {
     @State private var sessionsPendingDeletion = Set<String>()
     @State private var isDeleteConfirmationPresented = false
     @State private var continuationSourceGeometryID: String?
+    @State private var continuationGhostLabel: String?
     @State private var dashboardPeriod = DashboardPeriod.today
     @State private var dashboardCustomStart = Date()
     @State private var dashboardCustomEnd = Date()
@@ -481,15 +482,22 @@ struct TimerView: View {
                   let request = store.takeSessionContinuationRequest(id: requestID) else {
                 return
             }
-            withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) {
-                continuationSourceGeometryID = request.sourceGeometryID
+            withAnimation(.easeInOut(duration: 0.3)) {
                 prepareSessionContinuation(request.session)
                 shouldScrollToSessionTop = true
                 selectedTab = .session
             }
             Task {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) {
+                    continuationGhostLabel = request.session.activity
+                    continuationSourceGeometryID = request.sourceGeometryID
+                }
                 try? await Task.sleep(nanoseconds: 700_000_000)
-                continuationSourceGeometryID = nil
+                withAnimation(.easeOut(duration: 0.24)) {
+                    continuationGhostLabel = nil
+                    continuationSourceGeometryID = nil
+                }
             }
         }
     }
@@ -647,6 +655,12 @@ struct TimerView: View {
                         if category == ActivityCategory.sleep.rawValue {
                             Text(ActivityCategory.sleepActivityTitle)
                                 .font(.headline)
+                                .matchedGeometryEffect(
+                                    id: continuationSourceGeometryID
+                                        ?? "session-continuation-none",
+                                    in: sessionContinuationNamespace,
+                                    isSource: false
+                                )
                         } else {
                             HStack(spacing: 10) {
                                 Image(systemName: "pencil")
@@ -917,12 +931,6 @@ struct TimerView: View {
                                             Text(session.activityListTitle)
                                                 .font(.headline)
                                                 .lineLimit(2)
-                                                .matchedGeometryEffect(
-                                                    id: SessionContinuationGeometryID.timerRecent(
-                                                        sessionID: session.id
-                                                    ),
-                                                    in: sessionContinuationNamespace
-                                                )
                                             Text(session.category)
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
@@ -1018,6 +1026,26 @@ struct TimerView: View {
                         store.isSessionDeletionUndoAvailable || isSelectingRecentSessions ? 76 : 16
                     )
                     .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let continuationGhostLabel {
+                    Text(continuationGhostLabel)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(
+                            TrackerTheme.cardSurface,
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .matchedGeometryEffect(
+                            id: continuationSourceGeometryID
+                                ?? "session-continuation-none",
+                            in: sessionContinuationNamespace
+                        )
+                        .padding(.bottom, 108)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .coordinateSpace(name: "timerTabList")
@@ -1163,21 +1191,16 @@ struct TimerView: View {
                 includesEstimate = true
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: mode == .stopwatch ? "stopwatch" : "timer")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 20, height: 20)
-                Text(title)
-                    .font(.headline)
-            }
-            .foregroundStyle(isSelected ? .white : .secondary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(TrackerTheme.accent)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(isSelected ? .white : .secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(TrackerTheme.accent)
+                    }
                 }
-            }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1311,110 +1334,38 @@ struct TimerView: View {
         @Binding var minutes: Int
         @Binding var seconds: Int
 
-        private static let cycleCount = 1_000
-        private static let rowsPerCycle = [25, 60, 60]
-
         fileprivate func makeCoordinator() -> Coordinator {
             Coordinator(self)
         }
 
-        fileprivate func makeUIView(context: Context) -> DurationWheelContainerView {
-            let container = DurationWheelContainerView()
-            let picker = container.pickerView
+        fileprivate func makeUIView(context: Context) -> UIPickerView {
+            let picker = UIPickerView()
             picker.dataSource = context.coordinator
             picker.delegate = context.coordinator
+            picker.backgroundColor = .clear
             picker.accessibilityLabel = "Duration"
-            container.updateUnits(hours: hours)
-            selectCurrentValues(in: container, force: true)
-            updateVisibleRows(in: picker)
-            return container
+            selectCurrentValues(in: picker)
+            return picker
         }
 
-        fileprivate func updateUIView(_ container: DurationWheelContainerView, context: Context) {
+        fileprivate func updateUIView(_ picker: UIPickerView, context: Context) {
             context.coordinator.parent = self
-            container.updateUnits(hours: hours)
-            selectCurrentValues(in: container)
-            updateVisibleRows(in: container.pickerView)
+            selectCurrentValues(in: picker)
         }
 
         fileprivate func sizeThatFits(
             _ proposal: ProposedViewSize,
-            uiView: DurationWheelContainerView,
+            uiView: UIPickerView,
             context: Context
         ) -> CGSize? {
             CGSize(width: proposal.width ?? 320, height: 216)
         }
 
-        private func rowsInCycle(for component: Int) -> Int {
-            Self.rowsPerCycle[component]
-        }
-
-        private func rowIndex(
-            for value: Int,
-            component: Int,
-            near currentRow: Int? = nil
-        ) -> Int {
-            let rowsInCycle = rowsInCycle(for: component)
-            let rowCount = rowsInCycle * Self.cycleCount
-            guard let currentRow else {
-                return (Self.cycleCount / 2) * rowsInCycle + value
-            }
-
-            let cycleStart = (currentRow / rowsInCycle) * rowsInCycle
-            let candidates = [
-                cycleStart - rowsInCycle + value,
-                cycleStart + value,
-                cycleStart + rowsInCycle + value
-            ].filter { $0 >= 0 && $0 < rowCount }
-            return candidates.min { abs($0 - currentRow) < abs($1 - currentRow) }
-                ?? (Self.cycleCount / 2) * rowsInCycle + value
-        }
-
-        private func selectCurrentValues(
-            in container: DurationWheelContainerView,
-            force: Bool = false
-        ) {
-            let picker = container.pickerView
-            let values = [hours, minutes, seconds]
-            for (component, value) in values.enumerated() {
-                let selectedRow = picker.selectedRow(inComponent: component)
-                guard force || selectedRow % rowsInCycle(for: component) != value else {
-                    continue
-                }
-                picker.selectRow(
-                    rowIndex(
-                        for: value,
-                        component: component,
-                        near: force ? nil : selectedRow
-                    ),
-                    inComponent: component,
-                    animated: false
-                )
-            }
-        }
-
-        private func updateVisibleRows(in picker: UIPickerView) {
-            let selectedRows = (0..<3).map { picker.selectedRow(inComponent: $0) }
-            func update(_ view: UIView) {
-                if let row = view as? DurationWheelRow {
-                    row.setSelected(row.row == selectedRows[row.component])
-                }
-                view.subviews.forEach(update)
-            }
-            update(picker)
-        }
-
-        private func unit(for row: Int, component: Int) -> String {
-            switch component {
-            case 0:
-                return row % rowsInCycle(for: component) == 1 ? "hour" : "hours"
-            case 1:
-                return "min"
-            case 2:
-                return "sec"
-            default:
-                assertionFailure("Unexpected duration wheel component.")
-                return ""
+        private func selectCurrentValues(in picker: UIPickerView) {
+            let values = [hours, 0, minutes, 0, seconds, 0]
+            for (component, value) in values.enumerated()
+            where picker.selectedRow(inComponent: component) != value {
+                picker.selectRow(value, inComponent: component, animated: false)
             }
         }
 
@@ -1428,53 +1379,61 @@ struct TimerView: View {
             }
 
             func numberOfComponents(in pickerView: UIPickerView) -> Int {
-                3
+                6
             }
 
             func pickerView(
                 _ pickerView: UIPickerView,
                 numberOfRowsInComponent component: Int
             ) -> Int {
-                guard (0..<3).contains(component) else { return 0 }
-                return parent.rowsInCycle(for: component) * DurationWheel.cycleCount
+                switch component {
+                case 0:
+                    return 25
+                case 2, 4:
+                    return 60
+                default:
+                    return 1
+                }
             }
 
             func pickerView(
                 _ pickerView: UIPickerView,
-                viewForRow row: Int,
-                forComponent component: Int,
-                reusing view: UIView?
-            ) -> UIView {
-                guard (0..<3).contains(component) else {
-                    assertionFailure("Unexpected duration wheel component.")
-                    return UIView()
+                attributedTitleForRow row: Int,
+                forComponent component: Int
+            ) -> NSAttributedString? {
+                let title: String
+                switch component {
+                case 0, 2, 4:
+                    title = "\(row)"
+                case 1:
+                    title = "hours"
+                case 3:
+                    title = "min"
+                case 5:
+                    title = "sec"
+                default:
+                    return nil
                 }
-                let rowView = (view as? DurationWheelRow) ?? DurationWheelRow()
-                rowView.configure(
-                    value: "\(row % parent.rowsInCycle(for: component))",
-                    unit: parent.unit(for: row, component: component),
-                    component: component,
-                    row: row,
-                    isSelected: pickerView.selectedRow(inComponent: component) == row,
-                    isDisabled: parent.hours == 24 && component > 0
+                let disabled = parent.hours == 24 && (2...5).contains(component)
+                let selected = pickerView.selectedRow(inComponent: component) == row
+                return NSAttributedString(
+                    string: title,
+                    attributes: [
+                        .foregroundColor: disabled ? UIColor.tertiaryLabel : UIColor.label,
+                        .font: UIFont.systemFont(
+                            ofSize: selected ? 21 : 20,
+                            weight: selected ? .semibold : .regular
+                        )
+                    ]
                 )
-                return rowView
             }
 
             func pickerView(
                 _ pickerView: UIPickerView,
                 widthForComponent component: Int
             ) -> CGFloat {
-                guard (0..<3).contains(component) else { return 0 }
-                return pickerView.bounds.width *
-                    DurationWheelContainerView.componentProportions[component]
-            }
-
-            func pickerView(
-                _ pickerView: UIPickerView,
-                rowHeightForComponent component: Int
-            ) -> CGFloat {
-                40
+                let proportions: [CGFloat] = [0.16, 0.18, 0.16, 0.17, 0.16, 0.17]
+                return pickerView.bounds.width * proportions[component]
             }
 
             func pickerView(
@@ -1482,197 +1441,35 @@ struct TimerView: View {
                 didSelectRow row: Int,
                 inComponent component: Int
             ) {
-                guard (0..<3).contains(component) else { return }
-                let value = row % parent.rowsInCycle(for: component)
                 switch component {
                 case 0:
-                    parent.hours = value
-                    if value == 24 {
+                    parent.hours = row
+                    if row == 24 {
                         parent.minutes = 0
                         parent.seconds = 0
-                        for component in 1...2 {
-                            let selectedRow = pickerView.selectedRow(inComponent: component)
-                            pickerView.selectRow(
-                                parent.rowIndex(for: 0, component: component, near: selectedRow),
-                                inComponent: component,
-                                animated: false
-                            )
-                        }
+                        pickerView.selectRow(0, inComponent: 2, animated: false)
+                        pickerView.selectRow(0, inComponent: 4, animated: false)
                     }
-                case 1:
-                    guard parent.hours < 24 else {
-                        let selectedRow = pickerView.selectedRow(inComponent: component)
-                        pickerView.selectRow(
-                            parent.rowIndex(for: 0, component: component, near: selectedRow),
-                            inComponent: component,
-                            animated: false
-                        )
-                        parent.updateVisibleRows(in: pickerView)
-                        return
+                    for component in 2...5 {
+                        pickerView.reloadComponent(component)
                     }
-                    parent.minutes = value
                 case 2:
                     guard parent.hours < 24 else {
-                        let selectedRow = pickerView.selectedRow(inComponent: component)
-                        pickerView.selectRow(
-                            parent.rowIndex(for: 0, component: component, near: selectedRow),
-                            inComponent: component,
-                            animated: false
-                        )
-                        parent.updateVisibleRows(in: pickerView)
+                        pickerView.selectRow(0, inComponent: 2, animated: false)
                         return
                     }
-                    parent.seconds = value
+                    parent.minutes = row
+                    pickerView.reloadComponent(component)
+                case 4:
+                    guard parent.hours < 24 else {
+                        pickerView.selectRow(0, inComponent: 4, animated: false)
+                        return
+                    }
+                    parent.seconds = row
+                    pickerView.reloadComponent(component)
                 default:
                     break
                 }
-                (pickerView.superview as? DurationWheelContainerView)?
-                    .updateUnits(hours: parent.hours)
-                parent.updateVisibleRows(in: pickerView)
-            }
-        }
-
-        fileprivate final class DurationWheelContainerView: UIView {
-            static let componentProportions: [CGFloat] = [0.36, 0.32, 0.32]
-
-            let pickerView = UIPickerView()
-            private let unitLabels = (0..<3).map { _ in UILabel() }
-            private let unitWidths: [CGFloat] = [52, 34, 32]
-            private let pickerFadeMask = CAGradientLayer()
-
-            override init(frame: CGRect) {
-                super.init(frame: frame)
-                pickerView.backgroundColor = .clear
-                addSubview(pickerView)
-                pickerFadeMask.colors = [
-                    UIColor.clear.cgColor,
-                    UIColor.black.cgColor,
-                    UIColor.black.cgColor,
-                    UIColor.clear.cgColor
-                ]
-                pickerFadeMask.locations = [0, 0.18, 0.82, 1]
-                pickerView.layer.mask = pickerFadeMask
-                for label in unitLabels {
-                    label.font = .systemFont(ofSize: 18, weight: .medium)
-                    label.textColor = .label
-                    label.isUserInteractionEnabled = false
-                    label.isAccessibilityElement = false
-                    addSubview(label)
-                }
-            }
-
-            required init?(coder: NSCoder) {
-                super.init(coder: coder)
-            }
-
-            func updateUnits(hours: Int) {
-                unitLabels[0].text = hours == 1 ? "hour" : "hours"
-                unitLabels[1].text = "min"
-                unitLabels[2].text = "sec"
-                unitLabels[1].textColor = hours == 24 ? .tertiaryLabel : .label
-                unitLabels[2].textColor = hours == 24 ? .tertiaryLabel : .label
-                setNeedsLayout()
-            }
-
-            override func layoutSubviews() {
-                super.layoutSubviews()
-                pickerView.frame = bounds
-                pickerFadeMask.frame = pickerView.bounds
-
-                var componentX: CGFloat = 0
-                for index in 0..<unitLabels.count {
-                    let componentWidth = bounds.width * Self.componentProportions[index]
-                    let label = unitLabels[index]
-                    let labelHeight: CGFloat = 24
-                    let stackWidth: CGFloat = 36 + 4 + unitWidths[index]
-                    let stackX = componentX + (componentWidth - stackWidth) / 2
-                    label.frame = CGRect(
-                        x: stackX + 40,
-                        y: (bounds.height - labelHeight) / 2,
-                        width: unitWidths[index],
-                        height: labelHeight
-                    )
-                    componentX += componentWidth
-                }
-            }
-        }
-
-        private final class DurationWheelRow: UIView {
-            private let stack = UIStackView()
-            private let valueLabel = UILabel()
-            private let unitLabel = UILabel()
-            private var unitWidthConstraint: NSLayoutConstraint!
-            private(set) var component = 0
-            private(set) var row = 0
-            private var isSelectedRow = false
-            private var isDisabledRow = false
-
-            override init(frame: CGRect) {
-                super.init(frame: frame)
-                configureView()
-            }
-
-            required init?(coder: NSCoder) {
-                super.init(coder: coder)
-                configureView()
-            }
-
-            private func configureView() {
-                stack.axis = .horizontal
-                stack.alignment = .center
-                stack.spacing = 4
-                stack.translatesAutoresizingMaskIntoConstraints = false
-                valueLabel.textAlignment = .right
-                valueLabel.widthAnchor.constraint(equalToConstant: 36).isActive = true
-                valueLabel.isAccessibilityElement = false
-                unitLabel.textAlignment = .left
-                unitLabel.isAccessibilityElement = false
-                stack.addArrangedSubview(valueLabel)
-                stack.addArrangedSubview(unitLabel)
-                unitWidthConstraint = unitLabel.widthAnchor.constraint(equalToConstant: 44)
-                unitWidthConstraint.isActive = true
-                addSubview(stack)
-                NSLayoutConstraint.activate([
-                    stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-                    stack.centerYAnchor.constraint(equalTo: centerYAnchor)
-                ])
-                isAccessibilityElement = true
-            }
-
-            func configure(
-                value: String,
-                unit: String,
-                component: Int,
-                row: Int,
-                isSelected: Bool,
-                isDisabled: Bool
-            ) {
-                valueLabel.text = value
-                unitLabel.text = unit
-                unitLabel.alpha = 0
-                self.component = component
-                self.row = row
-                unitWidthConstraint.constant = [44, 32, 28][component]
-                isSelectedRow = isSelected
-                isDisabledRow = isDisabled
-                updateAppearance()
-                accessibilityLabel = "\(value) \(unit)"
-            }
-
-            func setSelected(_ isSelected: Bool) {
-                isSelectedRow = isSelected
-                updateAppearance()
-            }
-
-            private func updateAppearance() {
-                let color = isDisabledRow
-                    ? UIColor.tertiaryLabel
-                    : isSelectedRow ? UIColor.label : UIColor.secondaryLabel
-                valueLabel.textColor = color
-                valueLabel.font = UIFont.systemFont(
-                    ofSize: isSelectedRow ? 21 : 20,
-                    weight: isSelectedRow ? .semibold : .regular
-                )
             }
         }
     }

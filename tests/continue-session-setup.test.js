@@ -14,6 +14,19 @@ const storeSource = fs.readFileSync(
 assert.match(source, /prepareSessionContinuation\(request\.session\)/);
 assert.match(source, /onChange\(of: store\.pendingSessionContinuationRequest\?\.id\)/);
 assert.match(source, /shouldScrollToSessionTop = true[\s\S]*selectedTab = \.session/);
+assert.match(source, /Task\.sleep\(nanoseconds: 350_000_000\)/);
+assert.match(source, /continuationGhostLabel = request\.session\.activity/);
+assert.match(source, /continuationSourceGeometryID = request\.sourceGeometryID/);
+assert.match(source, /Text\(continuationGhostLabel\)[\s\S]*?matchedGeometryEffect/);
+assert.match(source, /padding\(\.bottom, 108\)/);
+const recentSessionsStart = source.indexOf('Section("Recent sessions")');
+const recentSessionsEnd = source.indexOf('.listStyle(.plain)', recentSessionsStart);
+assert.notEqual(recentSessionsStart, -1);
+assert.notEqual(recentSessionsEnd, -1);
+assert.doesNotMatch(
+  source.slice(recentSessionsStart, recentSessionsEnd),
+  /matchedGeometryEffect/
+);
 assert.match(source, /scrollProxy\.scrollTo\("timer-page-top", anchor: \.top\)/);
 assert.match(source, /timerMode = session\.timerMode/);
 assert.match(source, /continuationTaskID = session\.taskIdentifier/);

@@ -7,11 +7,9 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(
-  source,
-  /Image\(systemName: mode == \.stopwatch \? "stopwatch" : "timer"\)/
-);
+assert.match(source, /Text\(title\)[\s\S]*?frame\(maxWidth: \.infinity, minHeight: 44\)/);
+assert.doesNotMatch(source, /Image\(systemName: mode == \.stopwatch/);
 assert.doesNotMatch(source, /TimerModeIcon\(mode:/);
 assert.doesNotMatch(source, /StopwatchIslandIcon|TimerIslandIcon/);
 
-console.log('Mode pill native icon tests passed.');
+console.log('Mode pill text-only tests passed.');
