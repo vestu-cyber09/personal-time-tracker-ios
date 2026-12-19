@@ -21,5 +21,13 @@ assert.match(dashboardSource, /\.padding\(\.vertical, 0\)/);
 assert.match(dashboardSource, /\.fixedSize\(\)\s*\.scaleEffect\(0\.8, anchor: \.leading\)/);
 assert.match(dashboardSource, /font: \.subheadline\.weight\(\.semibold\)/);
 assert.match(timerSource, /font: \.headline/);
+assert.match(timerSource, /private var categoryPickerRow: some View/);
+assert.match(timerSource, /private var categoryOptionsMenu: some View/);
+assert.match(timerSource, /TrackerTheme\.categoryMenuSurface/);
+assert.match(
+  timerSource,
+  /\.fill\(Color\.white\.opacity\(0\.12\)\)\s*\.frame\(height: 0\.5\)/
+);
+assert.doesNotMatch(timerSource, /\.pickerStyle\(\.menu\)/);
 
 console.log('Category badge styling tests passed.');

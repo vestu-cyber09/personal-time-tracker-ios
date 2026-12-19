@@ -51,7 +51,7 @@ assert.match(source, /if index < taskSessions\.count - 1 \{\s*Divider\(\)/);
 assert.match(sessionMetricCardSource, /\.background\(backgroundColor, in: RoundedRectangle/);
 assert.match(sessionMetricCardSource, /var backgroundColor: Color = TrackerTheme\.cardSurface/);
 assert.match(sessionMetricCardSource, /var valueColor: Color = \.primary/);
-assert.match(themeSource, /static let cardSurface = Color\(uiColor: \.tertiarySystemGroupedBackground\)/);
+assert.match(themeSource, /static let cardSurface = surface/);
 assert.match(source, /\.background\(\s*TrackerTheme\.cardSurface,\s*in: RoundedRectangle/);
 assert.match(source, /return estimates\.reduce\(0, \+\)/);
 assert.match(estimateDifferenceSource, /session\.elapsed\(at: metricDate\) - estimate/);

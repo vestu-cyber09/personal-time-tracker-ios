@@ -16,6 +16,7 @@ struct PersonalTimeTrackerApp: App {
     private func configureListSurfaces() {
         UITableView.appearance().backgroundColor = .black
         UITableViewCell.appearance().backgroundColor = .black
+        UITableViewHeaderFooterView.appearance().backgroundColor = .black
         UICollectionView.appearance().backgroundColor = .black
         UICollectionViewCell.appearance().backgroundColor = .black
         UICollectionReusableView.appearance(
@@ -70,11 +71,19 @@ struct PersonalTimeTrackerApp: App {
                 view.backgroundColor = .black
             }
             if insideCollection {
-                if view is UICollectionReusableView ||
-                    view is UICollectionViewListCell ||
-                    view is UICollectionViewCell ||
-                    view is UITableViewHeaderFooterView ||
-                    view is UITableViewCell {
+                if let tableCell = view as? UITableViewCell {
+                    tableCell.backgroundColor = .black
+                    tableCell.backgroundConfiguration = .clear()
+                    tableCell.contentView.backgroundColor = .black
+                } else if let collectionCell = view as? UICollectionViewCell {
+                    collectionCell.backgroundColor = .black
+                    collectionCell.backgroundConfiguration = .clear()
+                    collectionCell.contentView.backgroundColor = .black
+                } else if let header = view as? UITableViewHeaderFooterView {
+                    view.backgroundColor = .black
+                    header.backgroundView?.backgroundColor = .black
+                    header.contentView.backgroundColor = .black
+                } else if view is UICollectionReusableView {
                     view.backgroundColor = .black
                 }
                 if let visualEffectView = view as? UIVisualEffectView {

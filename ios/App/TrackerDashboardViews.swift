@@ -1163,7 +1163,7 @@ struct SessionSummarySheet: View {
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
-    private let metricCardBackground = Color(uiColor: .tertiarySystemGroupedBackground)
+    private let metricCardBackground = TrackerTheme.surface
 
     private var taskSessions: [TrackedSession] {
         var seenIDs = Set<String>()
@@ -3092,6 +3092,8 @@ private struct ProductivityDashboardView: View {
     @State private var now = Date()
     @State private var selectedSliceID: String?
     @State private var presentedSheet: ProductivityDashboardSheet?
+    @State private var selectedDetailDestination: ProductivityDetailDestination?
+    @State private var isDetailPresented = false
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -3211,27 +3213,25 @@ private struct ProductivityDashboardView: View {
         classificationTotals.first { $0.id == selectedSliceID }
     }
 
-    private var averageDailyProductiveSummary: (seconds: TimeInterval, dayCount: Int)? {
-        let sessions = allSessions.filter {
-            ActivityClassification.forCategory($0.category) == .productive
-        }
-        var totalSeconds: TimeInterval = 0
-        var dayCount = 0
-        for day in selectedDays {
-            let seconds = sessions.reduce(0) {
-                $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
-            }
-            if seconds > 0 {
-                totalSeconds += seconds
-                dayCount += 1
-            }
-        }
+    private var averageDailyTimeSummary: (
+        secondsByClassification: [TrackedTimeClassification: TimeInterval],
+        untrackedSeconds: TimeInterval,
+        dayCount: Int
+    )? {
+        let dayCount = selectedDays.count
         guard dayCount > 0 else { return nil }
-        return (totalSeconds / Double(dayCount), dayCount)
+        let divisor = Double(dayCount)
+        let secondsByClassification = Dictionary(
+            uniqueKeysWithValues: classificationTotals.map {
+                ($0.classification, $0.seconds / divisor)
+            }
+        )
+        let untrackedSeconds = max(0, periodSeconds - distributionDenominator) / divisor
+        return (secondsByClassification, untrackedSeconds, dayCount)
     }
 
     var body: some View {
-        let averageDailyProductiveSummary = self.averageDailyProductiveSummary
+        let averageDailyTimeSummary = self.averageDailyTimeSummary
         Form {
             Section {
                 Picker("Date range", selection: $period) {
@@ -3299,39 +3299,65 @@ private struct ProductivityDashboardView: View {
             .listSectionBackground(TrackerTheme.surface)
 
             Section("AVERAGE DAILY TIME") {
-                if let averageDailyProductiveSummary {
-                    Button {
-                        presentedSheet = .average(
-                            averageSeconds: averageDailyProductiveSummary.seconds,
-                            dayCount: averageDailyProductiveSummary.dayCount,
-                            categoryAverages: categoryTotals.map {
-                                CategoryTotal(
-                                    category: $0.category,
-                                    seconds: $0.seconds / Double(averageDailyProductiveSummary.dayCount)
+                if let averageDailyTimeSummary {
+                    ForEach(TrackedTimeClassification.allCases, id: \.self) { classification in
+                        let averageSeconds = averageDailyTimeSummary
+                            .secondsByClassification[classification] ?? 0
+                        if classification == .productive {
+                            Button {
+                                presentedSheet = .average(
+                                    averageSeconds: averageSeconds,
+                                    dayCount: averageDailyTimeSummary.dayCount,
+                                    categoryAverages: categoryTotals.map {
+                                        CategoryTotal(
+                                            category: $0.category,
+                                            seconds: $0.seconds / Double(averageDailyTimeSummary.dayCount)
+                                        )
+                                    }
                                 )
+                            } label: {
+                                metricRow(
+                                    classification.rawValue,
+                                    value: TrackerCalendar.formatDuration(averageSeconds)
+                                )
+                                .contentShape(Rectangle())
                             }
-                        )
-                    } label: {
-                        metricRow(
-                            ActivityClassification.productive.rawValue,
-                            value: TrackerCalendar.formatDuration(averageDailyProductiveSummary.seconds)
-                        )
-                        .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Show the average by productive activity.")
+                        } else {
+                            metricRow(
+                                classification.rawValue,
+                                value: TrackerCalendar.formatDuration(averageSeconds)
+                            )
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Show the average by productive activity.")
-                    Text("\(averageDailyProductiveSummary.dayCount) \(averageDailyProductiveSummary.dayCount == 1 ? "day" : "days") included")
+                    metricRow(
+                        "Untracked",
+                        value: TrackerCalendar.formatDuration(averageDailyTimeSummary.untrackedSeconds)
+                    )
+                    Text("\(averageDailyTimeSummary.dayCount) \(averageDailyTimeSummary.dayCount == 1 ? "day" : "days") included")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("No productive time in this period.")
+                    Text("No days in this period.")
                         .foregroundStyle(.secondary)
                 }
             }
             .listSectionBackground(TrackerTheme.surface)
         }
+        .refreshable { await store.synchronize() }
         .scrollContentBackground(.hidden)
         .background(TrackerTheme.surface)
+        .navigationDestination(isPresented: $isDetailPresented) {
+            if let selectedDetailDestination {
+                detailPage(
+                    title: selectedDetailDestination.title,
+                    filter: selectedDetailDestination.filter,
+                    percentageBaseSeconds: selectedDetailDestination.percentageBaseSeconds
+                )
+                .id(selectedDetailDestination.id)
+            }
+        }
         .environment(\.calendar, TrackerCalendar.calendar)
         .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
         .task(id: store.activeSession?.isPaused) {
@@ -3406,12 +3432,28 @@ private struct ProductivityDashboardView: View {
         _ classification: ClassificationTotal
     ) -> some View {
         VStack(spacing: 8) {
-            HStack {
-                Text("\(classification.classification.rawValue.uppercased()) ACTIVITIES")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(classification.classification.color)
-                Spacer()
+            Button {
+                selectedDetailDestination = .classification(
+                    classification.classification,
+                    percentageBaseSeconds: classification.seconds
+                )
+                isDetailPresented = true
+            } label: {
+                HStack {
+                    Text("\(classification.classification.rawValue.uppercased()) ACTIVITIES")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(classification.classification.color)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(
+                "Show \(classification.classification.rawValue.lowercased()) activities, charts, and sessions."
+            )
 
             if classification.categories.isEmpty {
                 Text("No activities are available.")
@@ -3426,15 +3468,6 @@ private struct ProductivityDashboardView: View {
                 }
             }
 
-            Button("Clear selection") {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    selectedSliceID = nil
-                }
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(TrackerTheme.accent)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
         }
     }
 
@@ -3442,12 +3475,12 @@ private struct ProductivityDashboardView: View {
         _ item: CategoryTotal,
         classificationSeconds: TimeInterval
     ) -> some View {
-        NavigationLink {
-            detailPage(
-                title: item.category,
-                filter: .category(item.category),
+        Button {
+            selectedDetailDestination = .category(
+                item.category,
                 percentageBaseSeconds: classificationSeconds
             )
+            isDetailPresented = true
         } label: {
             HStack {
                 Circle()
@@ -3671,6 +3704,48 @@ private enum ProductivityDetailFilter {
             return "Percentage of \(classification.rawValue.lowercased()) time"
         }
         return "Percentage of productive time"
+    }
+}
+
+private enum ProductivityDetailDestination {
+    case classification(
+        TrackedTimeClassification,
+        percentageBaseSeconds: TimeInterval
+    )
+    case category(String, percentageBaseSeconds: TimeInterval)
+
+    var title: String {
+        switch self {
+        case .classification(let classification, _):
+            return classification.rawValue
+        case .category(let category, _):
+            return category
+        }
+    }
+
+    var filter: ProductivityDetailFilter {
+        switch self {
+        case .classification(let classification, _):
+            return .classification(classification)
+        case .category(let category, _):
+            return .category(category)
+        }
+    }
+
+    var percentageBaseSeconds: TimeInterval {
+        switch self {
+        case .classification(_, let seconds), .category(_, let seconds):
+            return seconds
+        }
+    }
+
+    var id: String {
+        switch self {
+        case .classification(let classification, _):
+            return "classification-\(classification.rawValue)"
+        case .category(let category, _):
+            return "category-\(category)"
+        }
     }
 }
 
@@ -4329,7 +4404,6 @@ struct SleepTrackerView: View {
                     }
                 }
             }
-            .refreshable { await store.synchronize() }
             .animation(.easeInOut(duration: 0.18), value: store.pendingSessionDeletionIDs)
             .animation(.easeInOut(duration: 0.18), value: store.isSessionDeletionUndoAvailable)
             .environment(\.calendar, TrackerCalendar.calendar)
@@ -4468,6 +4542,7 @@ struct SleepTrackerView: View {
                 }
                 .listSectionBackground(TrackerTheme.surface)
         }
+        .refreshable { await store.synchronize() }
         .scrollContentBackground(.hidden)
         .background(TrackerTheme.surface)
     }
@@ -4775,7 +4850,7 @@ struct TrackerSettingsView: View {
         }
         .padding(20 * settingsScale)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .background(TrackerTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 20 * settingsScale, style: .continuous))
     }
 

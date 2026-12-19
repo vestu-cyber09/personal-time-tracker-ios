@@ -103,10 +103,11 @@ struct TimeTrackerLiveActivity: Widget {
 
     private func compactAppIcon() -> some View {
         Image("TruthLogo")
+            .renderingMode(.template)
             .resizable()
             .scaledToFit()
             .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .foregroundStyle(Color.white)
             .accessibilityLabel("Truth")
     }
 

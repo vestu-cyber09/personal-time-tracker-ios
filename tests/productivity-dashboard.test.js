@@ -11,6 +11,10 @@ const dashboardEnd = source.indexOf('private struct ProductivitySessionRecord: I
 assert.notEqual(dashboardStart, -1, 'Productivity dashboard should exist.');
 assert.notEqual(dashboardEnd, -1, 'Productivity detail views should follow the dashboard.');
 const dashboard = source.slice(dashboardStart, dashboardEnd);
+assert.match(
+  dashboard,
+  /\.refreshable \{ await store\.synchronize\(\) \}\s*\.scrollContentBackground/
+);
 
 function dashboardSection(start, end) {
   const startIndex = dashboard.indexOf(start);
@@ -59,11 +63,10 @@ assert.match(trackedTimeClassification, /case productive = "Productive"/);
 assert.match(trackedTimeClassification, /case unproductive = "Unproductive"/);
 assert.match(trackedTimeClassification, /case personal = "Personal"/);
 
-const averages = dashboardSection('private var averageDailyProductiveSummary:', 'var body: some View');
-assert.match(averages, /ActivityClassification\.forCategory\(\$0\.category\) == \.productive/);
-assert.match(averages, /for day in selectedDays/);
-assert.match(averages, /TrackerCalendar\.seconds\(for:/);
-assert.doesNotMatch(averages, /\.allCases|sleep|unproductive|personal|untracked/i);
+const averages = dashboardSection('private var averageDailyTimeSummary:', 'var body: some View');
+assert.match(averages, /let dayCount = selectedDays\.count/);
+assert.match(averages, /classificationTotals\.map/);
+assert.match(averages, /max\(0, periodSeconds - distributionDenominator\)/);
 assert.match(dashboard, /Section\("AVERAGE DAILY TIME"\)/);
 assert.doesNotMatch(dashboard, /AVERAGE DAILY PRODUCTIVE TIME/);
 
@@ -92,24 +95,50 @@ const activitiesSection = dashboardSection(
 );
 assert.match(activitiesSection, /Text\("\\\(classification\.classification\.rawValue\.uppercased\(\)\) ACTIVITIES"\)/);
 assert.match(activitiesSection, /classificationActivityRow\(/);
-assert.match(activitiesSection, /Button\("Clear selection"\)/);
+assert.match(activitiesSection, /Button\s*\{/);
+assert.match(
+  activitiesSection,
+  /selectedDetailDestination = \.classification\(\s*classification\.classification,\s*percentageBaseSeconds: classification\.seconds/
+);
+assert.match(activitiesSection, /Image\(systemName: "chevron\.right"\)/);
+assert.doesNotMatch(activitiesSection, /Clear selection/);
 assert.doesNotMatch(activitiesSection, /NavigationLink|Form/);
 
 const activityRow = dashboardSection(
   'private func classificationActivityRow(',
   'private func classificationCategoryPercentage('
 );
-assert.match(activityRow, /NavigationLink\s*\{/);
-assert.match(activityRow, /detailPage\(\s*title: item\.category,\s*filter: \.category\(item\.category\)/);
-assert.match(activityRow, /percentageBaseSeconds: classificationSeconds/);
+assert.match(activityRow, /Button\s*\{/);
+assert.match(
+  activityRow,
+  /selectedDetailDestination = \.category\(\s*item\.category,\s*percentageBaseSeconds: classificationSeconds/
+);
+assert.match(activityRow, /isDetailPresented = true/);
+assert.doesNotMatch(activityRow, /NavigationLink/);
 assert.match(activityRow, /classificationCategoryPercentage/);
 assert.match(activityRow, /SubtleNavigationPressStyle/);
+assert.match(dashboard, /\.navigationDestination\(isPresented: \$isDetailPresented\)/);
+assert.match(dashboard, /filter: selectedDetailDestination\.filter/);
+assert.match(dashboard, /\.id\(selectedDetailDestination\.id\)/);
+
+const detailDestination = source.slice(
+  source.indexOf('private enum ProductivityDetailDestination {'),
+  source.indexOf('private struct ProductivitySessionRecord: Identifiable {')
+);
+assert.match(detailDestination, /case classification\(/);
+assert.match(detailDestination, /case category\(String/);
+assert.match(detailDestination, /return \.classification\(classification\)/);
+assert.match(detailDestination, /return \.category\(category\)/);
 
 const averageSection = dashboardSection(
   'Section("AVERAGE DAILY TIME")',
   '.listSectionBackground(TrackerTheme.surface)'
 );
 assert.match(averageSection, /Button\s*\{/);
+assert.match(averageSection, /ForEach\(TrackedTimeClassification\.allCases, id: \\.self\)/);
+assert.match(averageSection, /metricRow\(\s*classification\.rawValue/);
+assert.match(averageSection, /metricRow\(\s*"Untracked"/);
+assert.match(averageSection, /averageDailyTimeSummary\.dayCount/);
 assert.doesNotMatch(averageSection, /NavigationLink|chevron\.right/);
 assert.match(dashboard, /\.sheet\(item: \$presentedSheet\)/);
 assert.match(dashboard, /AverageDailyProductiveDetailSheet\(/);
@@ -168,5 +197,19 @@ assert.notEqual(averageSheetEnd, -1, 'Productivity detail filter should follow t
 const averageSheet = source.slice(averageSheetStart, averageSheetEnd);
 assert.match(averageSheet, /Chart\(categoryAverages\)/);
 assert.match(averageSheet, /ForEach\(categoryAverages\)/);
+
+const analyticsDashboardStart = source.indexOf('struct SleepTrackerView: View {');
+const sleepFormStart = source.indexOf('private var sleepForm: some View {', analyticsDashboardStart);
+assert.notEqual(analyticsDashboardStart, -1, 'Analytics dashboard should exist.');
+assert.notEqual(sleepFormStart, -1, 'Sleep form should follow the analytics dashboard.');
+const analyticsDashboard = source.slice(analyticsDashboardStart, sleepFormStart);
+assert.doesNotMatch(analyticsDashboard, /\.refreshable/);
+const sleepFormEnd = source.indexOf('private func sleepRecordRow(', sleepFormStart);
+assert.notEqual(sleepFormEnd, -1, 'Sleep record rows should follow the sleep form.');
+const sleepForm = source.slice(sleepFormStart, sleepFormEnd);
+assert.match(
+  sleepForm,
+  /\.refreshable \{ await store\.synchronize\(\) \}\s*\.scrollContentBackground/
+);
 
 console.log('Productivity dashboard filtering tests passed.');

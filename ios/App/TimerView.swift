@@ -357,6 +357,17 @@ struct TimerView: View {
         let entries: [RecentSessionEntry]
     }
 
+    private struct CategoryPickerAnchorPreferenceKey: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? = nil
+
+        static func reduce(
+            value: inout Anchor<CGRect>?,
+            nextValue: () -> Anchor<CGRect>?
+        ) {
+            value = nextValue() ?? value
+        }
+    }
+
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TimerStore()
     @StateObject private var alarmService = TimerAlarmService.shared
@@ -364,6 +375,7 @@ struct TimerView: View {
     @State private var selectedTab = MainTab.session
     @State private var activity = ""
     @State private var category = ActivityCategory.business.rawValue
+    @State private var isCategoryMenuPresented = false
     @State private var timerMode = SessionTimerMode.stopwatch
     @State private var estimateHours = 0
     @State private var estimateMinutes = 0
@@ -421,6 +433,9 @@ struct TimerView: View {
                 .tag(MainTab.settings)
         }
         .tint(TrackerTheme.accent)
+        .onChange(of: selectedTab) { _ in
+            isCategoryMenuPresented = false
+        }
         .background(PersonalTimeTrackerApp.ListSurfaceResolver())
         .toolbarBackground(TrackerTheme.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
@@ -680,18 +695,7 @@ struct TimerView: View {
                             }
                         }
 
-                        Picker("Category", selection: $category) {
-                            ForEach(store.categories, id: \.self) { item in
-                                Text(item).tag(item)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .onChange(of: category) { selectedCategory in
-                            isActivityFieldFocused = false
-                            if selectedCategory == ActivityCategory.sleep.rawValue {
-                                activity = ""
-                            }
-                        }
+                        categoryPickerRow
 
                         Button {
                             isActivityFieldFocused = false
@@ -991,6 +995,16 @@ struct TimerView: View {
                 }
                 .listSectionBackground(TrackerTheme.surface)
             }
+            .overlayPreferenceValue(CategoryPickerAnchorPreferenceKey.self) { anchor in
+                GeometryReader { geometry in
+                    if let anchor, isCategoryMenuPresented {
+                        categoryMenuOverlay(
+                            rowFrame: geometry[anchor],
+                            containerSize: geometry.size
+                        )
+                    }
+                }
+            }
             .scrollContentBackground(.hidden)
             .listStyle(.insetGrouped)
             .background(TrackerTheme.surface)
@@ -1117,6 +1131,121 @@ struct TimerView: View {
         } message: {
             Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
         }
+    }
+
+    private var categoryPickerRow: some View {
+        Button {
+            isActivityFieldFocused = false
+            withAnimation(.easeInOut(duration: 0.16)) {
+                isCategoryMenuPresented.toggle()
+            }
+        } label: {
+            HStack {
+                Text("Category")
+                Spacer()
+                Text(category)
+                    .foregroundStyle(.primary)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .anchorPreference(key: CategoryPickerAnchorPreferenceKey.self, value: .bounds) { $0 }
+        .accessibilityLabel("Category")
+        .accessibilityValue(category)
+        .accessibilityHint("Choose an activity category.")
+        .onChange(of: category) { selectedCategory in
+            isActivityFieldFocused = false
+            if selectedCategory == ActivityCategory.sleep.rawValue {
+                activity = ""
+            }
+        }
+    }
+
+    private func categoryMenuOverlay(
+        rowFrame: CGRect,
+        containerSize: CGSize
+    ) -> some View {
+        let menuWidth = min(280, max(0, containerSize.width - 32))
+        let menuHeight =
+            CGFloat(store.categories.count) * 48 +
+            CGFloat(max(store.categories.count - 1, 0)) * 0.5 + 12
+        let minCenterX = menuWidth / 2 + 16
+        let maxCenterX = containerSize.width - minCenterX
+        let centerX = min(max(rowFrame.maxX - menuWidth / 2, minCenterX), maxCenterX)
+        let centerY = min(
+            rowFrame.maxY + menuHeight / 2,
+            containerSize.height - menuHeight / 2 - 12
+        )
+
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isCategoryMenuPresented = false
+                    }
+                }
+
+            categoryOptionsMenu
+                .frame(width: menuWidth)
+                .position(x: centerX, y: centerY)
+        }
+        .frame(width: containerSize.width, height: containerSize.height)
+        .zIndex(100)
+    }
+
+    private var categoryOptionsMenu: some View {
+        VStack(spacing: 0) {
+            ForEach(store.categories.indices, id: \.self) { index in
+                let item = store.categories[index]
+                Button {
+                    category = item
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isCategoryMenuPresented = false
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        if category == item {
+                            Image(systemName: "checkmark")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(TrackerTheme.accent)
+                                .frame(width: 16)
+                        } else {
+                            Color.clear.frame(width: 16)
+                        }
+                        Text(item)
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(category == item ? .isSelected : [])
+
+                if index < store.categories.count - 1 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.12))
+                        .frame(height: 0.5)
+                        .padding(.leading, 42)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .background(
+            TrackerTheme.categoryMenuSurface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.4), radius: 16, x: 0, y: 8)
     }
 
     private var recentSessions: [RecentSessionEntry] {

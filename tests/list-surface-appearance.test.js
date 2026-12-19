@@ -10,6 +10,7 @@ const source = fs.readFileSync(
 assert.match(source, /import UIKit/);
 assert.match(source, /UITableView\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(source, /UITableViewCell\.appearance\(\)\.backgroundColor = \.black/);
+assert.match(source, /UITableViewHeaderFooterView\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(source, /UICollectionView\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(source, /UICollectionViewCell\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(
@@ -22,6 +23,8 @@ assert.match(
 );
 assert.match(source, /struct ListSurfaceResolver: UIViewRepresentable/);
 assert.match(source, /private func applyListSurface\(to view: UIView, insideCollection: Bool\)/);
+assert.match(source, /tableCell\.backgroundConfiguration = \.clear\(\)/);
+assert.match(source, /collectionCell\.backgroundConfiguration = \.clear\(\)/);
 assert.match(source, /visualEffectView\.effect = nil/);
 assert.match(source, /view\.subviews\.forEach/);
 
@@ -30,5 +33,18 @@ const timerSource = fs.readFileSync(
   'utf8'
 );
 assert.match(timerSource, /\.background\(PersonalTimeTrackerApp\.ListSurfaceResolver\(\)\)/);
+
+const themeSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'Shared', 'TrackerTheme.swift'),
+  'utf8'
+);
+assert.match(themeSource, /static let surface = Color\.black/);
+assert.match(themeSource, /static let cardSurface = surface/);
+
+const dashboardSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
+  'utf8'
+);
+assert.doesNotMatch(dashboardSource, /SystemGroupedBackground/);
 
 console.log('List surface appearance tests passed.');

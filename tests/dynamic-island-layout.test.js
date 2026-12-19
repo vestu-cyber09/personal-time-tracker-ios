@@ -10,6 +10,8 @@ const source = fs.readFileSync(
 assert.match(source, /compactLeading: \{\s*compactAppIcon\(\)/);
 assert.match(source, /minimal: \{\s*compactAppIcon\(\)/);
 assert.match(source, /private func compactAppIcon\(\) -> some View \{[\s\S]*?Image\("TruthLogo"\)/);
+assert.match(source, /\.renderingMode\(\.template\)/);
+assert.match(source, /\.foregroundStyle\(Color\.white\)/);
 assert.match(source, /static let compactTimeColumnWidth: CGFloat = 44/);
 
 const logoAssetDirectory = path.join(
@@ -25,5 +27,8 @@ const logoContents = JSON.parse(
 );
 assert.equal(logoContents.images[0].filename, 'TruthLogo.png');
 assert.equal(fs.existsSync(path.join(logoAssetDirectory, 'TruthLogo.png')), true);
+const logoPNG = fs.readFileSync(path.join(logoAssetDirectory, 'TruthLogo.png'));
+assert.equal(logoPNG.readUInt32BE(16), 1024);
+assert.equal(logoPNG[25], 6);
 
 console.log('Dynamic Island layout tests passed.');
