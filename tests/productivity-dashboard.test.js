@@ -192,7 +192,7 @@ assert.match(dashboard, /selectedClassificationTotal\?\.classification \?\? \.pr
 assert.match(dashboard, /TrackedTimeClassification\.forCategory\(\$0\.category\) == dailyChartClassification/);
 assert.match(
   dashboard,
-  /dominantCategory: dominantActivityCategory\(\s*in: dailyChartSessions,\s*on: day,\s*now: now,\s*includesSleep: true/
+  /dominantCategory: dominantCategoryForDay\(\s*in: dailyChartSessions,\s*on: day,\s*now: now,\s*includesSleep: true/
 );
 assert.match(dashboard, /selectedProductivityDayClassification = dailyChartClassification/);
 assert.match(

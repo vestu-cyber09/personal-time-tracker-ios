@@ -24,11 +24,11 @@ assert.match(
 );
 assert.match(
   dashboard,
-  /private func dominantActivityCategory\(on day: DateInterval\) -> String\? \{\s*dominantActivityCategory\(in: allSessions, on: day, now: now\)/
+  /private func dominantActivityCategory\(on day: DateInterval\) -> String\? \{\s*dominantCategoryForDay\(in: allSessions, on: day, now: now\)/
 );
 const dominantCategorySignature = source.indexOf('in sessions: [TrackedSession]');
 const dominantCategoryStart = source.lastIndexOf(
-  'private func dominantActivityCategory(',
+  'private func dominantCategoryForDay(',
   dominantCategorySignature
 );
 const dominantCategoryEnd = source.indexOf('private struct HourCategoryTotal:', dominantCategoryStart);

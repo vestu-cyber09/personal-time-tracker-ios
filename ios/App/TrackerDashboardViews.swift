@@ -693,7 +693,7 @@ private struct DayTotal: Identifiable {
     }
 }
 
-private func dominantActivityCategory(
+private func dominantCategoryForDay(
     in sessions: [TrackedSession],
     on day: DateInterval,
     now: Date,
@@ -2624,7 +2624,7 @@ struct TrackerDashboardView: View {
     }
 
     private func dominantActivityCategory(on day: DateInterval) -> String? {
-        dominantActivityCategory(in: allSessions, on: day, now: now)
+        dominantCategoryForDay(in: allSessions, on: day, now: now)
     }
 
     private var selectedCategorySessions: [TrackedSession] {
@@ -3225,7 +3225,7 @@ private struct ProductivityDashboardView: View {
                 ? DayTotal(
                     day: day,
                     seconds: seconds,
-                    dominantCategory: dominantActivityCategory(
+                    dominantCategory: dominantCategoryForDay(
                         in: dailyChartSessions,
                         on: day,
                         now: now,
