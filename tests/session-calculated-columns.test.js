@@ -21,11 +21,20 @@ assert.deepEqual(
 assert.equal(vm.runInContext('SESSION_HEADERS[15]', context), 'Task ID');
 
 const writtenRanges = [];
+const formulasByRow = new Map();
 const sheet = {
   getRange(row, column, rowCount, columnCount) {
     return {
+      getFormulas() {
+        return Array.from({ length: rowCount }, (_, index) =>
+          formulasByRow.get(row + index) || Array(columnCount).fill('')
+        );
+      },
       setFormulas(formulas) {
         writtenRanges.push({ row, column, rowCount, columnCount, formulas });
+        formulas.forEach((formulaRow, index) => {
+          formulasByRow.set(row + index, formulaRow.slice());
+        });
         return this;
       },
       setNumberFormat(format) {
@@ -58,7 +67,16 @@ assert.match(estimateVariance, /\$J4\/60/);
 assert.match(estimateVariance, /N\(\$H4\)/);
 assert.match(writtenRanges[0].formulas[1][0], /\$E5/);
 
+context.writeSessionCalculatedFormulas_(sheet, 4, 2);
+assert.equal(writtenRanges.length, 1, 'unchanged rows are not rewritten');
+
+formulasByRow.delete(5);
+context.writeSessionCalculatedFormulas_(sheet, 4, 2);
+assert.equal(writtenRanges.length, 2);
+assert.equal(writtenRanges[1].row, 5);
+assert.equal(writtenRanges[1].rowCount, 1, 'only a row missing formulas is repaired');
+
 context.writeSessionCalculatedFormulas_(sheet, 4, 0);
-assert.equal(writtenRanges.length, 1);
+assert.equal(writtenRanges.length, 2);
 
 console.log('Session calculated columns tests passed.');

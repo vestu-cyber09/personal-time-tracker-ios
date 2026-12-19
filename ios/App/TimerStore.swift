@@ -37,6 +37,7 @@ final class TimerStore: ObservableObject {
     @Published private(set) var recentlyDeletedSessions: [TrackedSession] = []
     @Published private(set) var recentlyDeletedAtBySessionID: [String: Date] = [:]
     @Published private(set) var recentlyDeletedLoadError: String?
+    @Published private(set) var isLoadingRecentlyDeleted = false
     @Published private(set) var isRestoringRecentlyDeleted = false
     @Published private(set) var restoreStatusCount = 0
     @Published private(set) var isRestoreStatusDismissed = false
@@ -60,6 +61,7 @@ final class TimerStore: ObservableObject {
     private var isAppForeground = false
     private var foregroundSyncTask: Task<Void, Never>?
     private var foregroundSyncGeneration = UUID()
+    private var lastForegroundSyncAt = Date.distantPast
     private var estimateAlertMonitorTask: Task<Void, Never>?
     private var alarmNotificationGeneration = UUID()
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
@@ -78,6 +80,9 @@ final class TimerStore: ObservableObject {
     var isSignedIn: Bool { googleUser != nil }
 
     func loadRecentlyDeletedSessions() async {
+        guard !isLoadingRecentlyDeleted else { return }
+        isLoadingRecentlyDeleted = true
+        defer { isLoadingRecentlyDeleted = false }
         recentlyDeletedLoadError = nil
         guard googleUser != nil else {
             recentlyDeletedLoadError = "Sign in with Google to view recently deleted sessions."
@@ -85,22 +90,43 @@ final class TimerStore: ObservableObject {
         }
         do {
             let idToken = try await freshIDToken()
-            let result: DeletedSessionsData = try await syncClient.request(
-                action: "getDeletedSessions",
-                idToken: idToken
-            )
-            let deletedSessions = try result.sessions.map { cloudSession in
-                (
-                    session: try makeTrackedSession(from: cloudSession),
-                    deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
+            let batchSize = 25
+            var requestedOffset: Int? = 0
+            var didLoadFirstPage = false
+            while let offset = requestedOffset {
+                let result: DeletedSessionsData = try await syncClient.request(
+                    action: "getDeletedSessions",
+                    parameters: [offset],
+                    idToken: idToken
                 )
-            }
-            recentlyDeletedAtBySessionID = Dictionary(
-                uniqueKeysWithValues: deletedSessions.compactMap { record in
-                    record.deletedAt.map { (record.session.id, $0) }
+                if !didLoadFirstPage {
+                    recentlyDeletedSessions = []
+                    recentlyDeletedAtBySessionID = [:]
+                    didLoadFirstPage = true
                 }
-            )
-            recentlyDeletedSessions = deletedSessions.map { $0.session }
+                for startIndex in stride(from: 0, to: result.sessions.count, by: batchSize) {
+                    let endIndex = min(startIndex + batchSize, result.sessions.count)
+                    let deletedSessions = try result.sessions[startIndex..<endIndex].map {
+                        cloudSession in
+                        (
+                            session: try makeTrackedSession(from: cloudSession),
+                            deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
+                        )
+                    }
+                    recentlyDeletedSessions.append(contentsOf: deletedSessions.map(\.session))
+                    recentlyDeletedAtBySessionID.merge(
+                        Dictionary(uniqueKeysWithValues: deletedSessions.compactMap { record in
+                            record.deletedAt.map { (record.session.id, $0) }
+                        }),
+                        uniquingKeysWith: { _, latest in latest }
+                    )
+                    await Task.yield()
+                }
+                if let nextOffset = result.nextOffset, nextOffset <= offset {
+                    throw GoogleAppsScriptClientError.invalidResponse
+                }
+                requestedOffset = result.nextOffset
+            }
         } catch {
             recentlyDeletedLoadError =
                 "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
@@ -227,6 +253,7 @@ final class TimerStore: ObservableObject {
     }
 
     func setAppIsForeground(_ isForeground: Bool) {
+        let becameForeground = isForeground && !isAppForeground
         isAppForeground = isForeground
         synchronizeLiveActivityStopwatchRefresh()
         if !isForeground {
@@ -236,6 +263,9 @@ final class TimerStore: ObservableObject {
             foregroundSyncTask?.cancel()
             foregroundSyncTask = nil
             return
+        }
+        if becameForeground {
+            lastForegroundSyncAt = Date()
         }
         if let activeSession {
             startEstimateAlertMonitor(for: activeSession)
@@ -259,6 +289,10 @@ final class TimerStore: ObservableObject {
                     break
                 }
                 await self.syncActiveSessionDuration()
+                if Date().timeIntervalSince(self.lastForegroundSyncAt) >= 120 {
+                    self.lastForegroundSyncAt = Date()
+                    await self.synchronize()
+                }
             }
             guard let self, self.foregroundSyncGeneration == generation else { return }
             self.foregroundSyncTask = nil
@@ -347,7 +381,7 @@ final class TimerStore: ObservableObject {
         )
         activeSession = session
         saveState()
-        enqueue(.start, sessionID: session.id, at: startDate)
+        enqueue(.start, sessionID: session.id, at: startDate, sessionSnapshot: session)
         startLiveActivity(for: session)
         scheduleEstimateNotification(for: session)
         Task { await synchronize() }
@@ -1097,8 +1131,20 @@ final class TimerStore: ObservableObject {
 
         do {
             let idToken = try await freshIDToken()
+            let syncRevision = TimerPersistence.loadSyncRevision()
+            var requestedSessionIDs = Set(
+                try TimerPersistence.loadPendingActions().map(\.sessionID)
+            )
+            if let activeSession {
+                requestedSessionIDs.insert(activeSession.id)
+            }
+            let syncParameters: [Any] = [
+                syncRevision.map { $0 as Any } ?? NSNull(),
+                requestedSessionIDs.sorted()
+            ]
             var cloudData: CloudTimerData = try await syncClient.request(
                 action: "getTimerAppData",
+                parameters: syncParameters,
                 idToken: idToken
             )
 
@@ -1129,14 +1175,20 @@ final class TimerStore: ObservableObject {
                 }
             }
 
-            for importedSession in try await importLocalCompletedSessions(
-                from: cloudData,
-                idToken: idToken
-            ) {
-                merge(importedSession, into: &cloudData)
+            if cloudData.isFullSnapshot {
+                for importedSession in try await importLocalCompletedSessions(
+                    from: cloudData,
+                    idToken: idToken
+                ) {
+                    merge(importedSession, into: &cloudData)
+                }
             }
             try discardPendingActionsForCompletedSessions(in: cloudData)
-            for updatedSession in try await processPendingActions(idToken: idToken) {
+            let pendingActionResult = try await processPendingActions(
+                idToken: idToken,
+                cloudData: cloudData
+            )
+            for updatedSession in pendingActionResult.updatedSessions {
                 merge(updatedSession, into: &cloudData)
             }
 
@@ -1158,7 +1210,27 @@ final class TimerStore: ObservableObject {
                 )
             }
 
-            let cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
+            let cloudSessions: [TrackedSession]
+            if cloudData.isFullSnapshot {
+                cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
+            } else {
+                var sessionsByID: [String: TrackedSession] = [:]
+                for session in sessions {
+                    sessionsByID[session.id] = session
+                }
+                for sessionID in cloudData.deletedSessionIDs {
+                    sessionsByID.removeValue(forKey: sessionID)
+                }
+                for cloudSession in cloudData.sessions {
+                    sessionsByID[cloudSession.id] = try makeTrackedSession(from: cloudSession)
+                }
+                cloudSessions = sessionsByID.values.sorted {
+                    if $0.startedAt != $1.startedAt {
+                        return $0.startedAt > $1.startedAt
+                    }
+                    return $0.id < $1.id
+                }
+            }
             let sessionsChanged = sessions != cloudSessions
             if sessionsChanged {
                 sessions = cloudSessions
@@ -1216,7 +1288,21 @@ final class TimerStore: ObservableObject {
             if sessionsChanged || activeSessionChanged {
                 try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
             }
-            syncMessage = "Synced with your Google Sheet."
+            if let syncRevision = cloudData.syncRevision {
+                TimerPersistence.saveSyncRevision(syncRevision)
+            }
+            var syncMessages = ["Synced with your Google Sheet."]
+            if !pendingActionResult.deletedSessionIDs.isEmpty {
+                syncMessages.append(
+                    "Cleared pending timer changes for \(pendingActionResult.deletedSessionIDs.count) session(s) already in Recently Deleted."
+                )
+            }
+            if !pendingActionResult.orphanedSessionIDs.isEmpty {
+                syncMessages.append(
+                    "Cleared stale timer changes for \(pendingActionResult.orphanedSessionIDs.count) session(s) because their session data was missing both on this device and in your Google Sheet."
+                )
+            }
+            syncMessage = syncMessages.joined(separator: " ")
         } catch {
             syncMessage = syncFailureMessage(for: error)
         }
@@ -1317,17 +1403,60 @@ final class TimerStore: ObservableObject {
         }
     }
 
-    private func processPendingActions(idToken: String) async throws -> [CloudSession] {
+    private func processPendingActions(
+        idToken: String,
+        cloudData: CloudTimerData
+    ) async throws -> (
+        updatedSessions: [CloudSession],
+        deletedSessionIDs: Set<String>,
+        orphanedSessionIDs: Set<String>
+    ) {
         var updatedSessions: [CloudSession] = []
-        for action in try TimerPersistence.loadPendingActions() {
+        var deletedSessionIDs = Set<String>()
+        var orphanedSessionIDs = Set<String>()
+        var deletedBackupSessionIDs: Set<String>?
+        let pendingActions = try TimerPersistence.loadPendingActions()
+        for action in pendingActions {
+            if deletedSessionIDs.contains(action.sessionID) ||
+                orphanedSessionIDs.contains(action.sessionID) {
+                try TimerPersistence.removePendingAction(id: action.id)
+                continue
+            }
             switch action.type {
             case .start:
-                guard let session = findLocalSession(id: action.sessionID) else {
-                    throw GoogleAppsScriptClientError.rejected(
-                        "A saved timer start could not be matched to its session."
-                    )
+                if let session = findLocalSession(id: action.sessionID) {
+                    updatedSessions.append(try await sendStart(for: session, idToken: idToken))
+                    break
                 }
-                updatedSessions.append(try await sendStart(for: session, idToken: idToken))
+                if cloudData.sessions.contains(where: { $0.id == action.sessionID }) ||
+                    cloudData.activeSession?.id == action.sessionID {
+                    try TimerPersistence.removePendingAction(id: action.id)
+                    continue
+                }
+                if deletedBackupSessionIDs == nil {
+                    let deletedData: DeletedSessionsData = try await syncClient.request(
+                        action: "getDeletedSessions",
+                        idToken: idToken
+                    )
+                    deletedBackupSessionIDs = Set(deletedData.sessions.map(\.id))
+                }
+                if deletedBackupSessionIDs?.contains(action.sessionID) == true {
+                    deletedSessionIDs.insert(action.sessionID)
+                    try TimerPersistence.removePendingAction(id: action.id)
+                    continue
+                }
+                if let session = action.sessionSnapshot {
+                    guard session.id == action.sessionID else {
+                        throw GoogleAppsScriptClientError.rejected(
+                            "A saved timer start contains a mismatched session record."
+                        )
+                    }
+                    updatedSessions.append(try await sendStart(for: session, idToken: idToken))
+                    break
+                }
+                orphanedSessionIDs.insert(action.sessionID)
+                try TimerPersistence.removePendingAction(id: action.id)
+                continue
             case .pause:
                 updatedSessions.append(
                     try await syncClient.request(
@@ -1368,7 +1497,7 @@ final class TimerStore: ObservableObject {
             }
             try TimerPersistence.removePendingAction(id: action.id)
         }
-        return updatedSessions
+        return (updatedSessions, deletedSessionIDs, orphanedSessionIDs)
     }
 
     private func discardPendingActionsForCompletedSessions(in cloudData: CloudTimerData) throws {
@@ -1602,13 +1731,19 @@ final class TimerStore: ObservableObject {
         )
     }
 
-    private func enqueue(_ type: TimerSyncActionType, sessionID: String, at date: Date) {
+    private func enqueue(
+        _ type: TimerSyncActionType,
+        sessionID: String,
+        at date: Date,
+        sessionSnapshot: TrackedSession? = nil
+    ) {
         do {
             try TimerPersistence.enqueue(TimerSyncAction(
                 id: UUID().uuidString,
                 type: type,
                 sessionID: sessionID,
-                timestamp: date
+                timestamp: date,
+                sessionSnapshot: sessionSnapshot
             ))
         } catch {
             errorMessage = error.localizedDescription

@@ -296,6 +296,7 @@ function startSession_(payload) {
         SpreadsheetApp.flush();
         const refreshedRecord = readSessionRecords_(sheet, segments)
           .find(function (record) { return record.id === sessionId; });
+        recordSessionSyncChange_(sessionId, refreshedRecord.status);
         return toSessionObject_(
           refreshedRecord,
           sessionSegmentsFor_(segments, sessionId)
@@ -366,11 +367,13 @@ function startSession_(payload) {
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
+    sheet.getRange(row, 17, 1, 2).setNumberFormat('0');
     writeSessionCalculatedFormulas_(sheet, row, 1);
     segmentsSheet.appendRow([session.id, session.category, startTime, '']);
     const segmentRow = segmentsSheet.getLastRow();
     segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     SpreadsheetApp.flush();
+    recordSessionSyncChange_(session.id, 'Active');
     return toSessionObject_(Object.assign({}, session, {
       rowNumber: row,
       startTime: startTime,
@@ -447,6 +450,7 @@ function updateSessionEstimate_(sessionId, requestedEstimateSeconds) {
     writeSessionCalculatedFormulas_(sheet, record.rowNumber, 1);
     ensureSessionEstimateChangeCounts_(sheet, sheet.getLastRow());
     SpreadsheetApp.flush();
+    recordSessionSyncChange_(sessionId, record.status);
 
     const updatedRecord = readSessionRecords_(sheet, segments)
       .find(function (item) { return item.id === sessionId; });
@@ -534,6 +538,7 @@ function stopSession_(sessionId, requestedEndTime) {
       status: 'Completed'
     });
     syncCompletedSleepRecord_(completedRecord);
+    recordSessionSyncChange_(sessionId, 'Completed');
     return toSessionObject_(completedRecord, segments);
   } finally {
     lock.releaseLock();
@@ -648,6 +653,9 @@ function deleteCompletedSessions_(sessionIds) {
     ensureSessionEstimateChangeCounts_(sessionsSheet, sessionsSheet.getLastRow());
 
     SpreadsheetApp.flush();
+    recordSyncChanges_(uniqueIds.map(function (sessionID) {
+      return { sessionID: sessionID, type: 'delete' };
+    }));
     return {
       // Keep older clients compatible: every unique request is now reconciled.
       deletedCount: uniqueIds.length,
@@ -772,10 +780,21 @@ function cleanupDeletedBackup_() {
   SpreadsheetApp.flush();
 }
 
-function getDeletedSessions_() {
+function getDeletedSessions_(requestedOffset) {
+  const offset = requestedOffset === undefined || requestedOffset === null
+    ? null
+    : Number(requestedOffset);
+  if (offset !== null && (!Number.isSafeInteger(offset) || offset < 0)) {
+    throw new Error('The recently deleted page offset is invalid.');
+  }
+  const pageSize = 50;
   const backupSheet = getOrCreateDeletedBackupSheet_();
   if (backupSheet.getLastRow() < 2) {
-    return { sessions: [], serverTime: new Date().toISOString() };
+    return {
+      sessions: [],
+      nextOffset: null,
+      serverTime: new Date().toISOString()
+    };
   }
   const rows = backupSheet.getRange(
     2,
@@ -871,8 +890,21 @@ function getDeletedSessions_() {
       expiresAt: row[1]
     };
     return record;
+  }).sort(function (a, b) {
+    return b.backedUpAt.localeCompare(a.backedUpAt) || a.id.localeCompare(b.id);
   });
-  return { sessions: sessions, serverTime: new Date().toISOString() };
+  if (offset === null) {
+    return { sessions: sessions, serverTime: new Date().toISOString() };
+  }
+  const page = sessions.slice(offset, offset + pageSize);
+  const nextOffset = offset + page.length < sessions.length
+    ? offset + page.length
+    : null;
+  return {
+    sessions: page,
+    nextOffset: nextOffset,
+    serverTime: new Date().toISOString()
+  };
 }
 
 function restoreDeletedSessions_(sessionIds) {
@@ -953,6 +985,7 @@ function mutateDeletedBackupSessions_(sessionIds, restore) {
           sessionsSheet.getRange(sessionRow, 4)
             .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
           sessionsSheet.getRange(sessionRow, 7).setNumberFormat('yyyy-mm-dd');
+          sessionsSheet.getRange(sessionRow, 17, 1, 2).setNumberFormat('0');
           writeSessionCalculatedFormulas_(sessionsSheet, sessionRow, 1);
           existingSessionIds.add(sessionId);
         }
@@ -1026,6 +1059,12 @@ function mutateDeletedBackupSessions_(sessionIds, restore) {
       matchingRows.map(function (item) { return item.rowNumber; })
     );
     SpreadsheetApp.flush();
+    recordSyncChanges_(Array.from(sessionIdSet).map(function (sessionID) {
+      return {
+        sessionID: sessionID,
+        type: restore ? 'upsert' : 'delete'
+      };
+    }));
     return { changedCount: sessionIdSet.size };
   } finally {
     lock.releaseLock();
@@ -1163,6 +1202,7 @@ function deleteCompletedSessionInterval_(sessionId, requestedStart, requestedEnd
         return row.rowNumber;
       }));
       SpreadsheetApp.flush();
+      recordSyncChanges_([{ sessionID: sessionId, type: 'delete' }]);
       return { deleted: true, session: null };
     }
     if (record.status !== 'Completed') {
@@ -1196,15 +1236,18 @@ function deleteCompletedSessionInterval_(sessionId, requestedStart, requestedEnd
           return row.rowNumber;
         }));
         SpreadsheetApp.flush();
+        recordSyncChanges_([{ sessionID: sessionId, type: 'delete' }]);
         return { deleted: true, session: null };
       }
+      const updatedSession = updateCompletedSessionAfterIntervalDeletion_(
+        sessionsSheet,
+        record,
+        sessionSegments
+      );
+      recordSyncChanges_([{ sessionID: sessionId, type: 'upsert' }]);
       return {
         deleted: true,
-        session: updateCompletedSessionAfterIntervalDeletion_(
-          sessionsSheet,
-          record,
-          sessionSegments
-        )
+        session: updatedSession
       };
     }
 
@@ -1268,16 +1311,19 @@ function deleteCompletedSessionInterval_(sessionId, requestedStart, requestedEnd
       ensureSessionEstimateChangeCounts_(sessionsSheet, sessionsSheet.getLastRow());
       deleteSleepRecordsForSession_(sessionId);
       SpreadsheetApp.flush();
+      recordSyncChanges_([{ sessionID: sessionId, type: 'delete' }]);
       return { deleted: true, session: null };
     }
 
+    const updatedSession = updateCompletedSessionAfterIntervalDeletion_(
+      sessionsSheet,
+      record,
+      remainingSegments
+    );
+    recordSyncChanges_([{ sessionID: sessionId, type: 'upsert' }]);
     return {
       deleted: true,
-      session: updateCompletedSessionAfterIntervalDeletion_(
-        sessionsSheet,
-        record,
-        remainingSegments
-      )
+      session: updatedSession
     };
   } finally {
     lock.releaseLock();
@@ -1443,7 +1489,7 @@ function deleteRowsInBatches_(sheet, rowNumbers) {
   });
 }
 
-function readSessionRecords_(sheet, sessionSegments) {
+function readSessionRecords_(sheet, sessionSegments, requestedSessionIDs) {
   const sessionsSheet = sheet || getSessionsSheet_();
   const lastRow = sessionsSheet.getLastRow();
   if (lastRow < 2) {
@@ -1458,11 +1504,40 @@ function readSessionRecords_(sheet, sessionSegments) {
     segmentsBySessionId.get(segment.sessionId).push(segment);
   });
 
-  const records = sessionsSheet.getRange(2, 1, lastRow - 1, SESSION_HEADERS.length)
-    .getValues()
-    .map(function (values, index) {
+  let rows;
+  if (Array.isArray(requestedSessionIDs)) {
+    const idRange = sessionsSheet.getRange(2, 1, lastRow - 1, 1);
+    rows = requestedSessionIDs.reduce(function (matches, sessionId) {
+      idRange.createTextFinder(String(sessionId))
+        .matchEntireCell(true)
+        .findAll()
+        .forEach(function (match) {
+          const rowNumber = match.getRow();
+          matches.push({
+            rowNumber: rowNumber,
+            values: sessionsSheet.getRange(
+              rowNumber,
+              1,
+              1,
+              SESSION_HEADERS.length
+            ).getValues()[0]
+          });
+        });
+      return matches;
+    }, []);
+  } else {
+    rows = sessionsSheet.getRange(2, 1, lastRow - 1, SESSION_HEADERS.length)
+      .getValues()
+      .map(function (values, index) {
+        return { rowNumber: index + 2, values: values };
+      });
+  }
+
+  const records = rows
+    .map(function (row) {
+      const values = row.values;
       const record = {
-        rowNumber: index + 2,
+        rowNumber: row.rowNumber,
         id: values[0],
         activity: values[1],
         category: values[2],
@@ -1718,8 +1793,18 @@ function getSessionsSheet_() {
     normalizeDateColumn_(sheet, 4, lastRow, 'session start time', false);
     normalizeDateColumn_(sheet, 5, lastRow, 'session end time', false);
     normalizeDateColumn_(sheet, 7, lastRow, 'session date', true);
-    sheet.getRange('D:E').setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
-    sheet.getRange('G:G').setNumberFormat('yyyy-mm-dd');
+    setNumberFormatOnce_(
+      sheet,
+      sheet.getRange('D:E'),
+      'yyyy-mm-dd h:mm:ss AM/PM',
+      'sessions-date-time'
+    );
+    setNumberFormatOnce_(
+      sheet,
+      sheet.getRange('G:G'),
+      'yyyy-mm-dd',
+      'sessions-date'
+    );
     writeSessionCalculatedFormulas_(sheet, 2, lastRow - 1);
     backfillSessionTaskIDs_(sheet, lastRow);
     ensureSessionEstimateChangeCounts_(sheet, lastRow);
@@ -1734,7 +1819,7 @@ function normalizeDateColumn_(sheet, column, lastRow, label, dateOnly) {
   }
 
   const range = sheet.getRange(2, column, rowCount, 1);
-  let changed = false;
+  const changedRows = [];
   const normalized = range.getValues().map(function (row, index) {
     const value = row[0];
     if (typeof value !== 'string' || value.trim() === '') {
@@ -1745,11 +1830,47 @@ function normalizeDateColumn_(sheet, column, lastRow, label, dateOnly) {
     const parsedDate = dateOnly
       ? dateOnlyCellValue_(trimmed, label + ' in row ' + (index + 2))
       : dateTimeCellValue_(trimmed, label + ' in row ' + (index + 2));
-    changed = true;
+    changedRows.push(index);
     return [parsedDate];
   });
-  if (changed) {
-    range.setValues(normalized);
+  writeChangedRowGroups_(sheet, 2, column, normalized, changedRows);
+}
+
+function writeChangedRowGroups_(sheet, firstRow, firstColumn, values, changedRows) {
+  if (changedRows.length === 0) {
+    return;
+  }
+  let groupStart = changedRows[0];
+  let groupEnd = groupStart;
+  for (let index = 1; index <= changedRows.length; index += 1) {
+    const rowIndex = changedRows[index];
+    if (rowIndex === groupEnd + 1) {
+      groupEnd = rowIndex;
+      continue;
+    }
+    const groupValues = values.slice(groupStart, groupEnd + 1);
+    sheet.getRange(
+      firstRow + groupStart,
+      firstColumn,
+      groupValues.length,
+      groupValues[0].length
+    ).setValues(groupValues);
+    groupStart = rowIndex;
+    groupEnd = rowIndex;
+  }
+}
+
+function setNumberFormatOnce_(sheet, range, format, key) {
+  const properties = typeof PropertiesService === 'undefined'
+    ? null
+    : PropertiesService.getScriptProperties();
+  const propertyKey = 'sheet-format:' + SPREADSHEET_ID + ':' + key;
+  if (properties && properties.getProperty(propertyKey) === '1') {
+    return;
+  }
+  range.setNumberFormat(format);
+  if (properties) {
+    properties.setProperty(propertyKey, '1');
   }
 }
 
@@ -1804,6 +1925,7 @@ function ensureSessionEstimateChangeCounts_(sheet, lastRow) {
   const sessionIds = sheet.getRange(2, 1, rowCount, 1).getValues();
   const taskIds = sheet.getRange(2, 16, rowCount, 1).getValues();
   const storedCounts = sheet.getRange(2, 17, rowCount, 1).getValues();
+  const storedTaskCounts = sheet.getRange(2, 18, rowCount, 1).getValues();
   const taskTotals = new Map();
   const sessionCounts = storedCounts.map(function (row, index) {
     const count = normalizeEstimateChangeCount_(row[0]);
@@ -1815,8 +1937,22 @@ function ensureSessionEstimateChangeCounts_(sheet, lastRow) {
     const taskId = String(taskIds[index][0] || sessionIds[index][0]);
     return [sessionCount, taskTotals.get(taskId) || 0];
   });
-  sheet.getRange(2, 17, rowCount, 2).setValues(values);
-  sheet.getRange(2, 17, rowCount, 2).setNumberFormat('0');
+  const changedRows = values.reduce(function (changed, row, index) {
+    if (typeof storedCounts[index][0] !== 'number' ||
+        storedCounts[index][0] !== row[0] ||
+        typeof storedTaskCounts[index][0] !== 'number' ||
+        storedTaskCounts[index][0] !== row[1]) {
+      changed.push(index);
+    }
+    return changed;
+  }, []);
+  writeChangedRowGroups_(sheet, 2, 17, values, changedRows);
+  setNumberFormatOnce_(
+    sheet,
+    sheet.getRange(2, 17, rowCount, 2),
+    '0',
+    'estimate-change-counts'
+  );
 }
 
 function normalizeEstimateChangeCount_(value) {
@@ -1840,19 +1976,17 @@ function backfillSessionTaskIDs_(sheet, lastRow) {
   const sessionIds = sheet.getRange(2, 1, rowCount, 1).getValues();
   const taskIdColumn = SESSION_HEADERS.indexOf('Task ID') + 1;
   const taskIds = sheet.getRange(2, taskIdColumn, rowCount, 1).getValues();
-  let changed = false;
+  const changedRows = [];
   const values = taskIds.map(function (row, index) {
     const taskId = row[0];
     if ((taskId === '' || taskId === null || taskId === undefined) &&
         sessionIds[index][0] !== '' && sessionIds[index][0] !== null) {
-      changed = true;
+      changedRows.push(index);
       return [String(sessionIds[index][0])];
     }
     return [taskId];
   });
-  if (changed) {
-    sheet.getRange(2, taskIdColumn, rowCount, 1).setValues(values);
-  }
+  writeChangedRowGroups_(sheet, 2, taskIdColumn, values, changedRows);
 }
 
 function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
@@ -1889,9 +2023,41 @@ function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
         '$L' + row + '-IF($J' + row + '<>"",$J' + row + '/60,N($H' + row + ')))'
     ]);
   }
-  sheet.getRange(firstRow, 11, rowCount, 5)
-    .setFormulas(formulas)
-    .setNumberFormat('0.00');
+  const formulaRange = sheet.getRange(firstRow, 11, rowCount, 5);
+  const existingFormulas = typeof formulaRange.getFormulas === 'function'
+    ? formulaRange.getFormulas()
+    : null;
+  const changedRows = formulas.reduce(function (changed, row, index) {
+    if (!existingFormulas ||
+        !existingFormulas[index] ||
+        row.some(function (formula, column) {
+          return existingFormulas[index][column] !== formula;
+        })) {
+      changed.push(index);
+    }
+    return changed;
+  }, []);
+  if (changedRows.length === 0) {
+    return;
+  }
+  let groupStart = changedRows[0];
+  let groupEnd = groupStart;
+  for (let index = 1; index <= changedRows.length; index += 1) {
+    const rowIndex = changedRows[index];
+    if (rowIndex === groupEnd + 1) {
+      groupEnd = rowIndex;
+      continue;
+    }
+    const groupFormulas = formulas.slice(groupStart, groupEnd + 1);
+    sheet.getRange(
+      firstRow + groupStart,
+      11,
+      groupFormulas.length,
+      5
+    ).setFormulas(groupFormulas).setNumberFormat('0.00');
+    groupStart = rowIndex;
+    groupEnd = rowIndex;
+  }
 }
 
 function getOrCreateSleepSheet_(spreadsheet) {

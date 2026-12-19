@@ -234,16 +234,32 @@ struct RecentlyDeletedView: View {
                 }
             } else if taskDayGroups.isEmpty {
                 Section("Tasks") {
-                    Text("No recently deleted sessions.")
-                        .foregroundStyle(.secondary)
+                    if store.isLoadingRecentlyDeleted {
+                        ProgressView("Loading deleted sessions…")
+                    } else {
+                        Text("No recently deleted sessions.")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 ForEach(taskDayGroups) { dayGroup in
                     Section(dayGroup.title) {
                         ForEach(dayGroup.tasks) { task in
                             taskRow(task)
+                                .disabled(store.isLoadingRecentlyDeleted)
                         }
                     }
+                }
+            }
+
+            if store.isLoadingRecentlyDeleted && !taskDayGroups.isEmpty {
+                Section {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Loading deleted sessions…")
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
         }
@@ -256,6 +272,7 @@ struct RecentlyDeletedView: View {
                         selectedSessionIDs.removeAll()
                         isSelecting = false
                     }
+                    .disabled(store.isLoadingRecentlyDeleted)
                 }
             }
         }
@@ -279,7 +296,7 @@ struct RecentlyDeletedView: View {
                     pendingDeletionIDs = selectedSessionIDs
                     isDeleteConfirmationPresented = true
                 }
-
+                .disabled(store.isLoadingRecentlyDeleted)
             }
         }
         .alert("Permanently delete?", isPresented: $isDeleteConfirmationPresented) {

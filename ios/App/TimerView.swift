@@ -909,7 +909,8 @@ struct TimerView: View {
                                                     )
                                             )
                                         }
-                                        : nil
+                                        : nil,
+                                    backgroundColor: TrackerTheme.surface
                                 ) {
                                     HStack(alignment: .top, spacing: 12) {
                                         if isSelectingRecentSessions {
@@ -1192,20 +1193,16 @@ struct TimerView: View {
                 includesEstimate = true
             }
         } label: {
-            HStack(spacing: 6) {
-                TimerModeIcon(mode: mode)
-                    .frame(width: 20, height: 20)
-                Text(title)
-                    .font(.headline)
-            }
-            .foregroundStyle(isSelected ? .white : .secondary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(TrackerTheme.accent)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(isSelected ? .white : .secondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(TrackerTheme.accent)
+                    }
                 }
-            }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -1411,7 +1408,7 @@ struct TimerView: View {
                 case 0, 2, 4:
                     title = "\(row)"
                 case 1:
-                    title = "hours"
+                    title = "hr"
                 case 3:
                     title = "min"
                 case 5:
@@ -1439,7 +1436,7 @@ struct TimerView: View {
                 _ pickerView: UIPickerView,
                 widthForComponent component: Int
             ) -> CGFloat {
-                let proportions: [CGFloat] = [0.18, 0.20, 0.18, 0.16, 0.18, 0.10]
+                let proportions: [CGFloat] = [0.21, 0.14, 0.21, 0.15, 0.21, 0.08]
                 return pickerView.bounds.width * proportions[component]
             }
 

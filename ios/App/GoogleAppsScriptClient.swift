@@ -139,6 +139,7 @@ private extension KeyedDecodingContainer where Key == DeletedCloudSession.Coding
 
 struct DeletedSessionsData: Decodable {
     let sessions: [DeletedCloudSession]
+    let nextOffset: Int?
 }
 
 struct DeletedSessionsMutationResult: Decodable {
@@ -153,34 +154,43 @@ struct CloudSessionSegment: Decodable {
 struct CloudTimerData: Decodable {
     var sessions: [CloudSession]
     var activeSession: CloudSession?
+    let isFullSnapshot: Bool
+    let deletedSessionIDs: [String]
     let categories: [String]
     let sleepRecords: [CloudSleepRecord]
     let productiveCategories: [String]
     let unproductiveCategories: [String]
     let personalCategories: [String]
     let serverTime: String
+    let syncRevision: Int?
 
     private enum CodingKeys: String, CodingKey {
         case sessions
         case activeSession
+        case isFullSnapshot
+        case deletedSessionIDs
         case categories
         case sleepRecords
         case productiveCategories
         case unproductiveCategories
         case personalCategories
         case serverTime
+        case syncRevision
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sessions = try values.decode([CloudSession].self, forKey: .sessions)
         activeSession = try values.decodeIfPresent(CloudSession.self, forKey: .activeSession)
+        isFullSnapshot = try values.decodeIfPresent(Bool.self, forKey: .isFullSnapshot) ?? true
+        deletedSessionIDs = try values.decodeIfPresent([String].self, forKey: .deletedSessionIDs) ?? []
         categories = try values.decodeIfPresent([String].self, forKey: .categories) ?? []
         sleepRecords = try values.decodeIfPresent([CloudSleepRecord].self, forKey: .sleepRecords) ?? []
         productiveCategories = try values.decodeIfPresent([String].self, forKey: .productiveCategories) ?? []
         unproductiveCategories = try values.decodeIfPresent([String].self, forKey: .unproductiveCategories) ?? []
         personalCategories = try values.decodeIfPresent([String].self, forKey: .personalCategories) ?? []
         serverTime = try values.decode(String.self, forKey: .serverTime)
+        syncRevision = try values.decodeIfPresent(Int.self, forKey: .syncRevision)
     }
 }
 

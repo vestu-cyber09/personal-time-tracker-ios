@@ -102,6 +102,8 @@ function createHarness(records, segments, sleepRows = [], existingSessionRows = 
   };
   vm.createContext(context);
   vm.runInContext(script, context);
+  context.recordSyncChanges_ = () => {};
+  context.recordSessionSyncChange_ = () => {};
 
   const sessionsSheet = {
     getLastRow() { return existingSessionRows.length + 1; },
@@ -306,6 +308,35 @@ function createSessionSheet(headerRow) {
 
   const permanent = context.permanentlyDeleteDeletedSessions_(['session-one']);
   assert.equal(permanent.changedCount, 0);
+}
+
+{
+  const { context, backupRows } = createHarness([], []);
+  const backedUpAt = new Date('2026-12-19T10:00:00.000Z');
+  const expiresAt = new Date('2027-01-18T10:00:00.000Z');
+  for (let index = 0; index < 51; index += 1) {
+    const sessionID = `session-${String(index).padStart(2, '0')}`;
+    backupRows.push([
+      backedUpAt,
+      expiresAt,
+      'Sessions',
+      sessionID,
+      JSON.stringify([
+        sessionID, 'Activity', 'Business', backedUpAt, expiresAt, 1, backedUpAt,
+        0, 'stopwatch', null, '', '', '', '', '', sessionID, 0, 0, null
+      ])
+    ]);
+  }
+
+  const firstPage = context.getDeletedSessions_(0);
+  const secondPage = context.getDeletedSessions_(firstPage.nextOffset);
+  const fullResult = context.getDeletedSessions_();
+
+  assert.equal(firstPage.sessions.length, 50);
+  assert.equal(firstPage.nextOffset, 50);
+  assert.equal(secondPage.sessions.length, 1);
+  assert.equal(secondPage.nextOffset, null);
+  assert.equal(fullResult.sessions.length, 51);
 }
 
 {
@@ -984,6 +1015,8 @@ function createIntervalDeletionHarness(initialSegments, status = 'Completed') {
   };
   vm.createContext(context);
   vm.runInContext(script, context);
+  context.recordSyncChanges_ = () => {};
+  context.recordSessionSyncChange_ = () => {};
   context.ensureDeletedBackupCleanupTrigger_ = () => {};
   context.getSessionsSheet_ = () => sessionsSheet;
   context.getSessionSegmentsSheet_ = () => segmentsSheet;

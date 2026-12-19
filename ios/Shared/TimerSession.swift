@@ -553,6 +553,7 @@ struct TimerSyncAction: Codable, Identifiable {
     let sessionID: String
     let timestamp: Date
     var estimatedDurationSeconds: Int? = nil
+    var sessionSnapshot: TrackedSession? = nil
 }
 
 struct SessionIntervalDeletion: Codable, Identifiable, Equatable {
@@ -624,6 +625,20 @@ enum TimerPersistence {
     static let activeSessionKey = "activeTrackedSession"
     static let pendingActionsKey = "pendingTimerActions"
     static let pendingDeletionsKey = "pendingSessionDeletions"
+    static let syncRevisionKey = "timerSyncRevision"
+
+    static func loadSyncRevision() -> Int? {
+        guard let revision = UserDefaults.standard.object(forKey: syncRevisionKey) as? Int,
+              revision >= 0 else {
+            return nil
+        }
+        return revision
+    }
+
+    static func saveSyncRevision(_ revision: Int) {
+        guard revision >= 0 else { return }
+        UserDefaults.standard.set(revision, forKey: syncRevisionKey)
+    }
 
     static func loadSessions() throws -> [TrackedSession] {
         guard let data = UserDefaults.standard.data(forKey: sessionsKey) else { return [] }

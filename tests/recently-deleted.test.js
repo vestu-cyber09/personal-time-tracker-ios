@@ -26,6 +26,7 @@ const projectSource = fs.readFileSync(
 );
 
 assert.match(storeSource, /loadRecentlyDeletedSessions/);
+assert.match(storeSource, /isLoadingRecentlyDeleted/);
 assert.match(storeSource, /restoreRecentlyDeletedSessions/);
 assert.match(storeSource, /func restoreRecentlyDeletedSessions\(_ sessionIDs: Set<String>\) async -> Bool/);
 assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
@@ -35,6 +36,10 @@ const loadMethodEnd = storeSource.indexOf('    @discardableResult', loadMethodSt
 assert.notEqual(loadMethodStart, -1);
 const loadMethod = storeSource.slice(loadMethodStart, loadMethodEnd);
 assert.match(loadMethod, /recentlyDeletedLoadError =/);
+assert.match(loadMethod, /let batchSize = 25/);
+assert.match(loadMethod, /parameters: \[offset\]/);
+assert.match(loadMethod, /requestedOffset = result\.nextOffset/);
+assert.match(loadMethod, /await Task\.yield\(\)/);
 assert.doesNotMatch(loadMethod, /errorMessage\s*=/);
 assert.match(clientSource, /decodeOptionalInteger\(forKey: \.estimatedDurationSeconds\)/);
 assert.match(clientSource, /decodeOptionalNumber\(forKey: \.durationMinutes\)/);
@@ -46,6 +51,7 @@ assert.ok(
   )
 );
 assert.match(viewSource, /if let loadError = store\.recentlyDeletedLoadError/);
+assert.match(viewSource, /Loading deleted sessions/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
 assert.match(viewSource, /Chart\(selectedDayCategoryCounts\)/);
 assert.match(viewSource, /selectedDeletedDayKey/);
@@ -111,6 +117,7 @@ assert.match(recentlyDeletedCard, /Text\("View and restore deleted sessions\."\)
 assert.match(recentlyDeletedCard, /foregroundStyle\(\.red\)/);
 assert.match(recentlyDeletedCard, /background\(Color\.red\.opacity\(0\.16\), in: Circle\(\)\)/);
 assert.match(syncSource, /case 'getDeletedSessions'/);
+assert.match(syncSource, /getDeletedSessions_\(parameters\[0\]\)/);
 assert.match(syncSource, /case 'restoreDeletedSessions'/);
 assert.match(syncSource, /case 'permanentlyDeleteDeletedSessions'/);
 assert.match(projectSource, /App\/RecentlyDeletedViews\.swift/);

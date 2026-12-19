@@ -375,6 +375,32 @@ let latestEstimateSession = TrackedSession(
     startedAt: Date(timeIntervalSince1970: 2_000),
     estimatedDurationSeconds: 300
 )
+let startActionSnapshot = TrackedSession(
+    id: "queued-start",
+    activity: "Writing",
+    category: "Business",
+    startedAt: Date(timeIntervalSince1970: 2_500)
+)
+let startAction = TimerSyncAction(
+    id: "queued-start-action",
+    type: .start,
+    sessionID: startActionSnapshot.id,
+    timestamp: startActionSnapshot.startedAt,
+    sessionSnapshot: startActionSnapshot
+)
+let encodedStartAction = try! JSONEncoder().encode(startAction)
+let decodedStartAction = try! JSONDecoder().decode(TimerSyncAction.self, from: encodedStartAction)
+precondition(decodedStartAction.sessionSnapshot == startActionSnapshot)
+let legacyStartActionData = Data(
+    #"{"id":"legacy-action","type":"start","sessionID":"legacy-session","timestamp":0}"#.utf8
+)
+let legacyStartActionDecoder = JSONDecoder()
+legacyStartActionDecoder.dateDecodingStrategy = .secondsSince1970
+let legacyStartAction = try! legacyStartActionDecoder.decode(
+    TimerSyncAction.self,
+    from: legacyStartActionData
+)
+precondition(legacyStartAction.sessionSnapshot == nil)
 precondition(TimerTaskEstimate.latest(from: [
     oldEstimateSession,
     latestEstimateSession

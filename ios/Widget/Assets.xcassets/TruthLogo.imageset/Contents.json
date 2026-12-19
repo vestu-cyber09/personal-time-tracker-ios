@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "TruthLogo.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

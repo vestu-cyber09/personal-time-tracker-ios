@@ -74,9 +74,7 @@ struct TimeTrackerLiveActivity: Widget {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             } compactLeading: {
-                compactModeIcon(
-                    state: context.state
-                )
+                compactAppIcon()
             } compactTrailing: {
                 fixedTimerText(width: TimerLiveActivityLayout.compactTimeColumnWidth) {
                     compactElapsedTime(
@@ -93,9 +91,7 @@ struct TimeTrackerLiveActivity: Widget {
                 .minimumScaleFactor(0.45)
                 .foregroundStyle(compactAccent)
             } minimal: {
-                compactModeIcon(
-                    state: context.state
-                )
+                compactAppIcon()
             }
             .keylineTint(compactAccent.opacity(0.35))
         }
@@ -105,14 +101,13 @@ struct TimeTrackerLiveActivity: Widget {
         .orange
     }
 
-    private func compactModeIcon(
-        state: TimerActivityAttributes.ContentState
-    ) -> some View {
-        let mode: SessionTimerMode = state.timerDurationSeconds == nil ? .stopwatch : .timer
-        return TimerModeIcon(mode: mode)
+    private func compactAppIcon() -> some View {
+        Image("TruthLogo")
+            .resizable()
+            .scaledToFit()
             .frame(width: TimerDialMetrics.iconSize, height: TimerDialMetrics.iconSize)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(mode == .stopwatch ? "Stopwatch" : "Timer")
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .accessibilityLabel("Truth")
     }
 
     private func fixedTimerText<Content: View>(

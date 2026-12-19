@@ -23,19 +23,21 @@ vm.createContext(context);
 vm.runInContext(source, context);
 
 function createSheet(values) {
-  let writtenValues = null;
+  const writtenRanges = [];
   return {
-    get writtenValues() { return writtenValues; },
+    get writtenRanges() { return writtenRanges; },
+    get values() { return values; },
     getRange(row, column, rowCount, columnCount) {
-      assert.equal(row, 2);
-      assert.equal(rowCount, values.length);
       assert.equal(columnCount, 1);
       return {
         getValues() {
-          return values;
+          return values.slice(row - 2, row - 2 + rowCount);
         },
         setValues(updated) {
-          writtenValues = updated;
+          writtenRanges.push({ row, rowCount, updated });
+          updated.forEach((value, index) => {
+            values[row - 2 + index] = value;
+          });
         }
       };
     }
@@ -51,9 +53,14 @@ function createSheet(values) {
   ]);
   context.normalizeDateColumn_(sheet, 4, 4, 'session start time', false);
 
-  assert.equal(sheet.writtenValues[0][0].toISOString(), '2026-12-16T17:35:44.966Z');
-  assert.equal(sheet.writtenValues[1][0], '');
-  assert.equal(sheet.writtenValues[2][0], existingDate);
+  assert.equal(sheet.writtenRanges.length, 1);
+  assert.equal(sheet.writtenRanges[0].row, 2);
+  assert.equal(sheet.writtenRanges[0].rowCount, 1);
+  assert.equal(
+    sheet.writtenRanges[0].updated[0][0].toISOString(),
+    '2026-12-16T17:35:44.966Z'
+  );
+  assert.equal(sheet.values[2][0], existingDate, 'unchanged date cells are not rewritten');
 }
 
 {
@@ -63,8 +70,12 @@ function createSheet(values) {
   ]);
   context.normalizeDateColumn_(sheet, 7, 3, 'session date', true);
 
-  assert.equal(sheet.writtenValues[0][0].toISOString(), '2026-12-15T18:30:00.000Z');
-  assert.equal(sheet.writtenValues[1][0], '');
+  assert.equal(sheet.writtenRanges.length, 1);
+  assert.equal(sheet.writtenRanges[0].rowCount, 1);
+  assert.equal(
+    sheet.writtenRanges[0].updated[0][0].toISOString(),
+    '2026-12-15T18:30:00.000Z'
+  );
 }
 
 {
@@ -74,8 +85,12 @@ function createSheet(values) {
   ]);
   context.normalizeDateColumn_(sheet, 2, 3, 'sleep start time', false);
 
-  assert.equal(sheet.writtenValues[0][0].toISOString(), '2026-12-11T18:00:00.000Z');
-  assert.equal(sheet.writtenValues[1][0], '');
+  assert.equal(sheet.writtenRanges.length, 1);
+  assert.equal(sheet.writtenRanges[0].rowCount, 1);
+  assert.equal(
+    sheet.writtenRanges[0].updated[0][0].toISOString(),
+    '2026-12-11T18:00:00.000Z'
+  );
 }
 
 {

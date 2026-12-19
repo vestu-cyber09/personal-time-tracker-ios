@@ -9,7 +9,7 @@ VESTU website is not part of this project.
 - Run one timer at a time, with paused sessions resumable after tracking another activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
 - Show a date-driven countdown that continues into overtime in the Live Activity
-- See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and compact Dynamic Island
+- See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and the Truth app logo in compact and minimal Dynamic Island views
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
 - Open full-screen Daily time and Sleep charts with pinch-to-zoom; tap a Time
@@ -26,12 +26,24 @@ VESTU website is not part of this project.
 - Refresh data from the Google Sheet while the app is open
 
 Timer and sleep changes are sent to Apps Script when the action is saved.
-The app also syncs when it returns to the foreground or when you pull to refresh.
-While the app is open, it refreshes the active session duration about once a
-minute. iOS does not keep the app running for continuous background polling.
+The app also syncs when it returns to the foreground and checks for changes
+about every two minutes while open; pull to refresh and “Sync now” remain
+available as manual options. While the app is open, it refreshes the active
+session duration about once a minute. iOS does not keep the app running for
+continuous background polling.
 An Apps Script time-driven trigger can update the already-saved active session
 in the Sheet about every 10 minutes while the app is closed; it cannot upload
 changes that have not yet left the phone.
+
+Session mutations and sheet maintenance update only rows whose stored values or
+formulas need changing; they do not rewrite unchanged session rows. After the
+first full sync, the app requests only changed sessions and deletions. Categories
+and sleep records are refreshed with each sync. Google Sheets edits are detected
+by the installed change triggers; if the change journal is missing or incomplete,
+the app safely falls back to a full refresh.
+
+Recently Deleted loads its sessions in pages and shows each batch as it arrives,
+so the list can appear before the full backup has finished loading.
 
 Deletion requests are saved on the phone before the Undo window starts and are
 retried when the app returns to the foreground or launches again. iOS may allow
@@ -60,9 +72,10 @@ Sleep history, statistics, and date filters use the wake-up date in
 Asia/Kolkata. The actual sleep start and wake-up timestamps and duration remain
 unchanged.
 
-The Dynamic Island shows a fixed mode icon; its stopwatch hand and timer
-progress ring do not animate. The system-rendered elapsed-time text continues
-to update independently.
+The compact and minimal Dynamic Island views show the Truth app logo. The
+separate AlarmKit alarm presentation is controlled by iOS and uses its
+system-provided icon; AlarmKit doesn't provide a custom app-logo slot there.
+The system-rendered elapsed-time text continues to update independently.
 
 The Live Activity uses a system-rendered date timer to count down to the
 estimate deadline, then count up from it with a `+` prefix. This display
@@ -121,7 +134,11 @@ After deploying the Apps Script project, run `authorizeTrackerOwnerEmailAccess`
 once from the Apps Script editor as the owner and approve its requested scopes.
 Run `installActiveSessionRefreshTrigger` once from the Apps Script editor to
 enable the 10-minute active-session refresh, then approve Google's authorization
-prompt.
+prompt. Run `installTrackerSyncChangeTriggers` once as well to enable automatic
+incremental session updates from this device and Google Sheets edits. The first
+sync after installation is a full refresh; later syncs transfer changed session
+rows, with a full refresh used if change history is missing or incomplete. Keep
+the hidden `Sync Changes` sheet intact.
 
 ## Generate the Xcode project on macOS
 

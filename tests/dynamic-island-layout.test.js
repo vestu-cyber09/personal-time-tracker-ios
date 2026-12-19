@@ -7,8 +7,23 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(source, /return TimerModeIcon\(mode: mode\)/);
+assert.match(source, /compactLeading: \{\s*compactAppIcon\(\)/);
+assert.match(source, /minimal: \{\s*compactAppIcon\(\)/);
+assert.match(source, /private func compactAppIcon\(\) -> some View \{[\s\S]*?Image\("TruthLogo"\)/);
 assert.match(source, /static let compactTimeColumnWidth: CGFloat = 44/);
-assert.doesNotMatch(source, /Image\(mode == \.stopwatch \? "StopwatchIslandIcon"/);
+
+const logoAssetDirectory = path.join(
+  __dirname,
+  '..',
+  'ios',
+  'Widget',
+  'Assets.xcassets',
+  'TruthLogo.imageset'
+);
+const logoContents = JSON.parse(
+  fs.readFileSync(path.join(logoAssetDirectory, 'Contents.json'), 'utf8')
+);
+assert.equal(logoContents.images[0].filename, 'TruthLogo.png');
+assert.equal(fs.existsSync(path.join(logoAssetDirectory, 'TruthLogo.png')), true);
 
 console.log('Dynamic Island layout tests passed.');

@@ -96,6 +96,7 @@ struct SwipeToDeleteRow<Content: View>: View {
     let continueLabel: String
     let continueSystemImage: String
     let deleteTint: Color
+    let backgroundColor: Color
     let content: Content
 
     init(
@@ -105,6 +106,7 @@ struct SwipeToDeleteRow<Content: View>: View {
         continueLabel: String = "Continue",
         continueSystemImage: String = "play.fill",
         deleteTint: Color = .green,
+        backgroundColor: Color = TrackerTheme.cardSurface,
         @ViewBuilder content: () -> Content
     ) {
         self.isEnabled = isEnabled
@@ -113,6 +115,7 @@ struct SwipeToDeleteRow<Content: View>: View {
         self.continueLabel = continueLabel
         self.continueSystemImage = continueSystemImage
         self.deleteTint = deleteTint
+        self.backgroundColor = backgroundColor
         self.content = content()
     }
 
@@ -155,7 +158,7 @@ struct SwipeToDeleteRow<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                TrackerTheme.cardSurface,
+                backgroundColor,
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -3289,7 +3292,7 @@ private struct ProductivityDashboardView: View {
                     if let selectedClassificationTotal {
                         Divider()
                             .padding(.vertical, 2)
-                        classificationActivitiesLink(selectedClassificationTotal)
+                        classificationActivitiesSection(selectedClassificationTotal)
                     }
                 }
             }
@@ -3399,38 +3402,40 @@ private struct ProductivityDashboardView: View {
         .contentShape(Rectangle())
     }
 
-    private func classificationActivitiesLink(
+    private func classificationActivitiesSection(
         _ classification: ClassificationTotal
     ) -> some View {
-        NavigationLink {
-            Form {
-                Section("Activities") {
-                    if classification.categories.isEmpty {
-                        Text("No activities are available.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(classification.categories) { item in
-                            classificationActivityRow(
-                                item,
-                                classificationSeconds: classification.seconds
-                            )
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Productivity activities")
-            .navigationBarTitleDisplayMode(.inline)
-        } label: {
+        VStack(spacing: 8) {
             HStack {
-                Text("Productivity activities")
+                Text("\(classification.classification.rawValue.uppercased()) ACTIVITIES")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(classification.classification.color)
                 Spacer()
             }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+
+            if classification.categories.isEmpty {
+                Text("No activities are available.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(classification.categories) { item in
+                    classificationActivityRow(
+                        item,
+                        classificationSeconds: classification.seconds
+                    )
+                }
+            }
+
+            Button("Clear selection") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    selectedSliceID = nil
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(TrackerTheme.accent)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
         }
-        .accessibilityHint("Show activity categories for the selected classification.")
     }
 
     private func classificationActivityRow(
@@ -3462,6 +3467,7 @@ private struct ProductivityDashboardView: View {
             .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
+        .buttonStyle(SubtleNavigationPressStyle())
     }
 
     private func classificationCategoryPercentage(
@@ -4640,7 +4646,7 @@ struct TrackerSettingsView: View {
                             VStack(alignment: .leading, spacing: 4 * settingsScale) {
                                 Text("Google Sheets Sync")
                                     .font(.system(size: title3Size, weight: .bold))
-                                Text("Keep your data backed up and in sync.")
+                                Text("Automatically syncs after changes and checks for updates while Truth is open.")
                                     .font(.system(size: subheadlineSize))
                                     .foregroundStyle(.secondary)
                             }

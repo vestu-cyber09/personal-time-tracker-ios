@@ -89,6 +89,7 @@ function loadAppsScript(sheet) {
   };
   vm.createContext(context);
   vm.runInContext(codeScript, context);
+  context.recordSessionSyncChange_ = () => {};
   context.writeSessionCalculatedFormulas_ = () => {};
   return context;
 }
@@ -171,6 +172,52 @@ function loadAppsScript(sheet) {
   assert.equal(sheet.rows[3][16], 1, 'a later estimate change increments from baseline');
   assert.equal(sheet.rows[3][17], 1);
   assert.equal(sheet.rows[3][18], 1200, 'the first estimate is retained as the baseline');
+}
+
+{
+  const rows = [
+    ['session-a1', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'task-a', 1, 3],
+    ['session-a2', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'task-a', 2, 3],
+    ['session-b', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'task-b', 0, 0]
+  ];
+  const writes = [];
+  const sheet = {
+    getRange(row, column, rowCount, columnCount) {
+      return {
+        getValues() {
+          return rows.slice(row - 2, row - 2 + rowCount).map(values =>
+            Array.from({ length: columnCount }, (_, index) =>
+              values[column - 1 + index] ?? ''
+            )
+          );
+        },
+        setValues(values) {
+          writes.push({ row, column, rowCount, columnCount, values });
+          values.forEach((valueRow, rowIndex) => {
+            valueRow.forEach((value, columnIndex) => {
+              rows[row - 2 + rowIndex][column - 1 + columnIndex] = value;
+            });
+          });
+          return this;
+        },
+        setNumberFormat() { return this; }
+      };
+    }
+  };
+  const context = loadAppsScript(sheet);
+
+  context.ensureSessionEstimateChangeCounts_(sheet, rows.length + 1);
+  assert.equal(writes.length, 0, 'unchanged estimate counts are not rewritten');
+
+  rows[1][17] = 9;
+  context.ensureSessionEstimateChangeCounts_(sheet, rows.length + 1);
+  assert.deepEqual(
+    writes.map(({ row, column, rowCount, columnCount }) => ({
+      row, column, rowCount, columnCount
+    })),
+    [{ row: 3, column: 17, rowCount: 1, columnCount: 2 }],
+    'only the session with a stale task total is updated'
+  );
 }
 
 assert.match(timerSessionSource, /decodeIfPresent\(Int\.self, forKey: \.sessionEstimateChangeCount\)\s*\?\?\s*0/);

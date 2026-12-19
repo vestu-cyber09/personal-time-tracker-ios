@@ -86,15 +86,14 @@ assert.match(distributionRow, /guard item\.seconds > 0 else \{ return \}/);
 assert.match(distributionRow, /selectedSliceID = selectedSliceID == item\.id \? nil : item\.id/);
 assert.doesNotMatch(distributionRow, /NavigationLink/);
 
-const activitiesLink = dashboardSection(
-  'private func classificationActivitiesLink(',
-  'private func selectedDistributionDetails('
+const activitiesSection = dashboardSection(
+  'private func classificationActivitiesSection(',
+  'private func classificationActivityRow('
 );
-assert.match(activitiesLink, /NavigationLink\s*\{/);
-assert.match(activitiesLink, /Form\s*\{\s*Section\("Activities"\)/);
-assert.match(activitiesLink, /classificationActivityRow\(/);
-assert.match(activitiesLink, /\.navigationTitle\("Productivity activities"\)/);
-assert.match(activitiesLink, /Text\("Productivity activities"\)/);
+assert.match(activitiesSection, /Text\("\\\(classification\.classification\.rawValue\.uppercased\(\)\) ACTIVITIES"\)/);
+assert.match(activitiesSection, /classificationActivityRow\(/);
+assert.match(activitiesSection, /Button\("Clear selection"\)/);
+assert.doesNotMatch(activitiesSection, /NavigationLink|Form/);
 
 const activityRow = dashboardSection(
   'private func classificationActivityRow(',
@@ -103,6 +102,8 @@ const activityRow = dashboardSection(
 assert.match(activityRow, /NavigationLink\s*\{/);
 assert.match(activityRow, /detailPage\(\s*title: item\.category,\s*filter: \.category\(item\.category\)/);
 assert.match(activityRow, /percentageBaseSeconds: classificationSeconds/);
+assert.match(activityRow, /classificationCategoryPercentage/);
+assert.match(activityRow, /SubtleNavigationPressStyle/);
 
 const averageSection = dashboardSection(
   'Section("AVERAGE DAILY TIME")',
@@ -125,8 +126,8 @@ const selectedBreakdown = dashboardSection(
   'Section("AVERAGE DAILY TIME")'
 );
 assert.doesNotMatch(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
-assert.match(selectedBreakdown, /classificationActivitiesLink\(selectedClassificationTotal\)/);
-assert.doesNotMatch(selectedBreakdown, /Clear selection|PRODUCTIVE ACTIVITIES/);
+assert.match(selectedBreakdown, /classificationActivitiesSection\(selectedClassificationTotal\)/);
+assert.match(selectedBreakdown, /Divider\(\)/);
 
 const detailPage = dashboardSection('private func detailPage(', 'private func selectedDistributionDetails(');
 assert.match(detailPage, /percentageBaseSeconds: percentageBaseSeconds \?\? productiveSeconds/);
@@ -141,6 +142,9 @@ assert.match(detailView, /private var classificationCategoryTotals:/);
 assert.match(detailView, /if filter\.isClassification/);
 assert.match(detailView, /Section\("\\\(title\) breakdown"\)/);
 assert.match(detailView, /Chart\(classificationCategoryTotals\)/);
+assert.match(detailView, /Chart\(dailyTotals\)/);
+assert.match(detailView, /Section\("All \\\(title\.lowercased\(\)\) sessions"\)/);
+assert.match(detailView, /\.navigationTitle\(title\)/);
 assert.doesNotMatch(detailView, /isProductiveClassification|productiveCategoryTotals/);
 
 const selectedDetails = dashboardSection(

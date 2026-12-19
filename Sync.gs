@@ -5,6 +5,11 @@ const SESSION_SEGMENTS_HEADERS = [
   'Segment Start',
   'Segment End'
 ];
+const SYNC_CHANGES_SHEET_NAME = 'Sync Changes';
+const SYNC_CHANGES_HEADERS = ['Revision', 'Timestamp', 'Session ID', 'Change Type'];
+const SYNC_CHANGE_TRIGGERS_INSTALLED_KEY = 'trackerSyncChangeTriggersInstalled';
+const ACTIVE_SESSION_ID_KEY = 'trackerActiveSessionId';
+const MAX_SYNC_DELTA_EVENTS = 500;
 const IMPORTED_DURATION_TOLERANCE_MINUTES = 0.001;
 const GOOGLE_WEB_CLIENT_ID = '379492729086-ce3g64qqdiaa2e0t95vnn1bbtf3hbuvj.apps.googleusercontent.com';
 const GOOGLE_IOS_CLIENT_ID = '379492729086-8ul2oba437nd78vu8uvbrrud3skk552c.apps.googleusercontent.com';
@@ -131,7 +136,7 @@ function doPost(event) {
     switch (request.action) {
     case 'getTimerAppData':
     case 'getSessionData':
-      result = getTimerAppData_();
+      result = getTimerAppData_(parameters[0], parameters[1]);
       break;
     case 'startSession':
       result = startSession_(parameters[0]);
@@ -146,7 +151,7 @@ function doPost(event) {
       result = deleteCompletedSessions_(parameters[0]);
       break;
     case 'getDeletedSessions':
-      result = getDeletedSessions_();
+      result = getDeletedSessions_(parameters[0]);
       break;
     case 'restoreDeletedSessions':
       result = restoreDeletedSessions_(parameters[0]);
@@ -263,11 +268,313 @@ function jsonResponse_(body) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function getTimerAppData_() {
+function installTrackerSyncChangeTriggers() {
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  getOrCreateSyncChangesSheet_();
+  const requiredHandlers = [
+    { name: 'handleTrackerSheetEdit_', event: 'onEdit' },
+    { name: 'handleTrackerSheetChange_', event: 'onChange' }
+  ];
+  const existingHandlers = new Set(ScriptApp.getProjectTriggers().map(function (trigger) {
+    return trigger.getHandlerFunction();
+  }));
+  requiredHandlers.forEach(function (handler) {
+    if (existingHandlers.has(handler.name)) {
+      return;
+    }
+    const builder = ScriptApp.newTrigger(handler.name).forSpreadsheet(spreadsheet);
+    if (handler.event === 'onEdit') {
+      builder.onEdit().create();
+    } else {
+      builder.onChange().create();
+    }
+  });
+  recordSyncFullRefresh_();
+  PropertiesService.getScriptProperties()
+    .setProperty(SYNC_CHANGE_TRIGGERS_INSTALLED_KEY, '1');
+  return 'Incremental session sync is enabled. The next sync will refresh the full session list.';
+}
+
+function handleTrackerSheetEdit_(event) {
+  if (!event || !event.range || typeof event.range.getSheet !== 'function') {
+    return;
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const editedRange = event.range;
+    const sheet = editedRange.getSheet();
+    const sheetName = sheet.getName();
+    if (sheetName === SESSIONS_SHEET_NAME ||
+        sheetName === DASHBOARD_SHEET_NAME ||
+        sheetName === SYNC_CHANGES_SHEET_NAME) {
+      recordSyncFullRefresh_();
+      return;
+    }
+    if (sheetName !== SESSION_SEGMENTS_SHEET_NAME) {
+      return;
+    }
+    const firstColumn = editedRange.getColumn();
+    const lastColumn = firstColumn + editedRange.getNumColumns() - 1;
+    if (firstColumn <= 1 && lastColumn >= 1) {
+      recordSyncFullRefresh_();
+      return;
+    }
+    const sessionIDs = sheet.getRange(
+      editedRange.getRow(),
+      1,
+      editedRange.getNumRows(),
+      1
+    ).getValues().map(function (row) {
+      return String(row[0] || '');
+    }).filter(Boolean);
+    if (sessionIDs.length === 0) {
+      recordSyncFullRefresh_();
+      return;
+    }
+    recordSyncChanges_(Array.from(new Set(sessionIDs)).map(function (sessionID) {
+      return { sessionID: sessionID, type: 'upsert' };
+    }));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleTrackerSheetChange_(event) {
+  if (!event || event.changeType === 'EDIT') {
+    return;
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    recordSyncFullRefresh_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getOrCreateSyncChangesSheet_() {
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  let sheet = spreadsheet.getSheetByName(SYNC_CHANGES_SHEET_NAME);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(SYNC_CHANGES_SHEET_NAME);
+    sheet.getRange(1, 1, 1, SYNC_CHANGES_HEADERS.length)
+      .setValues([SYNC_CHANGES_HEADERS]);
+    sheet.hideSheet();
+    return sheet;
+  }
+  const headers = sheet.getRange(1, 1, 1, SYNC_CHANGES_HEADERS.length).getValues()[0];
+  if (!SYNC_CHANGES_HEADERS.every(function (header, index) {
+    return headers[index] === header;
+  })) {
+    throw new Error('The Sync Changes sheet headers do not match the required schema.');
+  }
+  if (!sheet.isSheetHidden()) {
+    sheet.hideSheet();
+  }
+  return sheet;
+}
+
+function getSyncRevision_(sheet) {
+  return Math.max(0, sheet.getLastRow() - 1);
+}
+
+function recordSyncChanges_(changes) {
+  if (!changes || changes.length === 0) {
+    return;
+  }
+  const sheet = getOrCreateSyncChangesSheet_();
+  const firstRevision = getSyncRevision_(sheet) + 1;
+  const timestamp = new Date();
+  const rows = changes.map(function (change, index) {
+    return [
+      firstRevision + index,
+      timestamp,
+      change.sessionID,
+      change.type
+    ];
+  });
+  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, SYNC_CHANGES_HEADERS.length)
+    .setValues(rows);
+  SpreadsheetApp.flush();
+}
+
+function recordSyncFullRefresh_() {
+  recordSyncChanges_([{ sessionID: '*', type: 'full' }]);
+}
+
+function recordSessionSyncChange_(sessionID, status, type) {
+  const properties = PropertiesService.getScriptProperties();
+  if (status === 'Active') {
+    properties.setProperty(ACTIVE_SESSION_ID_KEY, sessionID);
+  } else if (status === 'Paused' || status === 'Completed') {
+    if (properties.getProperty(ACTIVE_SESSION_ID_KEY) === sessionID) {
+      properties.deleteProperty(ACTIVE_SESSION_ID_KEY);
+    }
+  }
+  recordSyncChanges_([{ sessionID: sessionID, type: type || 'upsert' }]);
+}
+
+function trackerSyncTriggersInstalled_() {
+  if (PropertiesService.getScriptProperties()
+    .getProperty(SYNC_CHANGE_TRIGGERS_INSTALLED_KEY) !== '1') {
+    return false;
+  }
+  const handlers = new Set(ScriptApp.getProjectTriggers().map(function (trigger) {
+    return trigger.getHandlerFunction();
+  }));
+  return handlers.has('handleTrackerSheetEdit_') &&
+    handlers.has('handleTrackerSheetChange_');
+}
+
+function getSyncDelta_(sinceRevision, requestedSessionIDs) {
+  const properties = PropertiesService.getScriptProperties();
+  if (!trackerSyncTriggersInstalled_() ||
+      !Number.isInteger(sinceRevision) ||
+      sinceRevision < 0) {
+    return null;
+  }
+  const changesSheet = getOrCreateSyncChangesSheet_();
+  const currentRevision = getSyncRevision_(changesSheet);
+  if (sinceRevision > currentRevision ||
+      currentRevision - sinceRevision > MAX_SYNC_DELTA_EVENTS) {
+    return null;
+  }
+  const changeCount = currentRevision - sinceRevision;
+  const changes = changeCount === 0
+    ? []
+    : changesSheet.getRange(
+      sinceRevision + 2,
+      1,
+      changeCount,
+      SYNC_CHANGES_HEADERS.length
+    ).getValues();
+  const changedSessions = new Map();
+  changes.forEach(function (row, index) {
+    if (Number(row[0]) !== sinceRevision + index + 1 || row[3] === 'full') {
+      changedSessions.clear();
+      return;
+    }
+    changedSessions.set(String(row[2]), String(row[3]));
+  });
+  if (changes.some(function (row, index) {
+    return Number(row[0]) !== sinceRevision + index + 1 || row[3] === 'full';
+  })) {
+    return null;
+  }
+
+  const deletedSessionIDs = [];
+  const changedSessionIDs = [];
+  for (const [sessionID, type] of changedSessions.entries()) {
+    if (type === 'delete') {
+      deletedSessionIDs.push(sessionID);
+    } else if (type === 'upsert') {
+      changedSessionIDs.push(sessionID);
+    } else {
+      return null;
+    }
+  }
+  const activeSessionID = properties.getProperty(ACTIVE_SESSION_ID_KEY);
+  const requestedIDs = Array.isArray(requestedSessionIDs)
+    ? requestedSessionIDs.map(String).filter(Boolean)
+    : [];
+  requestedIDs.forEach(validateSessionId_);
+  const idsToRead = Array.from(new Set(
+    changedSessionIDs.concat(requestedIDs, activeSessionID || [])
+  ));
+  const sessionsSheet = getSessionsSheetForDelta_();
+  const segmentsSheet = getSessionSegmentsSheetForDelta_();
+  if (!sessionsSheet || !segmentsSheet) {
+    return null;
+  }
+  const segments = readSessionSegments_(segmentsSheet, idsToRead);
+  const records = readSessionRecords_(sessionsSheet, segments, idsToRead);
+  const recordsByID = new Map(records.map(function (record) {
+    return [String(record.id), record];
+  }));
+  if (changedSessionIDs.some(function (sessionID) {
+    return !recordsByID.has(sessionID);
+  }) || records.some(function (record) {
+    return sessionSegmentsFor_(segments, String(record.id)).length === 0;
+  })) {
+    return null;
+  }
+  if (activeSessionID &&
+      (!recordsByID.has(activeSessionID) ||
+       recordsByID.get(activeSessionID).status !== 'Active')) {
+    return null;
+  }
+  const sessions = records.map(function (record) {
+    return toSessionObject_(
+      record,
+      sessionSegmentsFor_(segments, String(record.id))
+    );
+  });
+  const activeSession = activeSessionID
+    ? sessions.find(function (session) { return session.id === activeSessionID; }) || null
+    : null;
+  const categories = getConfiguredCategories_();
+  return {
+    isFullSnapshot: false,
+    sessions: sessions,
+    deletedSessionIDs: deletedSessionIDs,
+    activeSession: activeSession,
+    categories: categories,
+    sleepRecords: readSleepRecords_(),
+    productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
+    unproductiveCategories: UNPRODUCTIVE_CATEGORIES.slice(),
+    personalCategories: getPersonalCategories_(
+      readSessionCategoryValues_(sessionsSheet),
+      categories
+    ),
+    serverTime: new Date().toISOString(),
+    syncRevision: currentRevision
+  };
+}
+
+function getSessionsSheetForDelta_() {
+  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID)
+    .getSheetByName(SESSIONS_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 1) {
+    return null;
+  }
+  const headers = sheet.getRange(1, 1, 1, SESSION_HEADERS.length).getValues()[0];
+  return SESSION_HEADERS.every(function (header, index) {
+    return headers[index] === header;
+  }) ? sheet : null;
+}
+
+function getSessionSegmentsSheetForDelta_() {
+  const sheet = SpreadsheetApp.openById(SPREADSHEET_ID)
+    .getSheetByName(SESSION_SEGMENTS_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 1) {
+    return null;
+  }
+  const headers = sheet.getRange(1, 1, 1, SESSION_SEGMENTS_HEADERS.length).getValues()[0];
+  return SESSION_SEGMENTS_HEADERS.every(function (header, index) {
+    return headers[index] === header;
+  }) ? sheet : null;
+}
+
+function readSessionCategoryValues_(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return [];
+  }
+  return sheet.getRange(2, 3, lastRow - 1, 1).getValues().map(function (row) {
+    return { category: row[0] };
+  });
+}
+
+function getTimerAppData_(sinceRevision, requestedSessionIDs) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
 
   try {
+    const delta = getSyncDelta_(sinceRevision, requestedSessionIDs);
+    if (delta) {
+      return delta;
+    }
     const sessionsSheet = getSessionsSheet_();
     const segmentsSheet = getSessionSegmentsSheet_();
     backfillSessionSegments_(sessionsSheet, segmentsSheet);
@@ -287,16 +594,26 @@ function getTimerAppData_() {
     if (activeSessions.length > 1) {
       throw new Error('The Sessions sheet contains more than one active session.');
     }
+    const properties = PropertiesService.getScriptProperties();
+    if (activeSessions.length === 1) {
+      properties.setProperty(ACTIVE_SESSION_ID_KEY, activeSessions[0].id);
+    } else {
+      properties.deleteProperty(ACTIVE_SESSION_ID_KEY);
+    }
+    const syncChangesSheet = getOrCreateSyncChangesSheet_();
 
     return {
+      isFullSnapshot: true,
       sessions: sessions,
+      deletedSessionIDs: [],
       activeSession: activeSessions.length === 1 ? activeSessions[0] : null,
       categories: categories,
       sleepRecords: readSleepRecords_(),
       productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
       unproductiveCategories: UNPRODUCTIVE_CATEGORIES.slice(),
       personalCategories: getPersonalCategories_(sessionRecords, categories),
-      serverTime: new Date().toISOString()
+      serverTime: new Date().toISOString(),
+      syncRevision: getSyncRevision_(syncChangesSheet)
     };
   } finally {
     lock.releaseLock();
@@ -336,6 +653,7 @@ function pauseSession_(sessionId, requestedPauseTime) {
     sessionsSheet.getRange(record.rowNumber, 6).setValue(elapsedMilliseconds / 60000);
     sessionsSheet.getRange(record.rowNumber, 6).setNumberFormat('0.00');
     SpreadsheetApp.flush();
+    recordSessionSyncChange_(sessionId, 'Paused');
 
     return toSessionObject_(Object.assign({}, record, {
       durationMinutes: elapsedMilliseconds / 60000,
@@ -390,6 +708,7 @@ function resumeSession_(sessionId, requestedResumeTime) {
     segmentsSheet.getRange(segmentRow, 3).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sessionsSheet.getRange(record.rowNumber, 5, 1, 3).setValues([['', '', record.date]]);
     SpreadsheetApp.flush();
+    recordSessionSyncChange_(sessionId, 'Active');
 
     const resumedRecord = Object.assign({}, record, {
       endTime: '',
@@ -500,6 +819,7 @@ function importCompletedSession_(payload) {
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     sessionsSheet.getRange(row, 6).setNumberFormat('0.00');
     sessionsSheet.getRange(row, 7).setNumberFormat('yyyy-mm-dd');
+    sessionsSheet.getRange(row, 17, 1, 2).setNumberFormat('0');
     writeSessionCalculatedFormulas_(sessionsSheet, row, 1);
 
     const firstSegmentRow = segmentsSheet.getLastRow() + 1;
@@ -511,6 +831,7 @@ function importCompletedSession_(payload) {
     segmentsSheet.getRange(firstSegmentRow, 3, importedSegments.length, 2)
       .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
     SpreadsheetApp.flush();
+    recordSessionSyncChange_(sessionId, 'Completed');
 
     const imported = {
       rowNumber: row,
@@ -667,8 +988,12 @@ function getSessionSegmentsSheet_(skipNormalization) {
     sheet.hideSheet();
   }
   if (!skipNormalization && lastRow > 1) {
-    sheet.getRange(2, 3, lastRow - 1, 2)
-      .setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
+    setNumberFormatOnce_(
+      sheet,
+      sheet.getRange(2, 3, lastRow - 1, 2),
+      'yyyy-mm-dd h:mm:ss AM/PM',
+      'session-segment-date-time'
+    );
   }
   return sheet;
 }
@@ -707,17 +1032,41 @@ function backfillSessionSegments_(sessionsSheet, segmentsSheet) {
   SpreadsheetApp.flush();
 }
 
-function readSessionSegments_(sheet) {
+function readSessionSegments_(sheet, requestedSessionIDs) {
   const segmentsSheet = sheet || getSessionSegmentsSheet_();
   const lastRow = segmentsSheet.getLastRow();
   if (lastRow < 2) {
     return [];
   }
-  return segmentsSheet.getRange(2, 1, lastRow - 1, SESSION_SEGMENTS_HEADERS.length)
-    .getValues()
-    .map(function (values, index) {
-      return { values: values, rowNumber: index + 2 };
-    })
+  let rows;
+  if (Array.isArray(requestedSessionIDs)) {
+    const idRange = segmentsSheet.getRange(2, 1, lastRow - 1, 1);
+    rows = requestedSessionIDs.reduce(function (matches, sessionId) {
+      idRange.createTextFinder(String(sessionId))
+        .matchEntireCell(true)
+        .findAll()
+        .forEach(function (match) {
+          const rowNumber = match.getRow();
+          matches.push({
+            rowNumber: rowNumber,
+            values: segmentsSheet.getRange(
+              rowNumber,
+              1,
+              1,
+              SESSION_SEGMENTS_HEADERS.length
+            ).getValues()[0]
+          });
+        });
+      return matches;
+    }, []);
+  } else {
+    rows = segmentsSheet.getRange(2, 1, lastRow - 1, SESSION_SEGMENTS_HEADERS.length)
+      .getValues()
+      .map(function (values, index) {
+        return { values: values, rowNumber: index + 2 };
+      });
+  }
+  return rows
     .filter(function (row) {
       return row.values[0] !== '' && row.values[0] !== null;
     })
