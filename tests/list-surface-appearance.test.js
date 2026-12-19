@@ -15,6 +15,14 @@ assert.match(source, /UICollectionView\.appearance\(\)\.backgroundColor = \.blac
 assert.match(source, /UICollectionViewCell\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(
   source,
+  /UICollectionView\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+);
+assert.match(
+  source,
+  /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+);
+assert.match(
+  source,
   /UICollectionReusableView\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.black/
 );
 assert.match(
@@ -22,10 +30,18 @@ assert.match(
   /UICollectionViewListCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.black/
 );
 assert.match(source, /struct ListSurfaceResolver: UIViewRepresentable/);
-assert.match(source, /private func applyListSurface\(to view: UIView, insideCollection: Bool\)/);
+assert.match(
+  source,
+  /private func applyListSurface\(\s*to view: UIView,\s*insideCollection: Bool,\s*insideDatePicker: Bool\s*\)/
+);
+assert.match(source, /view is UIDatePicker \|\| view is UICalendarView/);
+assert.match(
+  source,
+  /let surfaceColor: UIColor = isInsideDatePicker\s*\? \.tertiarySystemGroupedBackground\s*:\s*\.black/
+);
 assert.match(source, /tableCell\.backgroundConfiguration = \.clear\(\)/);
 assert.match(source, /collectionCell\.backgroundConfiguration = \.clear\(\)/);
-assert.match(source, /visualEffectView\.effect = nil/);
+assert.match(source, /if !isInsideDatePicker \{\s*visualEffectView\.effect = nil/);
 assert.match(source, /view\.subviews\.forEach/);
 
 const timerSource = fs.readFileSync(

@@ -20,7 +20,7 @@ const recentSessionsSource = timerSource.slice(recentSessionsStart, recentSessio
 assert.ok(recentSessionsStart >= 0);
 assert.ok(recentSessionsEnd > recentSessionsStart);
 assert.match(recentSessionsSource, /backgroundColor: TrackerTheme\.surface/);
-assert.match(dashboardSource, /backgroundColor: Color = TrackerTheme\.cardSurface/);
+assert.match(dashboardSource, /backgroundColor: Color = TrackerTheme\.metricCardSurface/);
 assert.match(
   dashboardSource,
   /\.background\(\s*backgroundColor,\s*in: RoundedRectangle/

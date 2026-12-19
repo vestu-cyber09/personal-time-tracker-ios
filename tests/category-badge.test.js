@@ -23,6 +23,13 @@ assert.match(dashboardSource, /font: \.subheadline\.weight\(\.semibold\)/);
 assert.match(timerSource, /font: \.headline/);
 assert.match(timerSource, /private var categoryPickerRow: some View/);
 assert.match(timerSource, /private var categoryOptionsMenu: some View/);
+assert.match(timerSource, /private let categoryMenuRowHeight: CGFloat = 48/);
+assert.match(timerSource, /let menuWidth = min\(250, max\(0, containerSize\.width - 32\)\)/);
+const categoryMenuStart = timerSource.indexOf('private var categoryOptionsMenu: some View');
+const categoryMenuEnd = timerSource.indexOf('private var recentSessions:', categoryMenuStart);
+const categoryMenuSource = timerSource.slice(categoryMenuStart, categoryMenuEnd);
+assert.match(categoryMenuSource, /\.frame\(height: categoryMenuRowHeight, alignment: \.leading\)/);
+assert.match(categoryMenuSource, /\.fixedSize\(horizontal: false, vertical: true\)/);
 assert.match(timerSource, /TrackerTheme\.categoryMenuSurface/);
 assert.match(
   timerSource,

@@ -49,9 +49,14 @@ assert.ok(sessionCardStart >= 0);
 assert.doesNotMatch(sessionCardSource, /\.background\(/);
 assert.match(source, /if index < taskSessions\.count - 1 \{\s*Divider\(\)/);
 assert.match(sessionMetricCardSource, /\.background\(backgroundColor, in: RoundedRectangle/);
-assert.match(sessionMetricCardSource, /var backgroundColor: Color = TrackerTheme\.cardSurface/);
+assert.match(sessionMetricCardSource, /var backgroundColor: Color = TrackerTheme\.metricCardSurface/);
 assert.match(sessionMetricCardSource, /var valueColor: Color = \.primary/);
 assert.match(themeSource, /static let cardSurface = surface/);
+assert.match(
+  themeSource,
+  /static let metricCardSurface = Color\(red: 0\.13, green: 0\.13, blue: 0\.145\)/
+);
+assert.match(source, /private let metricCardBackground = TrackerTheme\.metricCardSurface/);
 assert.match(source, /\.background\(\s*TrackerTheme\.cardSurface,\s*in: RoundedRectangle/);
 assert.match(source, /return estimates\.reduce\(0, \+\)/);
 assert.match(estimateDifferenceSource, /session\.elapsed\(at: metricDate\) - estimate/);

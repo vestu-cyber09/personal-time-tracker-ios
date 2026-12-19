@@ -376,6 +376,7 @@ struct TimerView: View {
     @State private var activity = ""
     @State private var category = ActivityCategory.business.rawValue
     @State private var isCategoryMenuPresented = false
+    private let categoryMenuRowHeight: CGFloat = 48
     @State private var timerMode = SessionTimerMode.stopwatch
     @State private var estimateHours = 0
     @State private var estimateMinutes = 0
@@ -563,7 +564,7 @@ struct TimerView: View {
                             TimelineView(
                                 .periodic(
                                     from: .now,
-                                    by: activeSession.timerMode == .stopwatch ? 0.01 : 1
+                                    by: activeSession.timerMode == .stopwatch ? 0.1 : 1
                                 )
                             ) { context in
                                 let sessionElapsed = activeSession.elapsed(at: context.date)
@@ -1168,9 +1169,9 @@ struct TimerView: View {
         rowFrame: CGRect,
         containerSize: CGSize
     ) -> some View {
-        let menuWidth = min(280, max(0, containerSize.width - 32))
+        let menuWidth = min(250, max(0, containerSize.width - 32))
         let menuHeight =
-            CGFloat(store.categories.count) * 48 +
+            CGFloat(store.categories.count) * categoryMenuRowHeight +
             CGFloat(max(store.categories.count - 1, 0)) * 0.5 + 12
         let minCenterX = menuWidth / 2 + 16
         let maxCenterX = containerSize.width - minCenterX
@@ -1222,7 +1223,8 @@ struct TimerView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: categoryMenuRowHeight, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1236,6 +1238,7 @@ struct TimerView: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 6)
         .background(
             TrackerTheme.categoryMenuSurface,

@@ -24,7 +24,19 @@ assert.match(
 );
 assert.match(
   dashboard,
-  /private func dominantActivityCategory\(on day: DateInterval\) -> String\? \{[\s\S]*caseInsensitiveCompare\("Sleep"\) != \.orderedSame[\s\S]*TrackerCalendar\.seconds\(for: session, in: day, now: now\)[\s\S]*lhs\.seconds > rhs\.seconds[\s\S]*\.first\?\.category/
+  /private func dominantActivityCategory\(on day: DateInterval\) -> String\? \{\s*dominantActivityCategory\(in: allSessions, on: day, now: now\)/
+);
+const dominantCategorySignature = source.indexOf('in sessions: [TrackedSession]');
+const dominantCategoryStart = source.lastIndexOf(
+  'private func dominantActivityCategory(',
+  dominantCategorySignature
+);
+const dominantCategoryEnd = source.indexOf('private struct HourCategoryTotal:', dominantCategoryStart);
+assert.notEqual(dominantCategoryStart, -1, 'Shared dominant-category helper should exist.');
+const dominantCategoryHelper = source.slice(dominantCategoryStart, dominantCategoryEnd);
+assert.match(
+  dominantCategoryHelper,
+  /caseInsensitiveCompare\("Sleep"\) != \.orderedSame[\s\S]*TrackerCalendar\.seconds\(for: session, in: day, now: now\)[\s\S]*lhs\.seconds > rhs\.seconds[\s\S]*\.first\?\.category/
 );
 assert.match(
   dashboard,
@@ -32,11 +44,19 @@ assert.match(
 );
 assert.match(
   dashboard,
-  /Section\("Daily activity timeline"\) \{\s*if filteredTimelineSessions\.isEmpty/
+  /Section \{\s*if filteredTimelineSessions\.isEmpty[\s\S]*TrackerSectionHeader\(title: "Daily activity timeline"\)/
 );
 assert.match(
   dashboard,
   /private var filteredTimelineSessions: \[TrackedSession\] \{\s*filteredSessions\.filter[\s\S]*session\.category == selectedCategoryID/
+);
+assert.match(
+  dashboard,
+  /private var averageTrackedSeconds: TimeInterval \{\s*guard !selectedDays\.isEmpty else \{ return 0 \}\s*return totalSeconds \/ Double\(selectedDays\.count\)/
+);
+assert.match(
+  dashboard,
+  /metricRow\(\s*"Average tracked time",\s*value: TrackerCalendar\.formatDuration\(averageTrackedSeconds\)\s*\)/
 );
 assert.match(
   dashboard,
@@ -52,7 +72,7 @@ const dailyChartEnd = source.indexOf('private struct DailyTimeChartDetailView: V
 const dailyChart = source.slice(dailyChartStart, dailyChartEnd);
 assert.match(
   dailyChart,
-  /item\.dominantCategory\.map\(TrackerPalette\.categoryColor\)[\s\S]*\?\? TrackerTheme\.accent/
+  /barColor[\s\S]*item\.dominantCategory\.map\(TrackerPalette\.categoryColor\)[\s\S]*\?\? TrackerTheme\.accent/
 );
 assert.equal((dailyChart.match(/\.foregroundStyle\(color\)/g) || []).length, 2);
 

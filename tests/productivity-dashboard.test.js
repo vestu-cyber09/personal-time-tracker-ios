@@ -16,12 +16,44 @@ assert.match(
   /\.refreshable \{ await store\.synchronize\(\) \}\s*\.scrollContentBackground/
 );
 
+const sectionHeaderStart = source.indexOf('private struct TrackerSectionHeader: View {');
+const sectionHeaderEnd = source.indexOf('extension View {', sectionHeaderStart);
+const sectionHeader = source.slice(sectionHeaderStart, sectionHeaderEnd);
+assert.match(sectionHeader, /\.font\(\.headline\)/);
+assert.match(sectionHeader, /\.background\(TrackerTheme\.surface\)/);
+assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);
+assert.match(sectionHeader, /\.accessibilityAddTraits\(\.isHeader\)/);
+for (const title of [
+  'Summary',
+  'Time by category',
+  'Daily time',
+  'Daily activity timeline',
+  'Productivity',
+  'AVERAGE DAILY TIME',
+  'SLEEP OVERVIEW',
+  'SLEEP HISTORY',
+  'RECENT SLEEP RECORDS',
+  'Daily average',
+  'Average by activity'
+]) {
+  assert.ok(source.includes(`TrackerSectionHeader(title: "${title}")`));
+}
+
 function dashboardSection(start, end) {
   const startIndex = dashboard.indexOf(start);
   const endIndex = dashboard.indexOf(end, startIndex);
   assert.notEqual(startIndex, -1, `${start} should be defined.`);
   assert.notEqual(endIndex, -1, `${end} should follow ${start}.`);
   return dashboard.slice(startIndex, endIndex);
+}
+
+function dashboardSectionByHeader(title) {
+  const header = `TrackerSectionHeader(title: "${title}")`;
+  const headerIndex = dashboard.indexOf(header);
+  const startIndex = dashboard.lastIndexOf('Section {', headerIndex);
+  assert.notEqual(headerIndex, -1, `${header} should be defined.`);
+  assert.notEqual(startIndex, -1, `Section for ${header} should be defined.`);
+  return dashboard.slice(startIndex, headerIndex);
 }
 
 const categoryTotals = dashboardSection('private var categoryTotals:', 'private var productiveSeconds:');
@@ -67,10 +99,10 @@ const averages = dashboardSection('private var averageDailyTimeSummary:', 'var b
 assert.match(averages, /let dayCount = selectedDays\.count/);
 assert.match(averages, /classificationTotals\.map/);
 assert.match(averages, /max\(0, periodSeconds - distributionDenominator\)/);
-assert.match(dashboard, /Section\("AVERAGE DAILY TIME"\)/);
+assert.match(dashboard, /TrackerSectionHeader\(title: "AVERAGE DAILY TIME"\)/);
 assert.doesNotMatch(dashboard, /AVERAGE DAILY PRODUCTIVE TIME/);
 
-const summarySection = dashboardSection('Section("Summary")', 'Section("Productivity")');
+const summarySection = dashboardSectionByHeader("Summary");
 assert.match(
   summarySection,
   /metricRow\(\s*"Tracked time",\s*value: TrackerCalendar\.formatDuration\(distributionDenominator\)\s*\)/
@@ -130,29 +162,49 @@ assert.match(detailDestination, /case category\(String/);
 assert.match(detailDestination, /return \.classification\(classification\)/);
 assert.match(detailDestination, /return \.category\(category\)/);
 
-const averageSection = dashboardSection(
-  'Section("AVERAGE DAILY TIME")',
-  '.listSectionBackground(TrackerTheme.surface)'
-);
+const averageSection = dashboardSectionByHeader("AVERAGE DAILY TIME");
 assert.match(averageSection, /Button\s*\{/);
 assert.match(averageSection, /ForEach\(TrackedTimeClassification\.allCases, id: \\.self\)/);
 assert.match(averageSection, /metricRow\(\s*classification\.rawValue/);
 assert.match(averageSection, /metricRow\(\s*"Untracked"/);
 assert.match(averageSection, /averageDailyTimeSummary\.dayCount/);
+assert.match(averageSection, /presentedSheet = \.average\(\s*classification: classification/);
+assert.match(averageSection, /classificationTotals\s*\.first \{ \$0\.classification == classification \}\?\s*\.categories/);
+assert.doesNotMatch(averageSection, /categoryTotals\s*\.filter/);
+assert.match(averageSection, /classification: nil/);
 assert.doesNotMatch(averageSection, /NavigationLink|chevron\.right/);
 assert.match(dashboard, /\.sheet\(item: \$presentedSheet\)/);
-assert.match(dashboard, /AverageDailyProductiveDetailSheet\(/);
+assert.match(dashboard, /AverageDailyTimeDetailSheet\(/);
 assert.doesNotMatch(dashboard, /case \.activity\(category:/);
 
-const productivitySection = dashboardSection(
-  'Section("Productivity")',
-  'Section("AVERAGE DAILY TIME")'
-);
+const productivitySection = dashboardSectionByHeader("Productivity");
 assert.match(productivitySection, /ForEach\(classificationTotals\)/);
+
+const dailyChartSection = dashboardSection(
+  'if dailyChartTotals.isEmpty',
+  'if let averageDailyTimeSummary'
+);
+assert.match(dailyChartSection, /DailyTimeChartView\(/);
+assert.match(dailyChartSection, /totals: dailyChartTotals/);
+assert.match(dailyChartSection, /barColor: nil/);
+assert.match(dailyChartSection, /onSelectDay: showProductivityDay\(for:\)/);
+assert.match(dashboard, /selectedClassificationTotal\?\.classification \?\? \.productive/);
+assert.match(dashboard, /TrackedTimeClassification\.forCategory\(\$0\.category\) == dailyChartClassification/);
+assert.match(
+  dashboard,
+  /dominantCategory: dominantActivityCategory\(\s*in: dailyChartSessions,\s*on: day,\s*now: now,\s*includesSleep: true/
+);
+assert.match(dashboard, /selectedProductivityDayClassification = dailyChartClassification/);
+assert.match(
+  dashboard,
+  /sessions: allSessions\.filter \{\s*TrackedTimeClassification\.forCategory\(\$0\.category\) ==\s*selectedProductivityDayClassification/
+);
+assert.match(dashboard, /summaryLabel:\s*"\\\(selectedProductivityDayClassification\.rawValue\) time"/);
+assert.match(dashboard, /private func showProductivityDay\(for date: Date\)/);
 
 const selectedBreakdown = dashboardSection(
   'if let selectedClassificationTotal',
-  'Section("AVERAGE DAILY TIME")'
+  'TrackerSectionHeader(title: "AVERAGE DAILY TIME")'
 );
 assert.doesNotMatch(selectedBreakdown, /selectedClassificationTotal\.classification == \.productive/);
 assert.match(selectedBreakdown, /classificationActivitiesSection\(selectedClassificationTotal\)/);
@@ -162,17 +214,26 @@ const detailPage = dashboardSection('private func detailPage(', 'private func se
 assert.match(detailPage, /percentageBaseSeconds: percentageBaseSeconds \?\? productiveSeconds/);
 
 const detailViewStart = source.indexOf('private struct ProductivityDetailView: View {');
-const detailViewEnd = source.indexOf('private func metricRow(', detailViewStart);
+const detailViewEnd = source.indexOf('private struct SubtleNavigationPressStyle:', detailViewStart);
 assert.notEqual(detailViewStart, -1, 'Productivity detail view should exist.');
-assert.notEqual(detailViewEnd, -1, 'Detail metric row should follow the detail view.');
+assert.notEqual(detailViewEnd, -1, 'Productivity detail view should end before the press style.');
 const detailView = source.slice(detailViewStart, detailViewEnd);
 assert.match(detailView, /private var classificationCategories:/);
 assert.match(detailView, /private var classificationCategoryTotals:/);
 assert.match(detailView, /if filter\.isClassification/);
-assert.match(detailView, /Section\("\\\(title\) breakdown"\)/);
+assert.match(detailView, /case \.unproductive:\s*configuredCategories = store\.unproductiveCategories/);
+assert.match(detailView, /TrackerSectionHeader\(title: "\\\(title\) breakdown"\)/);
 assert.match(detailView, /Chart\(classificationCategoryTotals\)/);
-assert.match(detailView, /Chart\(dailyTotals\)/);
-assert.match(detailView, /Section\("All \\\(title\.lowercased\(\)\) sessions"\)/);
+assert.match(detailView, /DailyTimeChartView\(\s*totals: dailyTotals/);
+assert.match(detailView, /onSelectDay: showDailyDetail\(for:\)/);
+assert.match(detailView, /ForEach\(dailyTotals\.reversed\(\)\)/);
+assert.match(detailView, /private func showDailyDetail\(for date: Date\)/);
+assert.match(detailView, /sessions: sessionRecords\.map\(\\\.session\)/);
+assert.match(detailView, /summaryLabel: "\\\(title\) time"/);
+assert.match(
+  detailView,
+  /TrackerSectionHeader\(title: "All \\\(title\.lowercased\(\)\) sessions"\)/
+);
 assert.match(detailView, /\.navigationTitle\(title\)/);
 assert.doesNotMatch(detailView, /isProductiveClassification|productiveCategoryTotals/);
 
@@ -184,19 +245,28 @@ assert.match(selectedDetails, /of tracked time/);
 assert.match(selectedDetails, /of total time/);
 assert.match(selectedDetails, /distributionPeriodPercentage\(item\.seconds\)/);
 
+const donutChartStart = source.indexOf('private struct DonutDistributionChart: View {');
+const donutChartEnd = source.indexOf('private struct TrackerEmptyState:', donutChartStart);
+assert.notEqual(donutChartStart, -1, 'Shared category donut chart should exist.');
+const donutChart = source.slice(donutChartStart, donutChartEnd);
+assert.match(donutChart, /Text\(selectedSlice\.name\)[\s\S]*foregroundStyle\(selectedSlice\.color\)/);
+
 const selectedPeriodPercentage = dashboardSection(
   'private func distributionPeriodPercentage(',
   'private func metricRow('
 );
 assert.match(selectedPeriodPercentage, /seconds \/ periodSeconds \* 100/);
 
-const averageSheetStart = source.indexOf('private struct AverageDailyProductiveDetailSheet: View {');
+const averageSheetStart = source.indexOf('private struct AverageDailyTimeDetailSheet: View {');
 const averageSheetEnd = source.indexOf('private enum ProductivityDetailFilter {', averageSheetStart);
 assert.notEqual(averageSheetStart, -1, 'Average detail sheet should exist.');
 assert.notEqual(averageSheetEnd, -1, 'Productivity detail filter should follow the average sheet.');
 const averageSheet = source.slice(averageSheetStart, averageSheetEnd);
+assert.match(averageSheet, /classification\?\.rawValue \?\? "Untracked"/);
+assert.match(averageSheet, /"\\\(classificationName\) time"/);
 assert.match(averageSheet, /Chart\(categoryAverages\)/);
 assert.match(averageSheet, /ForEach\(categoryAverages\)/);
+assert.match(averageSheet, /Untracked time is the part of the selected period/);
 
 const analyticsDashboardStart = source.indexOf('struct SleepTrackerView: View {');
 const sleepFormStart = source.indexOf('private var sleepForm: some View {', analyticsDashboardStart);

@@ -7,28 +7,27 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(source, /compactLeading: \{\s*compactAppIcon\(\)/);
-assert.match(source, /minimal: \{\s*compactAppIcon\(\)/);
-assert.match(source, /private func compactAppIcon\(\) -> some View \{[\s\S]*?Image\("TruthLogo"\)/);
-assert.match(source, /\.renderingMode\(\.template\)/);
-assert.match(source, /\.foregroundStyle\(Color\.white\)/);
+assert.match(source, /compactLeading: \{\s*compactTimerModeIcon\(for: context\.state\)/);
+assert.match(source, /minimal: \{\s*compactTimerModeIcon\(for: context\.state\)/);
+assert.match(
+  source,
+  /private func compactTimerModeIcon\([\s\S]*?TimerModeIcon\(\s*mode: state\.timerDurationSeconds == nil \? \.stopwatch : \.timer/
+);
+assert.doesNotMatch(source, /TruthLogo|compactAppIcon/);
 assert.match(source, /static let compactTimeColumnWidth: CGFloat = 44/);
 
-const logoAssetDirectory = path.join(
-  __dirname,
-  '..',
-  'ios',
-  'Widget',
-  'Assets.xcassets',
-  'TruthLogo.imageset'
+const project = fs.readFileSync(path.join(__dirname, '..', 'ios', 'project.yml'), 'utf8');
+assert.match(project, /Shared\/TimerModeIcon\.swift/);
+assert.match(project, /Widget\/Assets\.xcassets/);
+
+const timerStore = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TimerStore.swift'),
+  'utf8'
 );
-const logoContents = JSON.parse(
-  fs.readFileSync(path.join(logoAssetDirectory, 'Contents.json'), 'utf8')
+assert.match(timerStore, /if timerMode == \.timer && \(estimatedDurationSeconds \?\? 0\) < 1/);
+assert.match(
+  timerStore,
+  /let timerDurationSeconds = session\.timerMode == \.timer\s*\?\s*session\.estimatedDurationSeconds\.map/
 );
-assert.equal(logoContents.images[0].filename, 'TruthLogo.png');
-assert.equal(fs.existsSync(path.join(logoAssetDirectory, 'TruthLogo.png')), true);
-const logoPNG = fs.readFileSync(path.join(logoAssetDirectory, 'TruthLogo.png'));
-assert.equal(logoPNG.readUInt32BE(16), 1024);
-assert.equal(logoPNG[25], 6);
 
 console.log('Dynamic Island layout tests passed.');

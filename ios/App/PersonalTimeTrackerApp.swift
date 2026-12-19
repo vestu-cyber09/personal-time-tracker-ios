@@ -19,15 +19,30 @@ struct PersonalTimeTrackerApp: App {
         UITableViewHeaderFooterView.appearance().backgroundColor = .black
         UICollectionView.appearance().backgroundColor = .black
         UICollectionViewCell.appearance().backgroundColor = .black
+        UICollectionView.appearance(
+            whenContainedInInstancesOf: [UIDatePicker.self]
+        ).backgroundColor = .tertiarySystemGroupedBackground
+        UICollectionViewCell.appearance(
+            whenContainedInInstancesOf: [UIDatePicker.self]
+        ).backgroundColor = .tertiarySystemGroupedBackground
         UICollectionReusableView.appearance(
             whenContainedInInstancesOf: [UICollectionView.self]
         ).backgroundColor = .black
+        UICollectionReusableView.appearance(
+            whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
+        ).backgroundColor = .tertiarySystemGroupedBackground
         UICollectionViewListCell.appearance(
             whenContainedInInstancesOf: [UICollectionView.self]
         ).backgroundColor = .black
+        UICollectionViewListCell.appearance(
+            whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
+        ).backgroundColor = .tertiarySystemGroupedBackground
         UIVisualEffectView.appearance(
             whenContainedInInstancesOf: [UICollectionView.self]
         ).backgroundColor = .black
+        UIVisualEffectView.appearance(
+            whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
+        ).backgroundColor = .tertiarySystemGroupedBackground
         UIVisualEffectView.appearance(
             whenContainedInInstancesOf: [UITableView.self]
         ).backgroundColor = .black
@@ -62,39 +77,51 @@ struct PersonalTimeTrackerApp: App {
 
         func applyListSurface() {
             guard let window else { return }
-            applyListSurface(to: window, insideCollection: false)
+            applyListSurface(to: window, insideCollection: false, insideDatePicker: false)
         }
 
-        private func applyListSurface(to view: UIView, insideCollection: Bool) {
+        private func applyListSurface(
+            to view: UIView,
+            insideCollection: Bool,
+            insideDatePicker: Bool
+        ) {
+            let isDatePicker = view is UIDatePicker || view is UICalendarView
+            let isInsideDatePicker = insideDatePicker || isDatePicker
+            let surfaceColor: UIColor = isInsideDatePicker
+                ? .tertiarySystemGroupedBackground
+                : .black
             let isCollection = view is UICollectionView || view is UITableView
             if isCollection {
-                view.backgroundColor = .black
+                view.backgroundColor = surfaceColor
             }
             if insideCollection {
                 if let tableCell = view as? UITableViewCell {
-                    tableCell.backgroundColor = .black
+                    tableCell.backgroundColor = surfaceColor
                     tableCell.backgroundConfiguration = .clear()
-                    tableCell.contentView.backgroundColor = .black
+                    tableCell.contentView.backgroundColor = surfaceColor
                 } else if let collectionCell = view as? UICollectionViewCell {
-                    collectionCell.backgroundColor = .black
+                    collectionCell.backgroundColor = surfaceColor
                     collectionCell.backgroundConfiguration = .clear()
-                    collectionCell.contentView.backgroundColor = .black
+                    collectionCell.contentView.backgroundColor = surfaceColor
                 } else if let header = view as? UITableViewHeaderFooterView {
-                    view.backgroundColor = .black
-                    header.backgroundView?.backgroundColor = .black
-                    header.contentView.backgroundColor = .black
+                    view.backgroundColor = surfaceColor
+                    header.backgroundView?.backgroundColor = surfaceColor
+                    header.contentView.backgroundColor = surfaceColor
                 } else if view is UICollectionReusableView {
-                    view.backgroundColor = .black
+                    view.backgroundColor = surfaceColor
                 }
                 if let visualEffectView = view as? UIVisualEffectView {
-                    visualEffectView.effect = nil
-                    visualEffectView.backgroundColor = .black
+                    if !isInsideDatePicker {
+                        visualEffectView.effect = nil
+                    }
+                    visualEffectView.backgroundColor = surfaceColor
                 }
             }
             view.subviews.forEach {
                 applyListSurface(
                     to: $0,
-                    insideCollection: insideCollection || isCollection
+                    insideCollection: insideCollection || isCollection,
+                    insideDatePicker: isInsideDatePicker
                 )
             }
         }

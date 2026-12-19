@@ -6,10 +6,11 @@ const source = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
   'utf8'
 );
-const sectionStart = source.indexOf('Section("Daily activity timeline")');
+const headerIndex = source.indexOf('TrackerSectionHeader(title: "Daily activity timeline")');
+const sectionStart = source.lastIndexOf('Section {', headerIndex);
 const sectionEnd = source.indexOf(
   '.listSectionBackground(TrackerTheme.surface)',
-  sectionStart
+  headerIndex
 );
 const sectionSource = source.slice(sectionStart, sectionEnd);
 
