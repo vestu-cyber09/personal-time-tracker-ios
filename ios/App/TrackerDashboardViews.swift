@@ -3433,7 +3433,6 @@ private struct ProductivityDashboardView: View {
                                         seconds: $0.seconds / Double(averageDailyTimeSummary.dayCount)
                                     )
                                 }
-                                )
                             presentedSheet = .average(
                                 classification: classification,
                                 averageSeconds: averageSeconds,
