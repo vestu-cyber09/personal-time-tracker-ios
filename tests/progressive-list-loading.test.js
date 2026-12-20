@@ -18,8 +18,17 @@ const appSources = [
 ].map(file => fs.readFileSync(path.join(root, file), 'utf8'));
 
 assert.match(progressiveSource, /static func indexed\(_ items: \[Item\]\)/);
-assert.match(progressiveSource, /func progressiveRowAppearance\(index _: Int\)/);
-assert.doesNotMatch(progressiveSource, /Task\.sleep|withAnimation|opacity\(isVisible/);
+assert.match(
+  progressiveSource,
+  /func progressiveRowAppearance\(\s*index: Int,\s*file: String = #fileID,\s*line: Int = #line/
+);
+assert.match(progressiveSource, /Task\.sleep/);
+assert.match(progressiveSource, /withAnimation/);
+assert.match(progressiveSource, /appearedRows = Set<ProgressiveRowAppearanceKey>/);
+assert.match(progressiveSource, /func reset\(\)/);
+assert.match(progressiveSource, /session\?\.hasAppeared\(file: file, line: line, index: index\)/);
+assert.match(progressiveSource, /revealedVisit == visit/);
+assert.match(progressiveSource, /key: appearanceKey/);
 assert.match(progressiveSource, /struct HistoryPageLoadingFooter/);
 assert.match(projectSource, /App\/ProgressiveRowAppearance\.swift/);
 for (const source of appSources) {
@@ -37,6 +46,22 @@ assert.match(
   appSources[1],
   /getTimerAppBootstrap|loadMoreSessionHistory/
 );
+assert.match(
+  appSources[1],
+  /private struct ProgressiveAppearanceCycle[\s\S]*mutating func beginVisit\(\)[\s\S]*session\.reset\(\)[\s\S]*visit \+= 1/
+);
+assert.match(
+  appSources[1],
+  /case \.session:\s*sessionAppearance\.beginVisit\(\)[\s\S]*case \.time:\s*timeAppearance\.beginVisit\(\)[\s\S]*case \.sleep:\s*sleepAppearance\.beginVisit\(\)[\s\S]*case \.settings:\s*settingsAppearance\.beginVisit\(\)/
+);
+assert.match(appSources[1], /progressiveRowAppearanceEnabled, selectedTab == \.session/);
+assert.match(appSources[1], /progressiveRowAppearanceEnabled, selectedTab == \.time/);
+assert.match(appSources[1], /progressiveRowAppearanceEnabled, selectedTab == \.sleep/);
+assert.match(appSources[1], /progressiveRowAppearanceEnabled, selectedTab == \.settings/);
+assert.match(appSources[1], /progressiveRowAppearanceVisit, sessionAppearance\.visit/);
+assert.match(appSources[1], /progressiveRowAppearanceVisit, timeAppearance\.visit/);
+assert.match(appSources[1], /progressiveRowAppearanceVisit, sleepAppearance\.visit/);
+assert.match(appSources[1], /progressiveRowAppearanceVisit, settingsAppearance\.visit/);
 assert.match(
   appSources[2],
   /loadMoreSleepHistory|loadMoreSessionHistory/

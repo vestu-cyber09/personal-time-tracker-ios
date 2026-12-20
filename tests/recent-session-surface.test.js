@@ -10,7 +10,17 @@ const dashboardSource = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
   'utf8'
 );
-const recentSessionsHeaderStart = timerSource.indexOf('Text("Recent sessions")');
+const deletedSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'RecentlyDeletedViews.swift'),
+  'utf8'
+);
+const sharedSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'ProgressiveRowAppearance.swift'),
+  'utf8'
+);
+const recentSessionsHeaderStart = timerSource.indexOf(
+  'TrackerSectionHeader(title: "Recent sessions")'
+);
 const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsHeaderStart);
 const recentSessionsEnd = timerSource.indexOf(
   '.listSectionBackground(TrackerTheme.surface)',
@@ -21,10 +31,17 @@ const recentSessionsSource = timerSource.slice(recentSessionsStart, recentSessio
 assert.ok(recentSessionsStart >= 0);
 assert.ok(recentSessionsHeaderStart > recentSessionsStart);
 assert.ok(recentSessionsEnd > recentSessionsStart);
+assert.match(recentSessionsSource, /TrackerSectionHeader\(title: "Recent sessions"\)/);
 assert.match(
-  recentSessionsSource,
-  /Text\("Recent sessions"\)\s*\.frame\(maxWidth: \.infinity, alignment: \.leading\)\s*\.background\(TrackerTheme\.surface\)/
+  sharedSource,
+  /struct TrackerSectionHeader: View[\s\S]*?\.background\(TrackerTheme\.surface\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/
 );
+assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
+assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);
+assert.match(deletedSource, /TrackerSectionHeader\(title: "Deleted sessions"\)/);
+for (const source of [timerSource, dashboardSource, deletedSource]) {
+  assert.doesNotMatch(source, /\bSection\(\s*(?:"|[A-Za-z])/);
+}
 assert.match(recentSessionsSource, /backgroundColor: TrackerTheme\.surface/);
 assert.match(dashboardSource, /backgroundColor: Color = TrackerTheme\.metricCardSurface/);
 assert.match(

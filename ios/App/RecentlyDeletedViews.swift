@@ -133,7 +133,7 @@ struct RecentlyDeletedView: View {
     var body: some View {
         List {
             if !dayCounts.isEmpty {
-                Section("Deleted sessions") {
+                Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Chart(dayCounts) { item in
                             BarMark(
@@ -197,11 +197,13 @@ struct RecentlyDeletedView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                } header: {
+                    TrackerSectionHeader(title: "Deleted sessions")
                 }
             }
 
             if selectedDay != nil {
-                Section("Deleted sessions by category") {
+                Section {
                     if selectedDayCategoryCounts.isEmpty {
                         Text("No deleted sessions for this day.")
                             .foregroundStyle(.secondary)
@@ -223,11 +225,13 @@ struct RecentlyDeletedView: View {
                         }
                         .frame(height: max(100, CGFloat(selectedDayCategoryCounts.count) * 34))
                     }
+                } header: {
+                    TrackerSectionHeader(title: "Deleted sessions by category")
                 }
             }
 
             if let loadError = store.recentlyDeletedLoadError {
-                Section("Tasks") {
+                Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(loadError, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
@@ -237,15 +241,19 @@ struct RecentlyDeletedView: View {
                         }
                         .font(.subheadline.weight(.semibold))
                     }
+                } header: {
+                    TrackerSectionHeader(title: "Tasks")
                 }
             } else if taskDayGroups.isEmpty {
-                Section("Tasks") {
+                Section {
                     if store.isLoadingRecentlyDeleted {
                         ProgressView("Loading deleted sessions…")
                     } else {
                         Text("No recently deleted sessions.")
                             .foregroundStyle(.secondary)
                     }
+                } header: {
+                    TrackerSectionHeader(title: "Tasks")
                 }
             } else {
                 ForEach(ProgressiveRowItem.indexed(taskDayGroups)) { dayGroupRow in
@@ -253,13 +261,15 @@ struct RecentlyDeletedView: View {
                     let taskOffset = taskDayGroups.prefix(dayGroupRow.index).reduce(0) {
                         $0 + $1.tasks.count
                     }
-                    Section(dayGroup.title) {
+                    Section {
                         ForEach(ProgressiveRowItem.indexed(dayGroup.tasks)) { indexedTask in
                             let task = indexedTask.item
                             taskRow(task)
                                 .disabled(store.isLoadingRecentlyDeleted)
                                 .progressiveRowAppearance(index: taskOffset + indexedTask.index)
                         }
+                    } header: {
+                        TrackerSectionHeader(title: dayGroup.title)
                     }
                 }
             }

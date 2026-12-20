@@ -166,21 +166,6 @@ struct SwipeToDeleteRow<Content: View>: View {
     }
 }
 
-private struct TrackerSectionHeader: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .font(.headline)
-            .foregroundStyle(.secondary)
-            .textCase(nil)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(TrackerTheme.surface)
-            .listRowBackground(TrackerTheme.surface)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 extension View {
     func listSectionBackground(_ color: Color) -> some View {
         listRowBackground(color)
@@ -1077,7 +1062,7 @@ private struct SleepCategoryDetailView: View {
 
     var body: some View {
         Form {
-            Section("Sleep summary") {
+            Section {
                 metricRow("Total sleep time", value: TrackerCalendar.formatDuration(totalSeconds))
                 metricRow("Percentage of tracked time", value: percentageOfTrackedTime)
                 metricRow("Sleep sessions", value: "\(visibleEntries.count)")
@@ -1094,9 +1079,11 @@ private struct SleepCategoryDetailView: View {
                     "Shortest sleep",
                     value: shortestSleep.map(TrackerCalendar.formatDuration) ?? "—"
                 )
+            } header: {
+                TrackerSectionHeader(title: "Sleep summary")
             }
 
-            Section("Sleep activity timeline") {
+            Section {
                 if totalSeconds == 0 {
                     TrackerEmptyState(
                         title: "No sleep",
@@ -1120,9 +1107,11 @@ private struct SleepCategoryDetailView: View {
                     .chartYAxis { TrackerCalendar.durationAxis() }
                     .frame(height: 190)
                 }
+            } header: {
+                TrackerSectionHeader(title: "Sleep activity timeline")
             }
 
-            Section("Sleep sessions") {
+            Section {
                 if visibleEntries.isEmpty {
                     Text("There are no sleep sessions in this date range.")
                         .foregroundStyle(.secondary)
@@ -1145,6 +1134,8 @@ private struct SleepCategoryDetailView: View {
                         .progressiveRowAppearance(index: row.index)
                     }
                 }
+            } header: {
+                TrackerSectionHeader(title: "Sleep sessions")
             }
         }
         .navigationTitle("Sleep")
@@ -1744,7 +1735,7 @@ private struct DailyTimeDetailView: View {
 
     var body: some View {
         List {
-            Section("Daily summary") {
+            Section {
                 HStack {
                     Text(summaryLabel)
                     Spacer()
@@ -1752,10 +1743,12 @@ private struct DailyTimeDetailView: View {
                         .fontWeight(.semibold)
                         .monospacedDigit()
                 }
+            } header: {
+                TrackerSectionHeader(title: "Daily summary")
             }
             .listSectionBackground(TrackerTheme.surface)
 
-            Section("Activity by time") {
+            Section {
                 if hourlyCategoryTotals.isEmpty {
                     TrackerEmptyState(
                         title: "No activity",
@@ -1844,10 +1837,12 @@ private struct DailyTimeDetailView: View {
                         }
                     }
                 }
+            } header: {
+                TrackerSectionHeader(title: "Activity by time")
             }
             .listSectionBackground(TrackerTheme.surface)
 
-            Section("All activity") {
+            Section {
                 if timelineItems.isEmpty {
                     TrackerEmptyState(
                         title: "No activity",
@@ -1866,6 +1861,8 @@ private struct DailyTimeDetailView: View {
                         .progressiveRowAppearance(index: row.index)
                     }
                 }
+            } header: {
+                TrackerSectionHeader(title: "All activity")
             }
             .listSectionBackground(TrackerTheme.surface)
         }
@@ -2361,7 +2358,7 @@ private struct DailyActivitySheet: View {
                     }
                 }
 
-                Section("Activity timeline") {
+                Section {
                     if items.isEmpty {
                         TrackerEmptyState(
                             title: "No activity",
@@ -2449,6 +2446,8 @@ private struct DailyActivitySheet: View {
                             .progressiveRowAppearance(index: row.index)
                         }
                     }
+                } header: {
+                    TrackerSectionHeader(title: "Activity timeline")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

@@ -6,6 +6,10 @@ const source = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
   'utf8'
 );
+const sharedSource = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'ProgressiveRowAppearance.swift'),
+  'utf8'
+);
 const dashboardStart = source.indexOf('private struct ProductivityDashboardView: View {');
 const dashboardEnd = source.indexOf('private struct ProductivitySessionRecord: Identifiable {');
 assert.notEqual(dashboardStart, -1, 'Productivity dashboard should exist.');
@@ -16,9 +20,9 @@ assert.match(
   /\.refreshable \{ await store\.synchronize\(\) \}\s*\.scrollContentBackground/
 );
 
-const sectionHeaderStart = source.indexOf('private struct TrackerSectionHeader: View {');
-const sectionHeaderEnd = source.indexOf('extension View {', sectionHeaderStart);
-const sectionHeader = source.slice(sectionHeaderStart, sectionHeaderEnd);
+const sectionHeaderStart = sharedSource.indexOf('struct TrackerSectionHeader: View {');
+const sectionHeaderEnd = sharedSource.indexOf('struct HistoryPageLoadingFooter', sectionHeaderStart);
+const sectionHeader = sharedSource.slice(sectionHeaderStart, sectionHeaderEnd);
 assert.match(sectionHeader, /\.font\(\.headline\)/);
 assert.match(sectionHeader, /\.background\(TrackerTheme\.surface\)/);
 assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);

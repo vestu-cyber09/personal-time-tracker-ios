@@ -58,7 +58,7 @@ assert.match(storeSource, /func loadMoreRecentlyDeletedSessions\(\) async/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
 assert.match(viewSource, /Chart\(selectedDayCategoryCounts\)/);
 assert.match(viewSource, /selectedDeletedDayKey/);
-assert.match(viewSource, /Section\(dayGroup\.title\)/);
+assert.match(viewSource, /TrackerSectionHeader\(title: dayGroup\.title\)/);
 assert.match(viewSource, /TrackerCalendar\.formatDuration\(task\.totalDuration\)/);
 assert.match(viewSource, /TrackerCalendar\.formatClock\(\$0\)/);
 assert.match(storeSource, /recentlyDeletedAtBySessionID/);

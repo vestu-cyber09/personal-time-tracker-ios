@@ -25,6 +25,12 @@ struct PersonalTimeTrackerApp: App {
         UICollectionViewCell.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
+        UICollectionViewCell.appearance(
+            whenContainedInInstancesOf: [UICollectionView.self]
+        ).backgroundColor = .tertiarySystemGroupedBackground
+        if #available(iOS 16.0, *) {
+            UICalendarView.appearance().backgroundColor = .tertiarySystemGroupedBackground
+        }
         UICollectionReusableView.appearance(
             whenContainedInInstancesOf: [UICollectionView.self]
         ).backgroundColor = .black

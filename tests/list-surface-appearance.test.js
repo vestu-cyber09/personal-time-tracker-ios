@@ -23,6 +23,14 @@ assert.match(
 );
 assert.match(
   source,
+  /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+);
+assert.match(
+  source,
+  /if #available\(iOS 16\.0, \*\) \{\s*UICalendarView\.appearance\(\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+);
+assert.match(
+  source,
   /UICollectionReusableView\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.black/
 );
 assert.match(

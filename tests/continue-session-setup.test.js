@@ -19,7 +19,9 @@ assert.match(source, /continuationGhostLabel = request\.session\.activity/);
 assert.match(source, /continuationSourceGeometryID = request\.sourceGeometryID/);
 assert.match(source, /Text\(continuationGhostLabel\)[\s\S]*?matchedGeometryEffect/);
 assert.match(source, /padding\(\.bottom, 108\)/);
-const recentSessionsStart = source.indexOf('Text("Recent sessions")');
+const recentSessionsStart = source.indexOf(
+  'TrackerSectionHeader(title: "Recent sessions")'
+);
 const recentSessionsEnd = source.indexOf('.listStyle(.insetGrouped)', recentSessionsStart);
 assert.notEqual(recentSessionsStart, -1);
 assert.notEqual(recentSessionsEnd, -1);

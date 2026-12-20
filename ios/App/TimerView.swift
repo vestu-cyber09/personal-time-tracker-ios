@@ -337,6 +337,16 @@ struct TimerView: View {
         case settings
     }
 
+    private struct ProgressiveAppearanceCycle {
+        var session = ProgressiveRowAppearanceSession()
+        var visit = 0
+
+        mutating func beginVisit() {
+            session.reset()
+            visit += 1
+        }
+    }
+
     private struct RecentSessionEntry: Identifiable {
         let session: TrackedSession
         let start: Date
@@ -371,6 +381,10 @@ struct TimerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TimerStore()
     @StateObject private var alarmService = TimerAlarmService.shared
+    @State private var sessionAppearance = ProgressiveAppearanceCycle()
+    @State private var timeAppearance = ProgressiveAppearanceCycle()
+    @State private var sleepAppearance = ProgressiveAppearanceCycle()
+    @State private var settingsAppearance = ProgressiveAppearanceCycle()
     @Namespace private var sessionContinuationNamespace
     @State private var selectedTab = MainTab.session
     @State private var activity = ""
@@ -409,6 +423,12 @@ struct TimerView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             timerTab
+                .environment(
+                    \.progressiveRowAppearanceSession,
+                    sessionAppearance.session
+                )
+                .environment(\.progressiveRowAppearanceVisit, sessionAppearance.visit)
+                .environment(\.progressiveRowAppearanceEnabled, selectedTab == .session)
                 .tabItem { Label("Session", systemImage: "timer") }
                 .tag(MainTab.session)
 
@@ -419,6 +439,12 @@ struct TimerView: View {
                 customEnd: $dashboardCustomEnd,
                 continuationNamespace: sessionContinuationNamespace
             )
+                .environment(
+                    \.progressiveRowAppearanceSession,
+                    timeAppearance.session
+                )
+                .environment(\.progressiveRowAppearanceVisit, timeAppearance.visit)
+                .environment(\.progressiveRowAppearanceEnabled, selectedTab == .time)
                 .tabItem { Label("Time", systemImage: "chart.bar.xaxis") }
                 .tag(MainTab.time)
 
@@ -429,15 +455,37 @@ struct TimerView: View {
                 customEnd: $dashboardCustomEnd,
                 continuationNamespace: sessionContinuationNamespace
             )
+                .environment(
+                    \.progressiveRowAppearanceSession,
+                    sleepAppearance.session
+                )
+                .environment(\.progressiveRowAppearanceVisit, sleepAppearance.visit)
+                .environment(\.progressiveRowAppearanceEnabled, selectedTab == .sleep)
                 .tabItem { Label("Sleep", systemImage: "bed.double") }
                 .tag(MainTab.sleep)
 
             TrackerSettingsView(store: store)
+                .environment(
+                    \.progressiveRowAppearanceSession,
+                    settingsAppearance.session
+                )
+                .environment(\.progressiveRowAppearanceVisit, settingsAppearance.visit)
+                .environment(\.progressiveRowAppearanceEnabled, selectedTab == .settings)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(MainTab.settings)
         }
         .tint(TrackerTheme.accent)
         .onChange(of: selectedTab) { tab in
+            switch tab {
+            case .session:
+                sessionAppearance.beginVisit()
+            case .time:
+                timeAppearance.beginVisit()
+            case .sleep:
+                sleepAppearance.beginVisit()
+            case .settings:
+                settingsAppearance.beginVisit()
+            }
             isCategoryMenuPresented = false
             if tab == .time {
                 Task { await store.loadTimeHistoryIfNeeded() }
@@ -909,7 +957,7 @@ struct TimerView: View {
                 .id(showsTimerModeControls ? "timer-page-content" : "timer-page-top")
                 .listSectionBackground(TrackerTheme.surface)
                 if !store.pausedSessionsForDisplay.isEmpty {
-                    Section("Paused sessions") {
+                    Section {
                         ForEach(ProgressiveRowItem.indexed(store.pausedSessionsForDisplay)) { row in
                             let session = row.item
                             HStack {
@@ -942,6 +990,8 @@ struct TimerView: View {
                             )
                             .progressiveRowAppearance(index: row.index)
                         }
+                    } header: {
+                        TrackerSectionHeader(title: "Paused sessions")
                     }
                     .listSectionBackground(TrackerTheme.surface)
                 }
@@ -1063,9 +1113,7 @@ struct TimerView: View {
                         .listRowSeparator(.hidden)
                     }
                 } header: {
-                    Text("Recent sessions")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(TrackerTheme.surface)
+                    TrackerSectionHeader(title: "Recent sessions")
                 }
                 .listSectionBackground(TrackerTheme.surface)
                 if let nextOffset = store.sessionHistoryNextOffset {
@@ -1303,14 +1351,12 @@ struct TimerView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Text(item)
-                            .foregroundStyle(
-                                category == item ? TrackerTheme.accent : Color.primary
-                            )
+                            .foregroundStyle(.primary)
                         Spacer(minLength: 0)
                         if category == item {
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(TrackerTheme.accent)
+                                .foregroundStyle(.primary)
                                 .frame(width: 16)
                         } else {
                             Color.clear.frame(width: 16)
