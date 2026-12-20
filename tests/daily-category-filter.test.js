@@ -42,6 +42,14 @@ assert.match(
   dashboard,
   /DailyTimeChartDetailView\([\s\S]*totals: dailyActivityTotals,[\s\S]*sessions: selectedCategorySessions/
 );
+const productivityStart = source.indexOf('private struct ProductivityDashboardView: View');
+const productivityEnd = source.indexOf('private enum ProductivityDetailFilter', productivityStart);
+const productivity = source.slice(productivityStart, productivityEnd);
+assert.match(productivity, /Text\("View detailed chart"\)/);
+assert.match(
+  productivity,
+  /DailyTimeChartDetailView\([\s\S]*totals: dailyChartTotals,[\s\S]*sessions: dailyChartSessions,[\s\S]*summaryLabel: "\\\(dailyChartClassification\.rawValue\) time"/
+);
 assert.match(
   dashboard,
   /Section \{\s*if filteredTimelineSessions\.isEmpty[\s\S]*TrackerSectionHeader\(title: "Daily activity timeline"\)/

@@ -184,6 +184,7 @@ private struct TrackerSectionHeader: View {
 extension View {
     func listSectionBackground(_ color: Color) -> some View {
         listRowBackground(color)
+            .background(color)
     }
 
     func onTapOrLongPress(
@@ -1522,6 +1523,8 @@ private struct DailyTimeChartDetailView: View {
     let sessions: [TrackedSession]
     let now: Date
     let continuationNamespace: Namespace.ID
+    let title: String
+    let summaryLabel: String
 
     @State private var selectedDay: DayTotal?
     @State private var isDailyDetailPresented = false
@@ -1534,7 +1537,7 @@ private struct DailyTimeChartDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("Tracked time")
+                    Text(summaryLabel)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text(TrackerCalendar.formatDuration(totalSeconds))
@@ -1583,7 +1586,7 @@ private struct DailyTimeChartDetailView: View {
             }
             .padding()
         }
-        .navigationTitle("Daily time")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .navigationDestination(isPresented: $isDailyDetailPresented) {
@@ -1593,7 +1596,7 @@ private struct DailyTimeChartDetailView: View {
                     day: selectedDay.day,
                     sessions: sessions,
                     now: now,
-                    summaryLabel: "Tracked time",
+                    summaryLabel: summaryLabel,
                     continuationNamespace: continuationNamespace
                 )
             }
@@ -2724,7 +2727,9 @@ struct TrackerDashboardView: View {
 
                     if period == .custom {
                         DatePicker("From", selection: $customStart, displayedComponents: .date)
+                            .tint(TrackerTheme.accent)
                         DatePicker("To", selection: $customEnd, displayedComponents: .date)
+                            .tint(TrackerTheme.accent)
                     }
                 }
                 .listSectionBackground(TrackerTheme.surface)
@@ -2831,6 +2836,18 @@ struct TrackerDashboardView: View {
                 }
                 .listSectionBackground(TrackerTheme.surface)
 
+                if let nextOffset = store.sessionHistoryNextOffset {
+                    Section {
+                        HistoryPageLoadingFooter(
+                            pageKey: nextOffset,
+                            title: "Loading more sessions…",
+                            isLoading: store.isLoadingSessionHistory,
+                            error: store.sessionHistoryLoadError,
+                            loadMore: { await store.loadMoreSessionHistory() }
+                        )
+                    }
+                    .listSectionBackground(TrackerTheme.surface)
+                }
             }
             .scrollContentBackground(.hidden)
             .listStyle(.insetGrouped)
@@ -2857,7 +2874,9 @@ struct TrackerDashboardView: View {
                         fullRange: dailyChartFullRange,
                         sessions: selectedCategorySessions,
                         now: now,
-                        continuationNamespace: continuationNamespace
+                        continuationNamespace: continuationNamespace,
+                        title: "Daily time",
+                        summaryLabel: "Tracked time"
                     )
                 } else {
                     TrackerEmptyState(
@@ -3177,9 +3196,7 @@ private struct ProductivityDashboardView: View {
     @State private var presentedSheet: ProductivityDashboardSheet?
     @State private var selectedDetailDestination: ProductivityDetailDestination?
     @State private var isDetailPresented = false
-    @State private var selectedProductivityDay: DateInterval?
-    @State private var selectedProductivityDayClassification: TrackedTimeClassification = .productive
-    @State private var isProductivityDayPresented = false
+    @State private var isDailyChartDetailPresented = false
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -3367,7 +3384,9 @@ private struct ProductivityDashboardView: View {
                 )
                 if period == .custom {
                     DatePicker("From", selection: $customStart, displayedComponents: .date)
+                        .tint(TrackerTheme.accent)
                     DatePicker("To", selection: $customEnd, displayedComponents: .date)
+                        .tint(TrackerTheme.accent)
                 }
             }
             .listSectionBackground(TrackerTheme.surface)
@@ -3433,14 +3452,22 @@ private struct ProductivityDashboardView: View {
                         description:
                             "Daily \(dailyChartClassification.rawValue.lowercased()) activity will appear here when recorded."
                     )
-                } else if let dailyChartFullRange {
-                    DailyTimeChartView(
-                        totals: dailyChartTotals,
-                        fullRange: dailyChartFullRange,
-                        chartHeight: 220,
-                        barColor: nil,
-                        onSelectDay: showProductivityDay(for:)
-                    )
+                } else {
+                    Button {
+                        isDailyChartDetailPresented = true
+                    } label: {
+                        HStack {
+                            Text("View detailed chart")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             } header: {
                 TrackerSectionHeader(
@@ -3508,6 +3535,19 @@ private struct ProductivityDashboardView: View {
                 TrackerSectionHeader(title: "AVERAGE DAILY TIME")
             }
             .listSectionBackground(TrackerTheme.surface)
+
+            if let nextOffset = store.sessionHistoryNextOffset {
+                Section {
+                    HistoryPageLoadingFooter(
+                        pageKey: nextOffset,
+                        title: "Loading more sessions…",
+                        isLoading: store.isLoadingSessionHistory,
+                        error: store.sessionHistoryLoadError,
+                        loadMore: { await store.loadMoreSessionHistory() }
+                    )
+                }
+                .listSectionBackground(TrackerTheme.surface)
+            }
         }
         .refreshable { await store.synchronize() }
         .scrollContentBackground(.hidden)
@@ -3522,19 +3562,17 @@ private struct ProductivityDashboardView: View {
                 .id(selectedDetailDestination.id)
             }
         }
-        .navigationDestination(isPresented: $isProductivityDayPresented) {
-            if let selectedProductivityDay {
-                DailyTimeDetailView(
+        .navigationDestination(isPresented: $isDailyChartDetailPresented) {
+            if let dailyChartFullRange {
+                DailyTimeChartDetailView(
                     store: store,
-                    day: selectedProductivityDay,
-                    sessions: allSessions.filter {
-                        TrackedTimeClassification.forCategory($0.category) ==
-                            selectedProductivityDayClassification
-                    },
+                    totals: dailyChartTotals,
+                    fullRange: dailyChartFullRange,
+                    sessions: dailyChartSessions,
                     now: now,
-                    summaryLabel:
-                        "\(selectedProductivityDayClassification.rawValue) time",
-                    continuationNamespace: continuationNamespace
+                    continuationNamespace: continuationNamespace,
+                    title: "Daily \(dailyChartClassification.rawValue.lowercased()) time",
+                    summaryLabel: "\(dailyChartClassification.rawValue) time"
                 )
             }
         }
@@ -3708,15 +3746,6 @@ private struct ProductivityDashboardView: View {
             percentageBaseSeconds: percentageBaseSeconds ?? productiveSeconds,
             continuationNamespace: continuationNamespace
         )
-    }
-
-    private func showProductivityDay(for date: Date) {
-        guard let day = dailyChartTotals.first(where: {
-            TrackerCalendar.calendar.isDate($0.day.start, inSameDayAs: date)
-        })?.day else { return }
-        selectedProductivityDay = day
-        selectedProductivityDayClassification = dailyChartClassification
-        isProductivityDayPresented = true
     }
 
     private func selectedDistributionDetails(_ item: DonutSlice) -> some View {
@@ -4692,8 +4721,11 @@ struct SleepTrackerView: View {
             } message: {
                 Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
             }
-            .onChange(of: selectedPage) { _ in
+            .onChange(of: selectedPage) { page in
                 cancelSleepSessionSelection()
+                if page == .productivity {
+                    Task { await store.loadTimeHistoryIfNeeded() }
+                }
             }
             .onChange(of: period) { _ in
                 clearSleepSelection()
@@ -4733,7 +4765,9 @@ struct SleepTrackerView: View {
                     )
                     if period == .custom {
                         DatePicker("From", selection: $customStart, displayedComponents: .date)
+                            .tint(TrackerTheme.accent)
                         DatePicker("To", selection: $customEnd, displayedComponents: .date)
+                            .tint(TrackerTheme.accent)
                     }
                 }
                 .listSectionBackground(TrackerTheme.surface)
@@ -4774,11 +4808,15 @@ struct SleepTrackerView: View {
 
                 Section {
                     if sleepHistoryEntries.isEmpty {
-                        TrackerEmptyState(
-                        title: "No sleep records",
-                        symbol: "bed.double",
-                        description: "Your saved sleep history will appear here."
-                        )
+                        if store.isLoadingSleepHistory {
+                            ProgressView("Loading sleep history…")
+                        } else {
+                            TrackerEmptyState(
+                                title: "No sleep records",
+                                symbol: "bed.double",
+                                description: "Your saved sleep history will appear here."
+                            )
+                        }
                     } else {
                         Button {
                             isSleepChartDetailPresented = true
@@ -4803,12 +4841,14 @@ struct SleepTrackerView: View {
 
                 Section {
                     if sleepHistoryEntries.isEmpty {
-                        Text("Your saved sleep history will appear here.")
-                        .foregroundStyle(.secondary)
+                        if store.isLoadingSleepHistory {
+                            ProgressView("Loading sleep history…")
+                        } else {
+                            Text("Your saved sleep history will appear here.")
+                                .foregroundStyle(.secondary)
+                        }
                     } else {
-                        ForEach(
-                            ProgressiveRowItem.indexed(Array(sleepHistoryEntries.prefix(14)))
-                        ) { row in
+                        ForEach(ProgressiveRowItem.indexed(sleepHistoryEntries)) { row in
                             let entry = row.item
                             sleepRecordRow(entry)
                                 .progressiveRowAppearance(index: row.index)
@@ -4818,6 +4858,36 @@ struct SleepTrackerView: View {
                     TrackerSectionHeader(title: "RECENT SLEEP RECORDS")
                 }
                 .listSectionBackground(TrackerTheme.surface)
+
+                if let sleepHistoryLoadError = store.sleepHistoryLoadError,
+                   store.sleepHistoryNextOffset == nil {
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(
+                                sleepHistoryLoadError,
+                                systemImage: "exclamationmark.triangle.fill"
+                            )
+                            .foregroundStyle(.orange)
+                            Button("Retry") {
+                                Task { await store.loadSleepHistoryIfNeeded() }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                        }
+                    }
+                    .listSectionBackground(TrackerTheme.surface)
+                }
+                if let nextOffset = store.sleepHistoryNextOffset {
+                    Section {
+                        HistoryPageLoadingFooter(
+                            pageKey: nextOffset,
+                            title: "Loading more sleep records…",
+                            isLoading: store.isLoadingSleepHistory,
+                            error: store.sleepHistoryLoadError,
+                            loadMore: { await store.loadMoreSleepHistory() }
+                        )
+                    }
+                    .listSectionBackground(TrackerTheme.surface)
+                }
         }
         .refreshable { await store.synchronize() }
         .scrollContentBackground(.hidden)
@@ -4974,6 +5044,39 @@ struct SleepTrackerView: View {
     }
 }
 
+private struct ProgressiveCountLabel: View {
+    let value: Int
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var displayedValue = 0
+
+    var body: some View {
+        Text("\(displayedValue)")
+            .task(id: value) {
+                guard displayedValue != value else { return }
+                guard !reduceMotion else {
+                    displayedValue = value
+                    return
+                }
+
+                let startValue = displayedValue
+                let difference = value - startValue
+                let steps = min(abs(difference), 24)
+                for step in 1...steps {
+                    do {
+                        try await Task.sleep(nanoseconds: 16_666_667)
+                    } catch {
+                        return
+                    }
+                    guard !Task.isCancelled else { return }
+                    let progress = Double(step) / Double(steps)
+                    displayedValue =
+                        startValue + Int((Double(difference) * progress).rounded())
+                }
+            }
+    }
+}
+
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
     @ScaledMetric(relativeTo: .title3) private var title3Size: CGFloat = 16
@@ -5076,7 +5179,9 @@ struct TrackerSettingsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8 * settingsScale)
-                                Text("\(store.recentlyDeletedSessions.count)")
+                                ProgressiveCountLabel(
+                                    value: store.recentlyDeletedTotalCount
+                                )
                                     .font(.system(size: headlineSize, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(.red)
                                     .frame(width: 42 * settingsScale, height: 42 * settingsScale)

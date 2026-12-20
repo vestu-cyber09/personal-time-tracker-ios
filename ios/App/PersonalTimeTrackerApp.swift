@@ -60,23 +60,21 @@ struct PersonalTimeTrackerApp: App {
         }
 
         func updateUIView(_ uiView: ListSurfaceHostView, context: Context) {
-            uiView.applyListSurface()
+            uiView.applyListSurfaceIfNeeded()
         }
     }
 
     final class ListSurfaceHostView: UIView {
+        private weak var styledWindow: UIWindow?
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            applyListSurface()
+            applyListSurfaceIfNeeded()
         }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            applyListSurface()
-        }
-
-        func applyListSurface() {
-            guard let window else { return }
+        func applyListSurfaceIfNeeded() {
+            guard let window, window !== styledWindow else { return }
+            styledWindow = window
             applyListSurface(to: window, insideCollection: false, insideDatePicker: false)
         }
 

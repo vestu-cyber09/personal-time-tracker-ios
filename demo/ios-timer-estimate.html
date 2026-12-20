@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Truth timer estimate demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --green: #28d463;
+      --surface: #1c1c1e;
+      --muted: #8e8e93;
+      --row-height: 32px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(ellipse at 50% 25%, #22252b 0, #111214 45%, #080809 100%);
+      color: #f5f5f7;
+    }
+
+    .demo {
+      display: grid;
+      justify-items: center;
+      gap: 14px;
+      padding: 20px;
+    }
+
+    .demo-caption {
+      color: #c7c7cc;
+      font-size: 13px;
+      letter-spacing: .02em;
+    }
+
+    .phone {
+      width: min(390px, calc(100vw - 32px));
+      height: auto;
+      aspect-ratio: 390 / 844;
+      position: relative;
+      overflow: hidden;
+      border: 7px solid #242427;
+      border-radius: 48px;
+      background: #000;
+      box-shadow: 0 28px 90px #000b, inset 0 0 0 1px #5555;
+    }
+
+    .screen {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: 41px;
+      background: #000;
+    }
+
+    .status-bar {
+      height: 48px;
+      padding: 13px 23px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      position: relative;
+      z-index: 1;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .island {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      width: 112px;
+      height: 31px;
+      transform: translateX(-50%);
+      border: 1px solid #252529;
+      border-radius: 18px;
+      background: #000;
+    }
+
+    .status-icons { letter-spacing: 2px; }
+
+    .session {
+      padding: 26px 22px;
+      opacity: .68;
+      transition: opacity .2s ease;
+    }
+
+    .session h1 {
+      margin: 5px 0 24px;
+      font-size: 30px;
+      letter-spacing: -.04em;
+    }
+
+    .mode-row {
+      display: flex;
+      gap: 8px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #343438;
+    }
+
+    .mode {
+      flex: 1;
+      text-align: center;
+      padding: 11px 8px;
+      border-radius: 12px;
+      color: #a1a1a6;
+      font-weight: 650;
+    }
+
+    .mode.active {
+      background: var(--green);
+      color: #fff;
+    }
+
+    .activity {
+      padding: 21px 5px;
+      color: #737378;
+      border-bottom: 1px solid #343438;
+    }
+
+    .form-row {
+      min-height: 57px;
+      border-bottom: 1px solid #343438;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 16px;
+    }
+
+    .form-row .value { color: #b7b7bc; }
+
+    .mock-estimate {
+      color: var(--green) !important;
+      background: transparent;
+      border: 0;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .mock-start {
+      width: 100%;
+      height: 52px;
+      margin-top: 18px;
+      border: 0;
+      border-radius: 28px;
+      color: #101013;
+      background: var(--green);
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .recent {
+      margin-top: 36px;
+      color: #929297;
+      font-weight: 700;
+    }
+
+    .backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: #0008;
+      transition: opacity .2s ease;
+    }
+
+    .sheet {
+      position: absolute;
+      z-index: 3;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 76%;
+      padding: 9px 22px max(16px, env(safe-area-inset-bottom));
+      border-radius: 28px 28px 0 0;
+      background: linear-gradient(180deg, #121214 0%, #09090a 72%);
+      box-shadow: 0 -12px 40px #0008;
+      display: flex;
+      flex-direction: column;
+      transition: transform .24s ease, opacity .2s ease;
+    }
+
+    .handle {
+      width: 38px;
+      height: 4px;
+      flex: 0 0 auto;
+      margin: 0 auto 13px;
+      border-radius: 5px;
+      background: #66666b;
+    }
+
+    .sheet-header {
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .done {
+      position: absolute;
+      right: 0;
+      min-width: 62px;
+      padding: 8px 13px;
+      border: 0;
+      border-radius: 18px;
+      color: var(--green);
+      background: #252528;
+      font-size: 15px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .wheel-area {
+      height: 220px;
+      flex: 0 0 auto;
+      position: relative;
+      margin: 10px 0 19px;
+      display: grid;
+      grid-template-columns: 1.24fr 1fr 1fr;
+      overflow: hidden;
+      isolation: isolate;
+      mask-image: linear-gradient(
+        to bottom,
+        transparent 0,
+        #000 14%,
+        #000 86%,
+        transparent 100%
+      );
+    }
+
+    .selection-band {
+      position: absolute;
+      z-index: -1;
+      top: 50%;
+      left: 0;
+      right: 0;
+      height: var(--row-height);
+      transform: translateY(-50%);
+      border-radius: 11px;
+      background: #303034;
+    }
+
+    .wheel-column {
+      position: relative;
+      min-width: 0;
+      height: 100%;
+      --unit-space: 31px;
+    }
+
+    .wheel-column-hours { --unit-space: 55px; }
+    .wheel-column-minutes { --unit-space: 40px; }
+    .wheel-column-seconds { --unit-space: 36px; }
+
+    .wheel {
+      position: absolute;
+      inset: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+      scroll-snap-type: y mandatory;
+      outline: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .wheel::-webkit-scrollbar { display: none; }
+
+    .wheel-spacer { height: calc((220px - var(--row-height)) / 2); }
+
+    .wheel-item {
+      height: var(--row-height);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding-right: var(--unit-space);
+      color: #85858b;
+      font-size: clamp(20px, 5.4vw, 22px);
+      font-variant-numeric: tabular-nums;
+      scroll-snap-align: center;
+      user-select: none;
+      transform-origin: center;
+      transition: color .1s ease-out;
+    }
+
+    .wheel-item.selected {
+      color: #fff;
+      font-weight: 500;
+    }
+
+    .wheel-unit {
+      position: absolute;
+      z-index: 1;
+      top: calc(50% + 3px);
+      right: 5px;
+      transform: translateY(-50%);
+      color: #f5f5f7;
+      font-size: clamp(15px, 4.2vw, 17px);
+      font-weight: 500;
+      line-height: 1;
+      pointer-events: none;
+    }
+
+    .sound-row {
+      min-height: 55px;
+      width: 100%;
+      padding: 0 14px;
+      border: 1px solid #252528;
+      border-radius: 14px;
+      background: #1d1d20;
+      color: #f5f5f7;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .sound-left {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+    }
+
+    .bell { color: #c8c8cd; }
+    .sound-value { color: var(--green); }
+    .chevron { color: #8e8e93; font-size: 20px; margin-left: 6px; }
+
+    .selection-summary {
+      margin: 14px 0 10px;
+      text-align: center;
+      color: #9c9ca2;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .set-estimate {
+      min-height: 54px;
+      width: 100%;
+      margin-top: auto;
+      border: 0;
+      border-radius: 28px;
+      color: #fff;
+      background: linear-gradient(180deg, #31df6b, #1cbf51);
+      box-shadow: 0 4px 14px #28d4632b;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .set-estimate:active { transform: scale(.985); }
+
+    .home-indicator {
+      width: 112px;
+      height: 4px;
+      flex: 0 0 auto;
+      align-self: center;
+      margin-top: 13px;
+      border-radius: 5px;
+      background: #fff;
+    }
+
+    .toast {
+      position: absolute;
+      z-index: 5;
+      left: 50%;
+      bottom: 75px;
+      transform: translate(-50%, 12px);
+      padding: 10px 15px;
+      border-radius: 22px;
+      color: #fff;
+      background: #303034;
+      font-size: 13px;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+    }
+
+    .toast.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .sound-options {
+      position: absolute;
+      z-index: 6;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #0009;
+    }
+
+    .sound-options.visible { display: flex; }
+
+    .sound-card {
+      width: 100%;
+      padding: 15px;
+      border: 1px solid #3a3a3e;
+      border-radius: 19px;
+      background: #242427;
+      box-shadow: 0 18px 48px #0009;
+    }
+
+    .sound-title {
+      margin: 2px 0 8px;
+      color: #a6a6ac;
+      font-size: 12px;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    .sound-option {
+      min-height: 44px;
+      padding: 0 4px;
+      border: 0;
+      border-bottom: 1px solid #3a3a3e;
+      background: transparent;
+      color: #f5f5f7;
+      width: 100%;
+      text-align: left;
+      font: inherit;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .sound-option:last-child { border-bottom: 0; }
+    .sound-option[aria-checked="true"] { color: var(--green); }
+
+    .sheet.dismissed {
+      transform: translateY(105%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .backdrop.dismissed {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    @media (max-height: 760px) {
+      .sheet { height: 79%; padding-inline: 18px; }
+      .wheel-area { height: 190px; --row-height: 30px; }
+      .wheel-spacer { height: calc((190px - var(--row-height)) / 2); }
+      .wheel-item { height: var(--row-height); }
+      .selection-band { height: var(--row-height); }
+      .selection-summary { margin: 8px 0; }
+    }
+
+    @media (max-height: 920px) {
+      .phone {
+        height: calc(100vh - 76px);
+        width: auto;
+        max-width: calc(100vw - 32px);
+      }
+    }
+
+    @media (max-width: 450px) {
+      .wheel-column-hours { --unit-space: 52px; }
+      .wheel-column-minutes { --unit-space: 38px; }
+      .wheel-column-seconds { --unit-space: 33px; }
+    }
+
+    @media (max-width: 360px) {
+      .wheel-column-hours { --unit-space: 50px; }
+      .wheel-column-minutes { --unit-space: 36px; }
+      .wheel-column-seconds { --unit-space: 32px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="demo">
+    <div class="demo-caption">Truth timer estimate · interactive visual demo</div>
+    <section class="phone" aria-label="iPhone timer estimate preview">
+      <div class="screen">
+        <div class="status-bar">
+          <span>7:47 ◉</span>
+          <span class="island" aria-hidden="true"></span>
+          <span class="status-icons">▮▮ Wi-Fi 96%</span>
+        </div>
+
+        <div class="session">
+          <h1>Session</h1>
+          <div class="mode-row">
+            <div class="mode active">Stopwatch</div>
+            <div class="mode">Timer</div>
+          </div>
+          <div class="activity">✎ &nbsp; What are you doing?</div>
+          <div class="form-row"><span>Category</span><span class="value">Business　⌃</span></div>
+          <div class="form-row">
+            <span>Estimate</span>
+            <button class="mock-estimate" id="openEstimate">Set estimate　›</button>
+          </div>
+          <button class="mock-start">▶ &nbsp; Start Stopwatch</button>
+          <div class="recent">Recent sessions</div>
+          <div class="form-row"><span>7:44 PM　 Focus</span><span>6s</span></div>
+          <div class="form-row"><span>7:43 PM　 Work</span><span>7s</span></div>
+        </div>
+
+        <div class="backdrop" id="backdrop"></div>
+        <section class="sheet" id="sheet" aria-label="Estimate duration">
+          <div class="handle"></div>
+          <header class="sheet-header">
+            <span>Estimate</span>
+            <button class="done" id="done">Done</button>
+          </header>
+
+          <div class="wheel-area" aria-label="Choose hours, minutes, and seconds">
+            <div class="selection-band" aria-hidden="true"></div>
+            <div class="wheel-column wheel-column-hours">
+              <div class="wheel" id="hoursWheel" tabindex="0" role="spinbutton" aria-label="Hours"></div>
+              <span class="wheel-unit" aria-hidden="true">hours</span>
+            </div>
+            <div class="wheel-column wheel-column-minutes">
+              <div class="wheel" id="minutesWheel" tabindex="0" role="spinbutton" aria-label="Minutes"></div>
+              <span class="wheel-unit" aria-hidden="true">min</span>
+            </div>
+            <div class="wheel-column wheel-column-seconds">
+              <div class="wheel" id="secondsWheel" tabindex="0" role="spinbutton" aria-label="Seconds"></div>
+              <span class="wheel-unit" aria-hidden="true">sec</span>
+            </div>
+          </div>
+
+          <button class="sound-row" id="soundButton" aria-haspopup="dialog">
+            <span class="sound-left"><span class="bell">♧</span><span>Notification sound</span></span>
+            <span><span class="sound-value" id="soundValue">Vibration</span><span class="chevron">›</span></span>
+          </button>
+
+          <div class="selection-summary" id="summary" aria-live="polite">
+            0 hours, 0 minutes, 20 seconds
+          </div>
+
+          <button class="set-estimate" id="setEstimate">Set Estimate</button>
+          <div class="home-indicator" aria-hidden="true"></div>
+        </section>
+
+        <div class="sound-options" id="soundOptions" role="dialog" aria-modal="true" aria-label="Notification sound">
+          <div class="sound-card">
+            <div class="sound-title">Notification sound</div>
+            <button class="sound-option" data-sound="Vibration" aria-checked="true">Vibration <span>✓</span></button>
+            <button class="sound-option" data-sound="Radial" aria-checked="false">Radial <span></span></button>
+            <button class="sound-option" data-sound="Chimes" aria-checked="false">Chimes <span></span></button>
+            <button class="sound-option" data-sound="None" aria-checked="false">None <span></span></button>
+          </div>
+        </div>
+        <div class="toast" id="toast" role="status"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const defaultRowHeight = 32;
+      const units = [
+        { id: 'hoursWheel', label: 'hours', max: 24, initial: 0 },
+        { id: 'minutesWheel', label: 'min', max: 60, initial: 0 },
+        { id: 'secondsWheel', label: 'sec', max: 60, initial: 20 }
+      ];
+      const values = {};
+      let toastTimer;
+
+      function getRowHeight(wheel) {
+        return Number.parseFloat(
+          getComputedStyle(wheel).getPropertyValue('--row-height')
+        ) || defaultRowHeight;
+      }
+
+      function updateWheelAppearance(wheel, unit) {
+        const rowHeight = getRowHeight(wheel);
+        const centerPosition = wheel.scrollTop / rowHeight;
+        const items = wheel.querySelectorAll('.wheel-item');
+        const selectedIndex = Math.max(
+          0,
+          Math.min(items.length - 1, Math.round(centerPosition))
+        );
+
+        items.forEach(item => {
+          const itemPosition = Number(item.dataset.index);
+          const distance = Math.abs(itemPosition - centerPosition);
+          const depth = Math.min(distance, 4);
+          const angle = Math.max(-32, Math.min(32, (centerPosition - itemPosition) * 8));
+          item.style.opacity = String(Math.max(0.1, 1 - depth * 0.24));
+          item.style.transform =
+            `perspective(240px) rotateX(${angle}deg) ` +
+            `scale(${Math.max(0.78, 1 - depth * 0.055)})`;
+        });
+        selectWheelItem(wheel, selectedIndex, unit);
+      }
+
+      function createWheel(unit) {
+        const wheel = document.getElementById(unit.id);
+        const track = document.createElement('div');
+        track.className = 'wheel-track';
+        track.innerHTML = '<div class="wheel-spacer" aria-hidden="true"></div>';
+        const initialIndex = unit.initial;
+
+        for (let index = 0; index < unit.max; index += 1) {
+          const item = document.createElement('div');
+          item.className = 'wheel-item';
+          item.dataset.index = String(index);
+          item.dataset.value = String(index);
+          item.innerHTML = `<span class="wheel-number">${index}</span>`;
+          track.appendChild(item);
+        }
+        track.insertAdjacentHTML('beforeend', '<div class="wheel-spacer" aria-hidden="true"></div>');
+        wheel.appendChild(track);
+        values[unit.id] = unit.initial;
+        wheel.setAttribute('aria-valuemin', '0');
+        wheel.setAttribute('aria-valuemax', String(unit.max - 1));
+        wheel.scrollTop = initialIndex * getRowHeight(wheel);
+        updateWheelAppearance(wheel, unit);
+
+        let settleTimer;
+        let appearanceFrame = null;
+        wheel.addEventListener('scroll', () => {
+          if (appearanceFrame === null) {
+            appearanceFrame = requestAnimationFrame(() => {
+              appearanceFrame = null;
+              updateWheelAppearance(wheel, unit);
+            });
+          }
+          clearTimeout(settleTimer);
+          settleTimer = setTimeout(() => {
+            const rowHeight = getRowHeight(wheel);
+            const index = Math.max(
+              0,
+              Math.min(unit.max - 1, Math.round(wheel.scrollTop / rowHeight))
+            );
+            selectWheelItem(wheel, index, unit);
+            values[unit.id] = index;
+            updateSummary();
+          }, 55);
+        }, { passive: true });
+
+        wheel.addEventListener('keydown', event => {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          const rowHeight = getRowHeight(wheel);
+          wheel.scrollBy({
+            top: event.key === 'ArrowDown' ? rowHeight : -rowHeight,
+            behavior: 'smooth'
+          });
+        });
+      }
+
+      function selectWheelItem(wheel, index, unit) {
+        wheel.querySelectorAll('.wheel-item.selected').forEach(item => {
+          item.classList.remove('selected');
+          item.setAttribute('aria-selected', 'false');
+        });
+        const selected = wheel.querySelector(`[data-index="${index}"]`);
+        if (!selected) return;
+        selected.classList.add('selected');
+        selected.setAttribute('aria-selected', 'true');
+        wheel.setAttribute('aria-valuenow', selected.dataset.value);
+        wheel.setAttribute('aria-valuetext', `${selected.dataset.value} ${unit.label}`);
+      }
+
+      function updateSummary() {
+        const hours = values.hoursWheel;
+        const minutes = values.minutesWheel;
+        const seconds = values.secondsWheel;
+        document.getElementById('summary').textContent =
+          `${hours} ${hours === 1 ? 'hour' : 'hours'}, ` +
+          `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, ` +
+          `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+        document.getElementById('setEstimate').disabled =
+          hours === 0 && minutes === 0 && seconds === 0;
+      }
+
+      function showToast(message) {
+        const toast = document.getElementById('toast');
+        toast.textContent = message;
+        toast.classList.add('visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('visible'), 1800);
+      }
+
+      units.forEach(createWheel);
+      updateSummary();
+
+      document.getElementById('openEstimate').addEventListener('click', () => {
+        document.getElementById('sheet').classList.remove('dismissed');
+        document.getElementById('backdrop').classList.remove('dismissed');
+      });
+
+      document.getElementById('done').addEventListener('click', () => {
+        document.getElementById('sheet').classList.add('dismissed');
+        document.getElementById('backdrop').classList.add('dismissed');
+      });
+
+      document.getElementById('setEstimate').addEventListener('click', () => {
+        const formatted = [
+          String(values.hoursWheel).padStart(2, '0'),
+          String(values.minutesWheel).padStart(2, '0'),
+          String(values.secondsWheel).padStart(2, '0')
+        ].join(':');
+        showToast(`Estimate set · ${formatted}`);
+      });
+
+      const soundOptions = document.getElementById('soundOptions');
+      document.getElementById('soundButton').addEventListener('click', () => {
+        soundOptions.classList.add('visible');
+      });
+      soundOptions.addEventListener('click', event => {
+        if (event.target === soundOptions) {
+          soundOptions.classList.remove('visible');
+          return;
+        }
+        const option = event.target.closest('.sound-option');
+        if (!option) return;
+        document.querySelectorAll('.sound-option').forEach(item => {
+          const selected = item === option;
+          item.setAttribute('aria-checked', String(selected));
+          item.querySelector('span').textContent = selected ? '✓' : '';
+        });
+        document.getElementById('soundValue').textContent = option.dataset.sound;
+        soundOptions.classList.remove('visible');
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -18,10 +18,9 @@ const appSources = [
 ].map(file => fs.readFileSync(path.join(root, file), 'utf8'));
 
 assert.match(progressiveSource, /static func indexed\(_ items: \[Item\]\)/);
-assert.match(progressiveSource, /staggerFrames = min\(max\(index, 0\), 24\)/);
-assert.match(progressiveSource, /UInt64\(staggerFrames\) \* 16_666_667/);
-assert.match(progressiveSource, /withAnimation\(reduceMotion \? nil : \.easeOut\(duration: 0\.24\)\)/);
-assert.match(progressiveSource, /accessibilityReduceMotion/);
+assert.match(progressiveSource, /func progressiveRowAppearance\(index _: Int\)/);
+assert.doesNotMatch(progressiveSource, /Task\.sleep|withAnimation|opacity\(isVisible/);
+assert.match(progressiveSource, /struct HistoryPageLoadingFooter/);
 assert.match(projectSource, /App\/ProgressiveRowAppearance\.swift/);
 for (const source of appSources) {
   assert.match(source, /progressiveRowAppearance\(index:/);
@@ -29,6 +28,18 @@ for (const source of appSources) {
 assert.match(
   appSources[0],
   /ProgressiveRowItem\.indexed\(dayGroup\.tasks\)[\s\S]*?progressiveRowAppearance\(index: taskOffset \+ indexedTask\.index\)/
+);
+assert.match(
+  appSources[0],
+  /HistoryPageLoadingFooter\([\s\S]*?loadMore: \{ await store\.loadMoreRecentlyDeletedSessions\(\) \}/
+);
+assert.match(
+  appSources[1],
+  /getTimerAppBootstrap|loadMoreSessionHistory/
+);
+assert.match(
+  appSources[2],
+  /loadMoreSleepHistory|loadMoreSessionHistory/
 );
 
 console.log('Progressive app list loading tests passed.');

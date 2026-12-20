@@ -30,6 +30,20 @@ const categoryMenuEnd = timerSource.indexOf('private var recentSessions:', categ
 const categoryMenuSource = timerSource.slice(categoryMenuStart, categoryMenuEnd);
 assert.match(categoryMenuSource, /\.frame\(height: categoryMenuRowHeight, alignment: \.leading\)/);
 assert.match(categoryMenuSource, /\.fixedSize\(horizontal: false, vertical: true\)/);
+assert.match(
+  categoryMenuSource,
+  /Text\(item\)\s*\.foregroundStyle\(\s*category == item \? TrackerTheme\.accent : Color\.primary\s*\)/
+);
+assert.match(
+  categoryMenuSource,
+  /Text\(item\)[\s\S]*?Spacer\(minLength: 0\)[\s\S]*?Image\(systemName: "checkmark"\)/
+);
+const categoryPickerRow = timerSource.slice(
+  timerSource.indexOf('private var categoryPickerRow: some View'),
+  categoryMenuStart
+);
+assert.match(categoryPickerRow, /Text\(category\)\s*\.foregroundStyle\(\.primary\)/);
+assert.doesNotMatch(categoryPickerRow, /Text\(category\)[\s\S]*?TrackerTheme\.accent/);
 assert.match(timerSource, /TrackerTheme\.categoryMenuSurface/);
 assert.match(
   timerSource,

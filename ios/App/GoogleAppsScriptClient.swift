@@ -144,6 +144,17 @@ private extension KeyedDecodingContainer where Key == DeletedCloudSession.Coding
 struct DeletedSessionsData: Decodable {
     let sessions: [DeletedCloudSession]
     let nextOffset: Int?
+    let totalCount: Int?
+}
+
+struct SessionHistoryPageData: Decodable {
+    let sessions: [CloudSession]
+    let nextOffset: Int?
+}
+
+struct SleepHistoryPageData: Decodable {
+    let sleepRecords: [CloudSleepRecord]
+    let nextOffset: Int?
 }
 
 struct DeletedSessionsMutationResult: Decodable {
@@ -167,6 +178,9 @@ struct CloudTimerData: Decodable {
     let personalCategories: [String]
     let serverTime: String
     let syncRevision: Int?
+    let includesSleepRecords: Bool
+    let nextSessionOffset: Int?
+    let sessionHistoryTotalCount: Int?
 
     private enum CodingKeys: String, CodingKey {
         case sessions
@@ -180,6 +194,9 @@ struct CloudTimerData: Decodable {
         case personalCategories
         case serverTime
         case syncRevision
+        case includesSleepRecords
+        case nextSessionOffset
+        case sessionHistoryTotalCount
     }
 
     init(from decoder: Decoder) throws {
@@ -195,6 +212,15 @@ struct CloudTimerData: Decodable {
         personalCategories = try values.decodeIfPresent([String].self, forKey: .personalCategories) ?? []
         serverTime = try values.decode(String.self, forKey: .serverTime)
         syncRevision = try values.decodeIfPresent(Int.self, forKey: .syncRevision)
+        includesSleepRecords = try values.decodeIfPresent(
+            Bool.self,
+            forKey: .includesSleepRecords
+        ) ?? true
+        nextSessionOffset = try values.decodeIfPresent(Int.self, forKey: .nextSessionOffset)
+        sessionHistoryTotalCount = try values.decodeIfPresent(
+            Int.self,
+            forKey: .sessionHistoryTotalCount
+        )
     }
 }
 

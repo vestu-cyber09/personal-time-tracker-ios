@@ -228,9 +228,15 @@ struct RecentlyDeletedView: View {
 
             if let loadError = store.recentlyDeletedLoadError {
                 Section("Tasks") {
-                    Label(loadError, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(loadError, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Retry") {
+                            Task { await store.loadRecentlyDeletedSessions() }
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    }
                 }
             } else if taskDayGroups.isEmpty {
                 Section("Tasks") {
@@ -258,16 +264,18 @@ struct RecentlyDeletedView: View {
                 }
             }
 
-            if store.isLoadingRecentlyDeleted && !taskDayGroups.isEmpty {
+            if let nextOffset = store.recentlyDeletedNextOffset {
                 Section {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Loading deleted sessions…")
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    HistoryPageLoadingFooter(
+                        pageKey: nextOffset,
+                        title: "Loading deleted sessions…",
+                        isLoading: store.isLoadingRecentlyDeleted,
+                        error: store.recentlyDeletedLoadError,
+                        loadMore: { await store.loadMoreRecentlyDeletedSessions() }
+                    )
                 }
             }
+
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Recently Deleted")
@@ -283,6 +291,9 @@ struct RecentlyDeletedView: View {
             }
         }
         .onAppear {
+            Task { await store.loadRecentlyDeletedSessions() }
+        }
+        .onChange(of: store.accountEmail) { _ in
             Task { await store.loadRecentlyDeletedSessions() }
         }
         .onChange(of: store.recentlyDeletedSessions.map(\.id)) { sessionIDs in

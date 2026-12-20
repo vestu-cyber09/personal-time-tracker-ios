@@ -36,10 +36,11 @@ const loadMethodEnd = storeSource.indexOf('    @discardableResult', loadMethodSt
 assert.notEqual(loadMethodStart, -1);
 const loadMethod = storeSource.slice(loadMethodStart, loadMethodEnd);
 assert.match(loadMethod, /recentlyDeletedLoadError =/);
-assert.match(loadMethod, /let batchSize = 25/);
+assert.match(loadMethod, /await requestRecentlyDeletedPage\(at: 0, replacingLoadedSessions: true\)/);
+assert.match(loadMethod, /func loadMoreRecentlyDeletedSessions\(\) async/);
 assert.match(loadMethod, /parameters: \[offset\]/);
-assert.match(loadMethod, /requestedOffset = result\.nextOffset/);
-assert.match(loadMethod, /await Task\.yield\(\)/);
+assert.match(loadMethod, /recentlyDeletedNextOffset = result\.nextOffset/);
+assert.doesNotMatch(loadMethod, /while let offset|Task\.yield/);
 assert.doesNotMatch(loadMethod, /errorMessage\s*=/);
 assert.match(clientSource, /decodeOptionalInteger\(forKey: \.estimatedDurationSeconds\)/);
 assert.match(clientSource, /decodeOptionalNumber\(forKey: \.durationMinutes\)/);
@@ -52,6 +53,8 @@ assert.ok(
 );
 assert.match(viewSource, /if let loadError = store\.recentlyDeletedLoadError/);
 assert.match(viewSource, /Loading deleted sessions/);
+assert.match(viewSource, /loadMoreRecentlyDeletedSessions\(\)/);
+assert.match(storeSource, /func loadMoreRecentlyDeletedSessions\(\) async/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
 assert.match(viewSource, /Chart\(selectedDayCategoryCounts\)/);
 assert.match(viewSource, /selectedDeletedDayKey/);
@@ -114,6 +117,10 @@ const recentlyDeletedCard = settingsSource.slice(
 );
 assert.match(recentlyDeletedCard, /Image\(systemName: "trash"\)/);
 assert.match(recentlyDeletedCard, /Text\("View and restore deleted sessions\."\)/);
+assert.match(
+  recentlyDeletedCard,
+  /ProgressiveCountLabel\(\s*value: store\.recentlyDeletedTotalCount\s*\)/
+);
 assert.match(recentlyDeletedCard, /foregroundStyle\(\.red\)/);
 assert.match(recentlyDeletedCard, /background\(Color\.red\.opacity\(0\.16\), in: Circle\(\)\)/);
 assert.match(syncSource, /case 'getDeletedSessions'/);

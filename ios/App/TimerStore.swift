@@ -36,8 +36,17 @@ final class TimerStore: ObservableObject {
     @Published private(set) var sleepRecords: [CloudSleepRecord] = []
     @Published private(set) var recentlyDeletedSessions: [TrackedSession] = []
     @Published private(set) var recentlyDeletedAtBySessionID: [String: Date] = [:]
+    @Published private(set) var recentlyDeletedTotalCount = 0
     @Published private(set) var recentlyDeletedLoadError: String?
     @Published private(set) var isLoadingRecentlyDeleted = false
+    @Published private(set) var recentlyDeletedNextOffset: Int?
+    @Published private(set) var isLoadingSessionHistory = false
+    @Published private(set) var sessionHistoryLoadError: String?
+    @Published private(set) var sessionHistoryNextOffset: Int? =
+        TimerPersistence.loadSessionHistoryOffset()
+    @Published private(set) var isLoadingSleepHistory = false
+    @Published private(set) var sleepHistoryLoadError: String?
+    @Published private(set) var sleepHistoryNextOffset: Int?
     @Published private(set) var isRestoringRecentlyDeleted = false
     @Published private(set) var restoreStatusCount = 0
     @Published private(set) var isRestoreStatusDismissed = false
@@ -70,6 +79,9 @@ final class TimerStore: ObservableObject {
     private var sessionDeletionWorkerTask: Task<Void, Never>?
     private var pendingDeletionRequests: [PendingDeletionRequest] = []
     private var deletionBackgroundTask = UIBackgroundTaskIdentifier.invalid
+    private var hasLoadedRecentlyDeletedPage = false
+    private var hasLoadedSleepHistory = false
+    private var hasLoadedTimeHistoryPage = false
 
     init() {
         refreshFromPersistence()
@@ -79,7 +91,24 @@ final class TimerStore: ObservableObject {
 
     var isSignedIn: Bool { googleUser != nil }
 
+    var hasMoreSessionHistory: Bool { sessionHistoryNextOffset != nil }
+    var hasMoreSleepHistory: Bool { hasLoadedSleepHistory && sleepHistoryNextOffset != nil }
+    var hasMoreRecentlyDeletedSessions: Bool { recentlyDeletedNextOffset != nil }
+
     func loadRecentlyDeletedSessions() async {
+        guard !hasLoadedRecentlyDeletedPage else { return }
+        await requestRecentlyDeletedPage(at: 0, replacingLoadedSessions: true)
+    }
+
+    func loadMoreRecentlyDeletedSessions() async {
+        guard let offset = recentlyDeletedNextOffset else { return }
+        await requestRecentlyDeletedPage(at: offset, replacingLoadedSessions: false)
+    }
+
+    private func requestRecentlyDeletedPage(
+        at offset: Int,
+        replacingLoadedSessions: Bool
+    ) async {
         guard !isLoadingRecentlyDeleted else { return }
         isLoadingRecentlyDeleted = true
         defer { isLoadingRecentlyDeleted = false }
@@ -90,46 +119,155 @@ final class TimerStore: ObservableObject {
         }
         do {
             let idToken = try await freshIDToken()
-            let batchSize = 25
-            var requestedOffset: Int? = 0
-            var didLoadFirstPage = false
-            while let offset = requestedOffset {
-                let result: DeletedSessionsData = try await syncClient.request(
-                    action: "getDeletedSessions",
-                    parameters: [offset],
-                    idToken: idToken
+            let result: DeletedSessionsData = try await syncClient.request(
+                action: "getDeletedSessions",
+                parameters: [offset],
+                idToken: idToken
+            )
+            let deletedSessions = try result.sessions.map { cloudSession in
+                (
+                    session: try makeTrackedSession(from: cloudSession),
+                    deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
                 )
-                if !didLoadFirstPage {
-                    recentlyDeletedSessions = []
-                    recentlyDeletedAtBySessionID = [:]
-                    didLoadFirstPage = true
-                }
-                for startIndex in stride(from: 0, to: result.sessions.count, by: batchSize) {
-                    let endIndex = min(startIndex + batchSize, result.sessions.count)
-                    let deletedSessions = try result.sessions[startIndex..<endIndex].map {
-                        cloudSession in
-                        (
-                            session: try makeTrackedSession(from: cloudSession),
-                            deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
-                        )
-                    }
-                    recentlyDeletedSessions.append(contentsOf: deletedSessions.map(\.session))
-                    recentlyDeletedAtBySessionID.merge(
-                        Dictionary(uniqueKeysWithValues: deletedSessions.compactMap { record in
-                            record.deletedAt.map { (record.session.id, $0) }
-                        }),
-                        uniquingKeysWith: { _, latest in latest }
-                    )
-                    await Task.yield()
-                }
-                if let nextOffset = result.nextOffset, nextOffset <= offset {
-                    throw GoogleAppsScriptClientError.invalidResponse
-                }
-                requestedOffset = result.nextOffset
             }
+            if replacingLoadedSessions {
+                recentlyDeletedSessions = []
+                recentlyDeletedAtBySessionID = [:]
+            }
+            recentlyDeletedTotalCount = result.totalCount ??
+                max(recentlyDeletedTotalCount, offset + result.sessions.count)
+            let existingIDs = Set(recentlyDeletedSessions.map(\.id))
+            let newSessions = deletedSessions.filter { !existingIDs.contains($0.session.id) }
+            recentlyDeletedSessions.append(contentsOf: newSessions.map(\.session))
+            recentlyDeletedAtBySessionID.merge(
+                Dictionary(uniqueKeysWithValues: newSessions.compactMap { record in
+                    record.deletedAt.map { (record.session.id, $0) }
+                }),
+                uniquingKeysWith: { _, latest in latest }
+            )
+            if let nextOffset = result.nextOffset, nextOffset <= offset {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            recentlyDeletedNextOffset = result.nextOffset
+            hasLoadedRecentlyDeletedPage = true
         } catch {
             recentlyDeletedLoadError =
                 "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
+        }
+    }
+
+    private func reloadRecentlyDeletedSessions() async {
+        recentlyDeletedSessions = []
+        recentlyDeletedAtBySessionID = [:]
+        recentlyDeletedTotalCount = 0
+        recentlyDeletedNextOffset = nil
+        hasLoadedRecentlyDeletedPage = false
+        await loadRecentlyDeletedSessions()
+    }
+
+    func loadSleepHistoryIfNeeded() async {
+        guard !hasLoadedSleepHistory else { return }
+        await requestSleepHistoryPage(at: 0, replacingLoadedRecords: true)
+    }
+
+    func loadMoreSleepHistory() async {
+        guard hasLoadedSleepHistory, let offset = sleepHistoryNextOffset else { return }
+        await requestSleepHistoryPage(at: offset, replacingLoadedRecords: false)
+    }
+
+    private func requestSleepHistoryPage(
+        at offset: Int,
+        replacingLoadedRecords: Bool
+    ) async {
+        guard !isLoadingSleepHistory else { return }
+        isLoadingSleepHistory = true
+        defer { isLoadingSleepHistory = false }
+        sleepHistoryLoadError = nil
+        guard googleUser != nil else {
+            sleepHistoryLoadError = "Sign in with Google to load sleep history."
+            return
+        }
+        do {
+            let idToken = try await freshIDToken()
+            let result: SleepHistoryPageData = try await syncClient.request(
+                action: "getSleepHistoryPage",
+                parameters: [offset],
+                idToken: idToken
+            )
+            if replacingLoadedRecords {
+                sleepRecords = []
+            }
+            var recordsByID = Dictionary(
+                uniqueKeysWithValues: sleepRecords.map { ($0.id, $0) }
+            )
+            for record in result.sleepRecords {
+                recordsByID[record.id] = record
+            }
+            sleepRecords = recordsByID.values.sorted {
+                ($0.wakeUpDate, $0.wakeUpTime) > ($1.wakeUpDate, $1.wakeUpTime)
+            }
+            if let nextOffset = result.nextOffset, nextOffset <= offset {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            sleepHistoryNextOffset = result.nextOffset
+            hasLoadedSleepHistory = true
+        } catch {
+            sleepHistoryLoadError =
+                "Sleep history could not be loaded: \(error.localizedDescription)"
+        }
+    }
+
+    func loadMoreSessionHistory() async {
+        guard let offset = sessionHistoryNextOffset,
+              !isLoadingSessionHistory else {
+            return
+        }
+        isLoadingSessionHistory = true
+        defer { isLoadingSessionHistory = false }
+        sessionHistoryLoadError = nil
+        guard googleUser != nil else {
+            sessionHistoryLoadError = "Sign in with Google to load more sessions."
+            return
+        }
+        do {
+            let idToken = try await freshIDToken()
+            let result: SessionHistoryPageData = try await syncClient.request(
+                action: "getSessionHistoryPage",
+                parameters: [offset],
+                idToken: idToken
+            )
+            if let nextOffset = result.nextOffset, nextOffset <= offset {
+                throw GoogleAppsScriptClientError.invalidResponse
+            }
+            let loadedSessions = try result.sessions.map {
+                try makeTrackedSession(from: $0)
+            }
+            var sessionsByID = Dictionary(
+                uniqueKeysWithValues: sessions.map { ($0.id, $0) }
+            )
+            loadedSessions.forEach { sessionsByID[$0.id] = $0 }
+            sessions = sessionsByID.values.sorted {
+                if $0.startedAt != $1.startedAt {
+                    return $0.startedAt > $1.startedAt
+                }
+                return $0.id < $1.id
+            }
+            try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
+            sessionHistoryNextOffset = result.nextOffset
+            TimerPersistence.saveSessionHistoryOffset(result.nextOffset)
+        } catch {
+            sessionHistoryLoadError =
+                "Session history could not be loaded: \(error.localizedDescription)"
+        }
+    }
+
+    func loadTimeHistoryIfNeeded() async {
+        guard !hasLoadedTimeHistoryPage, !isLoadingSessionHistory else { return }
+        hasLoadedTimeHistoryPage = true
+        sessionHistoryLoadError = nil
+        await loadMoreSessionHistory()
+        if sessionHistoryLoadError != nil {
+            hasLoadedTimeHistoryPage = false
         }
     }
 
@@ -188,13 +326,14 @@ final class TimerStore: ObservableObject {
             recentlyDeletedSessions.removeAll {
                 sessionIDs.contains($0.id)
             }
+            recentlyDeletedTotalCount = max(0, recentlyDeletedTotalCount - sessionIDs.count)
             recentlyDeletedAtBySessionID = recentlyDeletedAtBySessionID.filter {
                 !sessionIDs.contains($0.key)
             }
             if action == "restoreDeletedSessions" {
                 await synchronizeAfterCurrentSync()
             }
-            await loadRecentlyDeletedSessions()
+            await reloadRecentlyDeletedSessions()
             return true
         } catch {
             errorMessage = "Recently deleted sessions could not be updated: \(error.localizedDescription)"
@@ -1149,11 +1288,20 @@ final class TimerStore: ObservableObject {
                 syncRevision.map { $0 as Any } ?? NSNull(),
                 requestedSessionIDs.sorted()
             ]
-            var cloudData: CloudTimerData = try await syncClient.request(
-                action: "getTimerAppData",
-                parameters: syncParameters,
-                idToken: idToken
-            )
+            var cloudData: CloudTimerData
+            if syncRevision == nil {
+                cloudData = try await syncClient.request(
+                    action: "getTimerAppBootstrap",
+                    parameters: [requestedSessionIDs.sorted()],
+                    idToken: idToken
+                )
+            } else {
+                cloudData = try await syncClient.request(
+                    action: "getTimerAppData",
+                    parameters: syncParameters + [false],
+                    idToken: idToken
+                )
+            }
 
             if let localActive = activeSession {
                 let pendingActions = try TimerPersistence.loadPendingActions()
@@ -1262,9 +1410,6 @@ final class TimerStore: ObservableObject {
             if categories != updatedCategories {
                 categories = updatedCategories
             }
-            if sleepRecords != cloudData.sleepRecords {
-                sleepRecords = cloudData.sleepRecords
-            }
             let updatedProductiveCategories = cloudData.productiveCategories.isEmpty
                 ? ["Business", "Studies"]
                 : cloudData.productiveCategories
@@ -1282,6 +1427,25 @@ final class TimerStore: ObservableObject {
                 : cloudData.personalCategories
             if personalCategories != updatedPersonalCategories {
                 personalCategories = updatedPersonalCategories
+            }
+
+            if let nextOffset = cloudData.nextSessionOffset {
+                let historyIsAlreadyCached = cloudData.sessionHistoryTotalCount.map {
+                    sessions.count >= $0
+                } ?? false
+                sessionHistoryNextOffset = historyIsAlreadyCached ? nil : nextOffset
+                TimerPersistence.saveSessionHistoryOffset(sessionHistoryNextOffset)
+            } else if cloudData.isFullSnapshot ||
+                        cloudData.sessionHistoryTotalCount != nil {
+                sessionHistoryNextOffset = nil
+                TimerPersistence.saveSessionHistoryOffset(nil)
+            }
+            if cloudData.includesSleepRecords {
+                if sleepRecords != cloudData.sleepRecords {
+                    sleepRecords = cloudData.sleepRecords
+                }
+                hasLoadedSleepHistory = true
+                sleepHistoryNextOffset = nil
             }
 
             if let activeSession {

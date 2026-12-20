@@ -6,5 +6,6 @@
 .git/**
 .github/**
 BuildArtifacts/**
+demo/**
 ios/**
 tests/**

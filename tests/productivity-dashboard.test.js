@@ -23,6 +23,10 @@ assert.match(sectionHeader, /\.font\(\.headline\)/);
 assert.match(sectionHeader, /\.background\(TrackerTheme\.surface\)/);
 assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);
 assert.match(sectionHeader, /\.accessibilityAddTraits\(\.isHeader\)/);
+assert.match(
+  source,
+  /func listSectionBackground\(_ color: Color\) -> some View \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+);
 for (const title of [
   'Summary',
   'Time by category',
@@ -184,23 +188,19 @@ const dailyChartSection = dashboardSection(
   'if dailyChartTotals.isEmpty',
   'if let averageDailyTimeSummary'
 );
-assert.match(dailyChartSection, /DailyTimeChartView\(/);
-assert.match(dailyChartSection, /totals: dailyChartTotals/);
-assert.match(dailyChartSection, /barColor: nil/);
-assert.match(dailyChartSection, /onSelectDay: showProductivityDay\(for:\)/);
+assert.match(dailyChartSection, /Text\("View detailed chart"\)/);
+assert.doesNotMatch(dailyChartSection, /DailyTimeChartView\(/);
+assert.match(
+  dashboard,
+  /DailyTimeChartDetailView\([\s\S]*totals: dailyChartTotals,[\s\S]*sessions: dailyChartSessions,[\s\S]*summaryLabel: "\\\(dailyChartClassification\.rawValue\) time"/
+);
 assert.match(dashboard, /selectedClassificationTotal\?\.classification \?\? \.productive/);
 assert.match(dashboard, /TrackedTimeClassification\.forCategory\(\$0\.category\) == dailyChartClassification/);
 assert.match(
   dashboard,
   /dominantCategory: dominantCategoryForDay\(\s*in: dailyChartSessions,\s*on: day,\s*now: now,\s*includesSleep: true/
 );
-assert.match(dashboard, /selectedProductivityDayClassification = dailyChartClassification/);
-assert.match(
-  dashboard,
-  /sessions: allSessions\.filter \{\s*TrackedTimeClassification\.forCategory\(\$0\.category\) ==\s*selectedProductivityDayClassification/
-);
-assert.match(dashboard, /summaryLabel:\s*"\\\(selectedProductivityDayClassification\.rawValue\) time"/);
-assert.match(dashboard, /private func showProductivityDay\(for date: Date\)/);
+assert.doesNotMatch(dashboard, /selectedProductivityDayClassification|showProductivityDay/);
 
 const selectedBreakdown = dashboardSection(
   'if let selectedClassificationTotal',

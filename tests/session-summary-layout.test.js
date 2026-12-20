@@ -54,7 +54,7 @@ assert.match(sessionMetricCardSource, /var valueColor: Color = \.primary/);
 assert.match(themeSource, /static let cardSurface = surface/);
 assert.match(
   themeSource,
-  /static let metricCardSurface = Color\(red: 0\.13, green: 0\.13, blue: 0\.145\)/
+  /static let metricCardSurface = Color\(red: 0\.19, green: 0\.19, blue: 0\.20\)/
 );
 assert.match(source, /private let metricCardBackground = TrackerTheme\.metricCardSurface/);
 assert.match(source, /\.background\(\s*TrackerTheme\.cardSurface,\s*in: RoundedRectangle/);

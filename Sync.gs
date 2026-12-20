@@ -10,6 +10,7 @@ const SYNC_CHANGES_HEADERS = ['Revision', 'Timestamp', 'Session ID', 'Change Typ
 const SYNC_CHANGE_TRIGGERS_INSTALLED_KEY = 'trackerSyncChangeTriggersInstalled';
 const ACTIVE_SESSION_ID_KEY = 'trackerActiveSessionId';
 const MAX_SYNC_DELTA_EVENTS = 500;
+const TIMER_HISTORY_PAGE_SIZE = 25;
 const IMPORTED_DURATION_TOLERANCE_MINUTES = 0.001;
 const GOOGLE_WEB_CLIENT_ID = '379492729086-ce3g64qqdiaa2e0t95vnn1bbtf3hbuvj.apps.googleusercontent.com';
 const GOOGLE_IOS_CLIENT_ID = '379492729086-8ul2oba437nd78vu8uvbrrud3skk552c.apps.googleusercontent.com';
@@ -136,7 +137,16 @@ function doPost(event) {
     switch (request.action) {
     case 'getTimerAppData':
     case 'getSessionData':
-      result = getTimerAppData_(parameters[0], parameters[1]);
+      result = getTimerAppData_(parameters[0], parameters[1], parameters[2]);
+      break;
+    case 'getTimerAppBootstrap':
+      result = getTimerAppBootstrap_(parameters[0]);
+      break;
+    case 'getSessionHistoryPage':
+      result = getSessionHistoryPage_(parameters[0]);
+      break;
+    case 'getSleepHistoryPage':
+      result = getSleepHistoryPage_(parameters[0]);
       break;
     case 'startSession':
       result = startSession_(parameters[0]);
@@ -427,7 +437,7 @@ function trackerSyncTriggersInstalled_() {
     handlers.has('handleTrackerSheetChange_');
 }
 
-function getSyncDelta_(sinceRevision, requestedSessionIDs) {
+function getSyncDelta_(sinceRevision, requestedSessionIDs, includeSleepRecords) {
   const properties = PropertiesService.getScriptProperties();
   if (!trackerSyncTriggersInstalled_() ||
       !Number.isInteger(sinceRevision) ||
@@ -520,7 +530,8 @@ function getSyncDelta_(sinceRevision, requestedSessionIDs) {
     deletedSessionIDs: deletedSessionIDs,
     activeSession: activeSession,
     categories: categories,
-    sleepRecords: readSleepRecords_(),
+    sleepRecords: includeSleepRecords === false ? [] : readSleepRecords_(),
+    includesSleepRecords: includeSleepRecords !== false,
     productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
     unproductiveCategories: UNPRODUCTIVE_CATEGORIES.slice(),
     personalCategories: getPersonalCategories_(
@@ -566,12 +577,16 @@ function readSessionCategoryValues_(sheet) {
   });
 }
 
-function getTimerAppData_(sinceRevision, requestedSessionIDs) {
+function getTimerAppData_(sinceRevision, requestedSessionIDs, includeSleepRecords) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
 
   try {
-    const delta = getSyncDelta_(sinceRevision, requestedSessionIDs);
+    const delta = getSyncDelta_(
+      sinceRevision,
+      requestedSessionIDs,
+      includeSleepRecords
+    );
     if (delta) {
       return delta;
     }
@@ -608,7 +623,8 @@ function getTimerAppData_(sinceRevision, requestedSessionIDs) {
       deletedSessionIDs: [],
       activeSession: activeSessions.length === 1 ? activeSessions[0] : null,
       categories: categories,
-      sleepRecords: readSleepRecords_(),
+      sleepRecords: includeSleepRecords === false ? [] : readSleepRecords_(),
+      includesSleepRecords: includeSleepRecords !== false,
       productiveCategories: PRODUCTIVE_CATEGORIES.slice(),
       unproductiveCategories: UNPRODUCTIVE_CATEGORIES.slice(),
       personalCategories: getPersonalCategories_(sessionRecords, categories),
@@ -618,6 +634,73 @@ function getTimerAppData_(sinceRevision, requestedSessionIDs) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function getTimerAppBootstrap_(requestedSessionIDs) {
+  const snapshot = getTimerAppData_(null, requestedSessionIDs, false);
+  const sessions = snapshot.sessions.slice(0, TIMER_HISTORY_PAGE_SIZE);
+  const includedIDs = new Set(sessions.map(function (session) {
+    return session.id;
+  }));
+  const requestedIDs = Array.isArray(requestedSessionIDs)
+    ? new Set(requestedSessionIDs.map(String))
+    : new Set();
+  snapshot.sessions.forEach(function (session) {
+    if (requestedIDs.has(session.id) && !includedIDs.has(session.id)) {
+      sessions.push(session);
+      includedIDs.add(session.id);
+    }
+  });
+
+  return Object.assign({}, snapshot, {
+    isFullSnapshot: false,
+    sessions: sessions,
+    sleepRecords: [],
+    includesSleepRecords: false,
+    sessionHistoryTotalCount: snapshot.sessions.length,
+    nextSessionOffset: Math.min(TIMER_HISTORY_PAGE_SIZE, snapshot.sessions.length) <
+      snapshot.sessions.length
+      ? TIMER_HISTORY_PAGE_SIZE
+      : null
+  });
+}
+
+function getSessionHistoryPage_(requestedOffset) {
+  const offset = Number(requestedOffset);
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new Error('The session history page offset is invalid.');
+  }
+  const snapshot = getTimerAppData_(null, [], false);
+  const sessions = snapshot.sessions.slice(offset, offset + TIMER_HISTORY_PAGE_SIZE);
+  const nextOffset = offset + sessions.length < snapshot.sessions.length
+    ? offset + sessions.length
+    : null;
+  return {
+    sessions: sessions,
+    nextOffset: nextOffset,
+    serverTime: new Date().toISOString()
+  };
+}
+
+function getSleepHistoryPage_(requestedOffset) {
+  const offset = Number(requestedOffset);
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new Error('The sleep history page offset is invalid.');
+  }
+  const snapshot = getTimerAppData_(null, [], true);
+  const records = snapshot.sleepRecords.slice().sort(function (a, b) {
+    return String(b.wakeUpDate).localeCompare(String(a.wakeUpDate)) ||
+      String(b.wakeUpTime).localeCompare(String(a.wakeUpTime));
+  });
+  const sleepRecords = records.slice(offset, offset + TIMER_HISTORY_PAGE_SIZE);
+  const nextOffset = offset + sleepRecords.length < records.length
+    ? offset + sleepRecords.length
+    : null;
+  return {
+    sleepRecords: sleepRecords,
+    nextOffset: nextOffset,
+    serverTime: new Date().toISOString()
+  };
 }
 
 function pauseSession_(sessionId, requestedPauseTime) {

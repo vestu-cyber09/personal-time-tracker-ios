@@ -631,6 +631,7 @@ enum TimerPersistence {
     static let pendingActionsKey = "pendingTimerActions"
     static let pendingDeletionsKey = "pendingSessionDeletions"
     static let syncRevisionKey = "timerSyncRevision"
+    static let sessionHistoryOffsetKey = "timerSessionHistoryOffset"
 
     static func loadSyncRevision() -> Int? {
         guard let revision = UserDefaults.standard.object(forKey: syncRevisionKey) as? Int,
@@ -643,6 +644,23 @@ enum TimerPersistence {
     static func saveSyncRevision(_ revision: Int) {
         guard revision >= 0 else { return }
         UserDefaults.standard.set(revision, forKey: syncRevisionKey)
+    }
+
+    static func loadSessionHistoryOffset() -> Int? {
+        guard let offset = UserDefaults.standard.object(
+            forKey: sessionHistoryOffsetKey
+        ) as? Int, offset >= 0 else {
+            return nil
+        }
+        return offset
+    }
+
+    static func saveSessionHistoryOffset(_ offset: Int?) {
+        guard let offset, offset >= 0 else {
+            UserDefaults.standard.removeObject(forKey: sessionHistoryOffsetKey)
+            return
+        }
+        UserDefaults.standard.set(offset, forKey: sessionHistoryOffsetKey)
     }
 
     static func loadSessions() throws -> [TrackedSession] {

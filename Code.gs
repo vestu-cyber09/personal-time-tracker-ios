@@ -797,6 +797,7 @@ function getDeletedSessions_(requestedOffset) {
     return {
       sessions: [],
       nextOffset: null,
+      totalCount: 0,
       serverTime: new Date().toISOString()
     };
   }
@@ -899,7 +900,11 @@ function getDeletedSessions_(requestedOffset) {
     return b.backedUpAt.localeCompare(a.backedUpAt) || a.id.localeCompare(b.id);
   });
   if (offset === null) {
-    return { sessions: sessions, serverTime: new Date().toISOString() };
+    return {
+      sessions: sessions,
+      totalCount: sessions.length,
+      serverTime: new Date().toISOString()
+    };
   }
   const page = sessions.slice(offset, offset + pageSize);
   const nextOffset = offset + page.length < sessions.length
@@ -908,6 +913,7 @@ function getDeletedSessions_(requestedOffset) {
   return {
     sessions: page,
     nextOffset: nextOffset,
+    totalCount: sessions.length,
     serverTime: new Date().toISOString()
   };
 }
