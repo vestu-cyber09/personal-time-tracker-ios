@@ -92,9 +92,10 @@ device IPA on pushes to `main`. Pull requests also build the iOS Simulator app;
 manual runs can opt into that extra build. The Simulator build is validation
 only and is not required to install the IPA on an iPhone. Superseded runs on
 the same branch are cancelled. The workflow does not sign the app or access
-Apple credentials. SideStore can sign and install the unsigned IPA using your
-Apple Account. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the GitHub Actions and
-SideStore procedure, including the required Live Activity extension checks.
+Apple credentials. Sideloadly can sign and install the unsigned IPA from a
+Windows PC over USB. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the GitHub Actions
+and Sideloadly procedure, including the required Live Activity extension
+checks.
 The workflow currently uses the `macos-15` runner. A previous workflow in
 this repository successfully used Xcode 16.4 and the iOS 18.5 SDK. It prints
 the versions actually used. This CI build does not by itself certify
@@ -123,7 +124,7 @@ The script waits for the Actions run for the current `main` commit, stops with
 an error if that build fails or times out, and downloads the IPA into a unique
 `BuildArtifacts\ios-build-<commit>-run-<id>` folder. It requires GitHub CLI
 (`gh`) to be installed and authenticated once with `gh auth login`. Follow
-[DEPLOYMENT.md](./DEPLOYMENT.md) to install through SideStore. Keep
+[DEPLOYMENT.md](./DEPLOYMENT.md) to install through Sideloadly over USB. Keep
 `TimeTrackerLiveActivity.appex` in the IPA for Lock Screen and Dynamic Island
 timers.
 

@@ -30,24 +30,26 @@ installs and runs.
    The GitHub workflow also checks the extension's app bundle and executable
    when packaging the IPA.
 
-## 2. Install through SideStore
+## 2. Install through Sideloadly on Windows over USB
 
-1. If SideStore is not installed yet, follow its
-   [prerequisites](https://docs.sidestore.io/docs/installation/prerequisites)
-   and [installation guide](https://docs.sidestore.io/docs/installation/install).
-   The one-time SideStore setup uses a USB-connected computer and iLoader.
-2. On the iPhone, connect to Wi-Fi and turn on LocalDevVPN. SideStore requires
-   the VPN for installing, updating, and refreshing apps.
-3. Make the IPA from the successful Actions run available in the iPhone Files
-   app, then use SideStore's import/install flow to select it.
-4. Sign in to SideStore with your Apple Account and let SideStore sign and
-   install the IPA. Enter Apple credentials only in SideStore on your device.
+1. Install Sideloadly from its [official website](https://sideloadly.io/).
+2. Connect the iPhone to the Windows PC with USB, unlock it, and approve the
+   **Trust This Computer** prompt if it appears.
+3. Open Sideloadly, select the connected iPhone, and load the IPA downloaded
+   from the successful Actions run.
+4. Sign and install using Sideloadly. Enter Apple Account credentials only in
+   Sideloadly itself; never send them in chat or add them to this repository.
+5. Keep the existing Truth bundle ID to update the installed app. A separate
+   test bundle ID allows the test and final app to coexist, but creates another
+   Apple App ID. Using USB or a different installer does not bypass Apple's
+   free-account App ID limit; free signing profiles also expire and need
+   refreshing.
 
-The USB cable is for SideStore's initial setup; installing Truth's IPA is done
-inside SideStore on the iPhone. Do not remove or strip
-`TimeTrackerLiveActivity.appex`. The IPA is checked for the extension before
-download. If SideStore reports an extension signing or provisioning error,
-stop and keep the original IPA; do not retry with the extension removed.
+Do not remove or strip `TimeTrackerLiveActivity.appex`, change the bundle ID,
+or enable Sideloadly's extension-removal option. The IPA is checked for the
+extension before download. If signing or installation reports an extension
+error, keep the original IPA and share the non-sensitive error text rather
+than retrying with the extension removed.
 
 ## 3. Verify on the iPhone
 
@@ -61,6 +63,6 @@ stop and keep the original IPA; do not retry with the extension removed.
    the deployment as verified.
 
 Ask the user for explicit approval immediately before installing or reinstalling
-on their device. Report the GitHub commit and Actions run used, the SideStore
+on their device. Report the GitHub commit and Actions run used, the Sideloadly
 installation result, and whether the on-device Live Activity was actually
 tested.

@@ -492,7 +492,7 @@ struct TimerView: View {
             }
         }
         .onChange(of: selectedTab) { tab in
-            isActivityFieldFocused = false
+            dismissSessionInputKeyboard()
             if tab != .session {
                 cancelRecentSessionSelection()
             }
@@ -705,7 +705,7 @@ struct TimerView: View {
                                         .frame(width: 22)
                                 } else {
                                     Button {
-                                        isActivityFieldFocused = false
+                                        dismissSessionInputKeyboard()
                                         withAnimation(.easeInOut(duration: 0.18)) {
                                             isDetailsEditorPresented.toggle()
                                         }
@@ -734,7 +734,7 @@ struct TimerView: View {
                                             isDetailsFieldFocused = false
                                         }
                                     }
-                                    .onSubmit { isActivityFieldFocused = false }
+                                    .onSubmit { dismissSessionInputKeyboard() }
                                     .matchedGeometryEffect(
                                         id: continuationSourceGeometryID
                                             ?? "session-continuation-none",
@@ -755,7 +755,6 @@ struct TimerView: View {
                         categoryPickerRow
 
                         Button {
-                            isActivityFieldFocused = false
                             openEstimateSheet()
                         } label: {
                             HStack {
@@ -875,7 +874,7 @@ struct TimerView: View {
                         }
 
                         Button {
-                            isActivityFieldFocused = false
+                            dismissSessionInputKeyboard()
                             store.start(
                                 activity: activity,
                                 details: details,
@@ -946,7 +945,7 @@ struct TimerView: View {
                     }
                     .listSectionBackground(TrackerTheme.surface)
                 }
-                Section("Recent sessions") {
+                Section {
                     if recentSessions.isEmpty {
                         Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
@@ -1063,6 +1062,10 @@ struct TimerView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     }
+                } header: {
+                    Text("Recent sessions")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(TrackerTheme.surface)
                 }
                 .listSectionBackground(TrackerTheme.surface)
                 if let nextOffset = store.sessionHistoryNextOffset {
@@ -1149,6 +1152,11 @@ struct TimerView: View {
             }
             .coordinateSpace(name: "timerTabList")
             .scrollDismissesKeyboard(.interactively)
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: dismissSessionInputKeyboard)
+            }
             .onPreferenceChange(RecentSessionScrollMetricsPreferenceKey.self) { metrics in
                 guard let bottom = metrics.thirdSessionBottom,
                       let viewportHeight = metrics.viewportHeight,
@@ -1218,7 +1226,7 @@ struct TimerView: View {
 
     private var categoryPickerRow: some View {
         Button {
-            isActivityFieldFocused = false
+            dismissSessionInputKeyboard()
             withAnimation(.easeInOut(duration: 0.16)) {
                 isCategoryMenuPresented.toggle()
             }
@@ -1240,7 +1248,7 @@ struct TimerView: View {
         .accessibilityValue(category)
         .accessibilityHint("Choose an activity category.")
         .onChange(of: category) { selectedCategory in
-            isActivityFieldFocused = false
+            dismissSessionInputKeyboard()
             if selectedCategory == ActivityCategory.sleep.rawValue {
                 activity = ""
                 details = ""
@@ -1417,6 +1425,7 @@ struct TimerView: View {
         isSelected: Bool
     ) -> some View {
         Button {
+            dismissSessionInputKeyboard()
             timerMode = mode
             if mode == .timer {
                 includesEstimate = true
@@ -1464,8 +1473,13 @@ struct TimerView: View {
     }
 
     private func openEstimateSheet() {
-        isActivityFieldFocused = false
+        dismissSessionInputKeyboard()
         isEstimateSheetPresented = true
+    }
+
+    private func dismissSessionInputKeyboard() {
+        isActivityFieldFocused = false
+        isDetailsFieldFocused = false
     }
 
     private func prepareSessionContinuation(_ session: TrackedSession) {

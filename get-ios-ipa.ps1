@@ -98,5 +98,5 @@ if ($ipaFiles.Count -ne 1) {
 Write-Host ""
 Write-Host "Build succeeded: $($run.url)"
 Write-Host "IPA ready: $($ipaFiles[0].FullName)"
-Write-Host "Open this IPA from Files in SideStore on your iPhone."
-Write-Host "SideStore requires LocalDevVPN and Wi-Fi; USB is used for its initial setup."
+Write-Host "Load this IPA into Sideloadly on Windows and install it to your iPhone over USB."
+Write-Host "Keep the Live Activity extension; do not change the bundle ID or remove extensions."

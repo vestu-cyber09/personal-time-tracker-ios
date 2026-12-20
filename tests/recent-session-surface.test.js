@@ -10,15 +10,21 @@ const dashboardSource = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
   'utf8'
 );
-const recentSessionsStart = timerSource.indexOf('Section("Recent sessions")');
+const recentSessionsHeaderStart = timerSource.indexOf('Text("Recent sessions")');
+const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsHeaderStart);
 const recentSessionsEnd = timerSource.indexOf(
-  'if recentSessions.count > visibleRecentSessionCount',
-  recentSessionsStart
+  '.listSectionBackground(TrackerTheme.surface)',
+  recentSessionsHeaderStart
 );
 const recentSessionsSource = timerSource.slice(recentSessionsStart, recentSessionsEnd);
 
 assert.ok(recentSessionsStart >= 0);
+assert.ok(recentSessionsHeaderStart > recentSessionsStart);
 assert.ok(recentSessionsEnd > recentSessionsStart);
+assert.match(
+  recentSessionsSource,
+  /Text\("Recent sessions"\)\s*\.frame\(maxWidth: \.infinity, alignment: \.leading\)\s*\.background\(TrackerTheme\.surface\)/
+);
 assert.match(recentSessionsSource, /backgroundColor: TrackerTheme\.surface/);
 assert.match(dashboardSource, /backgroundColor: Color = TrackerTheme\.metricCardSurface/);
 assert.match(
