@@ -9,7 +9,7 @@ const source = fs.readFileSync(
 const headerIndex = source.indexOf('TrackerSectionHeader(title: "Daily activity timeline")');
 const sectionStart = source.lastIndexOf('Section {', headerIndex);
 const sectionEnd = source.indexOf(
-  '.listSectionBackground(TrackerTheme.surface)',
+  '.trackerListSectionBackground(TrackerTheme.surface)',
   headerIndex
 );
 const sectionSource = source.slice(sectionStart, sectionEnd);

@@ -29,7 +29,7 @@ assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);
 assert.match(sectionHeader, /\.accessibilityAddTraits\(\.isHeader\)/);
 assert.match(
   source,
-  /func listSectionBackground\(_ color: Color\) -> some View \{\s*if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(AnyShapeStyle\(color\)\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+  /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(color\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
 );
 for (const title of [
   'Summary',
@@ -98,7 +98,7 @@ assert.match(trackedTimeClassification, /case unproductive = "Unproductive"/);
 assert.match(trackedTimeClassification, /case personal = "Personal"/);
 
 const averages = dashboardSection('let averageDailyTimeSummary:', 'let distributionSignature');
-assert.match(averages, /if days\.isEmpty/);
+assert.match(averages, /guard !days\.isEmpty else \{ return nil \}/);
 assert.match(averages, /classificationTotals\.map/);
 assert.match(averages, /max\(0, periodSeconds - distributionDenominator\)/);
 assert.match(dashboard, /TrackerSectionHeader\(title: "AVERAGE DAILY TIME"\)/);

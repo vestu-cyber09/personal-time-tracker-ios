@@ -23,7 +23,7 @@ const recentSessionsHeaderStart = timerSource.indexOf(
 );
 const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsHeaderStart);
 const recentSessionsEnd = timerSource.indexOf(
-  '.listSectionBackground(TrackerTheme.surface)',
+  '.trackerListSectionBackground(TrackerTheme.surface)',
   recentSessionsHeaderStart
 );
 const recentSessionsSource = timerSource.slice(recentSessionsStart, recentSessionsEnd);
@@ -38,7 +38,7 @@ assert.match(
 );
 assert.match(
   dashboardSource,
-  /if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(AnyShapeStyle\(color\)\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+  /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(color\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
 );
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);

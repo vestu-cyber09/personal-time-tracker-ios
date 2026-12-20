@@ -955,7 +955,7 @@ struct TimerView: View {
                     }
                 }
                 .id(showsTimerModeControls ? "timer-page-content" : "timer-page-top")
-                .listSectionBackground(TrackerTheme.surface)
+                .trackerListSectionBackground(TrackerTheme.surface)
                 if !store.pausedSessionsForDisplay.isEmpty {
                     Section {
                         ForEach(ProgressiveRowItem.indexed(store.pausedSessionsForDisplay)) { row in
@@ -993,7 +993,7 @@ struct TimerView: View {
                     } header: {
                         TrackerSectionHeader(title: "Paused sessions")
                     }
-                    .listSectionBackground(TrackerTheme.surface)
+                    .trackerListSectionBackground(TrackerTheme.surface)
                 }
                 Section {
                     if recentSessions.isEmpty {
@@ -1115,7 +1115,7 @@ struct TimerView: View {
                 } header: {
                     TrackerSectionHeader(title: "Recent sessions")
                 }
-                .listSectionBackground(TrackerTheme.surface)
+                .trackerListSectionBackground(TrackerTheme.surface)
                 if let nextOffset = store.sessionHistoryNextOffset {
                     Section {
                         HistoryPageLoadingFooter(
@@ -1126,7 +1126,7 @@ struct TimerView: View {
                             loadMore: { await store.loadMoreSessionHistory() }
                         )
                     }
-                    .listSectionBackground(TrackerTheme.surface)
+                    .trackerListSectionBackground(TrackerTheme.surface)
                 }
             }
             .overlayPreferenceValue(CategoryPickerAnchorPreferenceKey.self) { anchor in
