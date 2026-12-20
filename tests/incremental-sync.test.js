@@ -80,7 +80,7 @@ function makeContext(changeRows, sessionRows, segmentRows, options = {}) {
     'Tracked Time from Segments (Minutes)', 'Other Activities During Pauses (Minutes)',
     'Interruption Minutes', 'Over/Under Estimate (Minutes)', 'Task ID',
     'Estimate Changes in Session', 'Estimate Changes for Task',
-    'Initial Estimated Duration in Seconds'
+    'Initial Estimated Duration in Seconds', 'Details'
   ], ...sessionRows]);
   const segmentsSheet = makeSheet([[
     'Session ID', 'Category', 'Segment Start', 'Segment End'
@@ -150,7 +150,7 @@ const start = new Date('2026-12-18T08:00:00Z');
 const end = new Date('2026-12-18T08:20:00Z');
 const sessionRow = [
   sessionID, 'Writing', 'Business', start, end, 20, '2026-12-18',
-  '', 'stopwatch', '', '', '', '', '', '', sessionID, 0, 0, ''
+  '', 'stopwatch', '', '', '', '', '', '', sessionID, 0, 0, '', ''
 ];
 const segmentRow = [sessionID, 'Business', start, end];
 

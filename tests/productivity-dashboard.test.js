@@ -178,7 +178,7 @@ assert.match(dashboard, /AverageDailyTimeDetailSheet\(/);
 assert.doesNotMatch(dashboard, /case \.activity\(category:/);
 
 const productivitySection = dashboardSectionByHeader("Productivity");
-assert.match(productivitySection, /ForEach\(classificationTotals\)/);
+assert.match(productivitySection, /ForEach\(ProgressiveRowItem\.indexed\(classificationTotals\)\)/);
 
 const dailyChartSection = dashboardSection(
   'if dailyChartTotals.isEmpty',
@@ -226,7 +226,7 @@ assert.match(detailView, /TrackerSectionHeader\(title: "\\\(title\) breakdown"\)
 assert.match(detailView, /Chart\(classificationCategoryTotals\)/);
 assert.match(detailView, /DailyTimeChartView\(\s*totals: dailyTotals/);
 assert.match(detailView, /onSelectDay: showDailyDetail\(for:\)/);
-assert.match(detailView, /ForEach\(dailyTotals\.reversed\(\)\)/);
+assert.match(detailView, /ForEach\(ProgressiveRowItem\.indexed\(Array\(dailyTotals\.reversed\(\)\)\)\)/);
 assert.match(detailView, /private func showDailyDetail\(for date: Date\)/);
 assert.match(detailView, /sessions: sessionRecords\.map\(\\\.session\)/);
 assert.match(detailView, /summaryLabel: "\\\(title\) time"/);
@@ -265,7 +265,7 @@ const averageSheet = source.slice(averageSheetStart, averageSheetEnd);
 assert.match(averageSheet, /classification\?\.rawValue \?\? "Untracked"/);
 assert.match(averageSheet, /"\\\(classificationName\) time"/);
 assert.match(averageSheet, /Chart\(categoryAverages\)/);
-assert.match(averageSheet, /ForEach\(categoryAverages\)/);
+assert.match(averageSheet, /ForEach\(ProgressiveRowItem\.indexed\(categoryAverages\)\)/);
 assert.match(averageSheet, /Untracked time is the part of the selected period/);
 
 const analyticsDashboardStart = source.indexOf('struct SleepTrackerView: View {');

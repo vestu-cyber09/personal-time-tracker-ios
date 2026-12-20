@@ -1126,7 +1126,8 @@ private struct SleepCategoryDetailView: View {
                     Text("There are no sleep sessions in this date range.")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(visibleEntries) { entry in
+                    ForEach(ProgressiveRowItem.indexed(visibleEntries)) { row in
+                        let entry = row.item
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(TrackerCalendar.formatSleepRecordDay(entry.wakeUp))
@@ -1140,6 +1141,7 @@ private struct SleepCategoryDetailView: View {
                                 .font(.caption.monospacedDigit())
                         }
                         .padding(.vertical, 4)
+                        .progressiveRowAppearance(index: row.index)
                     }
                 }
             }
@@ -1231,8 +1233,9 @@ struct SessionSummarySheet: View {
             ScrollView {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     VStack(alignment: .leading, spacing: 18) {
-                        ForEach(taskSessions.indices, id: \.self) { index in
-                            let taskSession = taskSessions[index]
+                        ForEach(ProgressiveRowItem.indexed(taskSessions)) { row in
+                            let index = row.index
+                            let taskSession = row.item
                             VStack(spacing: 0) {
                                 sessionCard(
                                     taskSession,
@@ -1245,6 +1248,7 @@ struct SessionSummarySheet: View {
                                     Divider()
                                 }
                             }
+                            .progressiveRowAppearance(index: row.index)
                         }
 
                         if SessionDisplayOrder.shouldDisplayTaskMetrics(
@@ -1359,6 +1363,13 @@ struct SessionSummarySheet: View {
                     font: .subheadline.weight(.semibold)
                 )
                 Spacer(minLength: 0)
+            }
+            if let details = session.details?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !details.isEmpty {
+                Text(details)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(sessionDateTime(session))
                 .font(.caption)
@@ -1539,7 +1550,8 @@ private struct DailyTimeChartDetailView: View {
                 )
 
                 VStack(spacing: 0) {
-                    ForEach(totals.reversed()) { item in
+                    ForEach(ProgressiveRowItem.indexed(Array(totals.reversed()))) { row in
+                        let item = row.item
                         Button {
                             showDailyDetail(for: item.day.start)
                         } label: {
@@ -1562,6 +1574,7 @@ private struct DailyTimeChartDetailView: View {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
+                        .progressiveRowAppearance(index: row.index)
                         if item.id != totals.first?.id {
                             Divider()
                         }
@@ -1815,13 +1828,15 @@ private struct DailyTimeDetailView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            ForEach(selectedBinActivities) { item in
+                            ForEach(ProgressiveRowItem.indexed(selectedBinActivities)) { row in
+                                let item = row.item
                                 activityRecordRow(
                                     item.session,
                                     start: item.start,
                                     end: item.end,
                                     duration: item.duration
                                 )
+                                .progressiveRowAppearance(index: row.index)
                             }
                         }
                     }
@@ -1837,13 +1852,15 @@ private struct DailyTimeDetailView: View {
                         description: "There are no sessions for this day."
                     )
                 } else {
-                    ForEach(timelineItems) { item in
+                    ForEach(ProgressiveRowItem.indexed(timelineItems)) { row in
+                        let item = row.item
                         activityRecordRow(
                             item.session,
                             start: item.interval.start,
                             end: item.interval.end,
                             duration: item.interval.duration
                         )
+                        .progressiveRowAppearance(index: row.index)
                     }
                 }
             }
@@ -2158,7 +2175,8 @@ private struct SleepHistoryChartDetailView: View {
                 ChartZoomResetButton(zoom: $chartZoom)
 
                 VStack(spacing: 0) {
-                    ForEach(days) { day in
+                    ForEach(ProgressiveRowItem.indexed(days)) { row in
+                        let day = row.item
                         Button {
                             onSelectDay(day.date)
                         } label: {
@@ -2178,6 +2196,7 @@ private struct SleepHistoryChartDetailView: View {
                             .padding(.vertical, 12)
                         }
                         .buttonStyle(.plain)
+                        .progressiveRowAppearance(index: row.index)
                         if day.id != days.last?.id {
                             Divider()
                         }
@@ -2316,7 +2335,8 @@ private struct DailyActivitySheet: View {
                                     Text(TrackerCalendar.formatDuration(selectedChartCategory.seconds))
                                         .font(.subheadline.weight(.semibold).monospacedDigit())
                                 }
-                                ForEach(selectedChartCategoryItems) { item in
+                                ForEach(ProgressiveRowItem.indexed(selectedChartCategoryItems)) { row in
+                                    let item = row.item
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(item.session.activityListTitle)
                                             .font(.subheadline)
@@ -2330,6 +2350,7 @@ private struct DailyActivitySheet: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                     }
+                                    .progressiveRowAppearance(index: row.index)
                                 }
                             }
                             .padding(.top, 4)
@@ -2345,7 +2366,8 @@ private struct DailyActivitySheet: View {
                             description: "There are no sessions for this day."
                         )
                     } else {
-                        ForEach(items) { item in
+                        ForEach(ProgressiveRowItem.indexed(items)) { row in
+                            let item = row.item
                             SwipeToDeleteRow(
                                 isEnabled: item.session.endedAt != nil && !isSelectingSessions,
                                 onDelete: {
@@ -2421,6 +2443,7 @@ private struct DailyActivitySheet: View {
                                 .accessibilityElement(children: .combine)
                                 .accessibilityHint("Touch and hold to select for deletion.")
                             }
+                            .progressiveRowAppearance(index: row.index)
                         }
                     }
                 }
@@ -2724,7 +2747,8 @@ struct TrackerDashboardView: View {
                         TrackerEmptyState(title: "No tracked time", symbol: "no-tracked-time", description: "Start a timer to see your category breakdown.")
                     } else {
                         categoryChart
-                        ForEach(categoryTotals) { item in
+                        ForEach(ProgressiveRowItem.indexed(categoryTotals)) { row in
+                            let item = row.item
                             Button {
                                 toggleCategorySelection(item)
                             } label: {
@@ -2747,6 +2771,7 @@ struct TrackerDashboardView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .progressiveRowAppearance(index: row.index)
                         }
                     }
                 } header: {
@@ -2781,7 +2806,9 @@ struct TrackerDashboardView: View {
                     if filteredTimelineSessions.isEmpty {
                         TrackerEmptyState(title: "No activity", symbol: "clock", description: "There are no sessions in this date range.")
                     } else {
-                        ForEach(selectedDays.reversed(), id: \.start) { day in
+                        ForEach(selectedDays.indices.reversed(), id: \.self) { reversedIndex in
+                            let day = selectedDays[reversedIndex]
+                            let rowIndex = selectedDays.count - reversedIndex - 1
                             let items = timelineItems(for: day)
                             if !items.isEmpty {
                                 HStack {
@@ -2790,8 +2817,11 @@ struct TrackerDashboardView: View {
                                     Spacer()
                                 }
                                 .foregroundStyle(.secondary)
-                                ForEach(items) { item in
+                                .progressiveRowAppearance(index: rowIndex)
+                                ForEach(ProgressiveRowItem.indexed(items)) { row in
+                                    let item = row.item
                                     timelineRow(item)
+                                        .progressiveRowAppearance(index: row.index)
                                 }
                             }
                         }
@@ -3378,8 +3408,10 @@ private struct ProductivityDashboardView: View {
                         }
                     }
 
-                    ForEach(classificationTotals) { item in
+                    ForEach(ProgressiveRowItem.indexed(classificationTotals)) { row in
+                        let item = row.item
                         distributionRow(item)
+                            .progressiveRowAppearance(index: row.index)
                     }
 
                     if let selectedClassificationTotal {
@@ -3609,11 +3641,13 @@ private struct ProductivityDashboardView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                ForEach(classification.categories) { item in
+                ForEach(ProgressiveRowItem.indexed(classification.categories)) { row in
+                    let item = row.item
                     classificationActivityRow(
                         item,
                         classificationSeconds: classification.seconds
                     )
+                    .progressiveRowAppearance(index: row.index)
                 }
             }
 
@@ -3787,7 +3821,8 @@ private struct AverageDailyTimeDetailSheet: View {
                             .chartYAxis { AxisMarks(position: .leading) }
                             .frame(height: CGFloat(max(1, categoryAverages.count) * 56 + 24))
 
-                            ForEach(categoryAverages) { item in
+                            ForEach(ProgressiveRowItem.indexed(categoryAverages)) { row in
+                                let item = row.item
                                 HStack {
                                     Circle()
                                         .fill(TrackerPalette.categoryColor(item.category))
@@ -3802,6 +3837,7 @@ private struct AverageDailyTimeDetailSheet: View {
                                         .frame(minWidth: 48, alignment: .trailing)
                                 }
                                 .font(.subheadline)
+                                .progressiveRowAppearance(index: row.index)
                             }
                         }
                     } header: {
@@ -4103,7 +4139,8 @@ private struct ProductivityDetailView: View {
                             )
                         }
 
-                        ForEach(classificationCategoryTotals) { item in
+                        ForEach(ProgressiveRowItem.indexed(classificationCategoryTotals)) { row in
+                            let item = row.item
                             NavigationLink {
                                 detailPage(
                                     title: item.category,
@@ -4125,6 +4162,7 @@ private struct ProductivityDetailView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(SubtleNavigationPressStyle())
+                            .progressiveRowAppearance(index: row.index)
                         }
                     }
                 } header: {
@@ -4147,7 +4185,8 @@ private struct ProductivityDetailView: View {
                             onSelectDay: showDailyDetail(for:)
                         )
 
-                        ForEach(dailyTotals.reversed()) { item in
+                        ForEach(ProgressiveRowItem.indexed(Array(dailyTotals.reversed()))) { row in
+                            let item = row.item
                             Button {
                                 showDailyDetail(for: item.day.start)
                             } label: {
@@ -4167,6 +4206,7 @@ private struct ProductivityDetailView: View {
                                 .padding(.vertical, 8)
                             }
                             .buttonStyle(.plain)
+                            .progressiveRowAppearance(index: row.index)
                         }
                     }
                 } header: {
@@ -4182,8 +4222,10 @@ private struct ProductivityDetailView: View {
                         description: "There are no \(title.lowercased()) sessions in this date range."
                     )
                 } else {
-                    ForEach(sessionRecords) { record in
+                    ForEach(ProgressiveRowItem.indexed(sessionRecords)) { row in
+                        let record = row.item
                         sessionRow(record)
+                            .progressiveRowAppearance(index: row.index)
                     }
                 }
             } header: {
@@ -4764,8 +4806,12 @@ struct SleepTrackerView: View {
                         Text("Your saved sleep history will appear here.")
                         .foregroundStyle(.secondary)
                     } else {
-                        ForEach(sleepHistoryEntries.prefix(14)) { entry in
+                        ForEach(
+                            ProgressiveRowItem.indexed(Array(sleepHistoryEntries.prefix(14)))
+                        ) { row in
+                            let entry = row.item
                             sleepRecordRow(entry)
+                                .progressiveRowAppearance(index: row.index)
                         }
                     }
                 } header: {

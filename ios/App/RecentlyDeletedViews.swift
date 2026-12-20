@@ -242,11 +242,17 @@ struct RecentlyDeletedView: View {
                     }
                 }
             } else {
-                ForEach(taskDayGroups) { dayGroup in
+                ForEach(ProgressiveRowItem.indexed(taskDayGroups)) { dayGroupRow in
+                    let dayGroup = dayGroupRow.item
+                    let taskOffset = taskDayGroups.prefix(dayGroupRow.index).reduce(0) {
+                        $0 + $1.tasks.count
+                    }
                     Section(dayGroup.title) {
-                        ForEach(dayGroup.tasks) { task in
+                        ForEach(ProgressiveRowItem.indexed(dayGroup.tasks)) { indexedTask in
+                            let task = indexedTask.item
                             taskRow(task)
                                 .disabled(store.isLoadingRecentlyDeleted)
+                                .progressiveRowAppearance(index: taskOffset + indexedTask.index)
                         }
                     }
                 }

@@ -775,6 +775,7 @@ function importCompletedSession_(payload) {
     const existing = records.find(function (record) { return record.id === sessionId; });
     if (existing) {
       if (existing.activity !== sessionInput.activity ||
+          (existing.details || '') !== (sessionInput.details || '') ||
           existing.category !== sessionInput.category ||
           (existing.timerMode || 'stopwatch') !== sessionInput.timerMode ||
           estimatedSecondsForRecord_(existing) !== sessionInput.estimatedDurationSeconds ||
@@ -813,7 +814,8 @@ function importCompletedSession_(payload) {
       taskId,
       sessionEstimateChangeCount,
       taskEstimateChangeCount,
-      initialEstimatedDurationSeconds === null ? '' : initialEstimatedDurationSeconds
+      initialEstimatedDurationSeconds === null ? '' : initialEstimatedDurationSeconds,
+      sessionInput.details === null ? '' : sessionInput.details
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -838,6 +840,7 @@ function importCompletedSession_(payload) {
       id: sessionId,
       taskId: taskId,
       activity: sessionInput.activity,
+      details: sessionInput.details,
       category: sessionInput.category,
       startTime: startTime,
       endTime: endTime,

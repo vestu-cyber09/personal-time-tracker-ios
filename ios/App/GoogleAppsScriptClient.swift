@@ -4,6 +4,7 @@ struct CloudSession: Decodable {
     let id: String
     let taskId: String?
     let activity: String
+    let details: String?
     let category: String
     let startTime: String
     let endTime: String?
@@ -23,6 +24,7 @@ struct DeletedCloudSession: Decodable, Identifiable {
     let id: String
     let taskId: String?
     let activity: String
+    let details: String?
     let category: String
     let startTime: String
     let endTime: String?
@@ -39,6 +41,7 @@ struct DeletedCloudSession: Decodable, Identifiable {
         case id
         case taskId
         case activity
+        case details
         case category
         case startTime
         case endTime
@@ -57,6 +60,7 @@ struct DeletedCloudSession: Decodable, Identifiable {
         id = try values.decode(String.self, forKey: .id)
         taskId = try values.decodeIfPresent(String.self, forKey: .taskId)
         activity = try values.decode(String.self, forKey: .activity)
+        details = try values.decodeIfPresent(String.self, forKey: .details)
         category = try values.decode(String.self, forKey: .category)
         startTime = try values.decode(String.self, forKey: .startTime)
         endTime = try values.decodeIfPresent(String.self, forKey: .endTime)

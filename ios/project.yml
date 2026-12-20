@@ -22,6 +22,7 @@ targets:
       - path: App/RecentlyDeletedViews.swift
       - path: App/TimerAlarmService.swift
       - path: App/TrackerDashboardViews.swift
+      - path: App/ProgressiveRowAppearance.swift
       - path: App/GoogleAppsScriptClient.swift
       - path: App/GoogleOAuthConfiguration.swift
       - path: Shared/TimerSession.swift

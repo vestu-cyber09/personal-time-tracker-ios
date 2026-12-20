@@ -331,6 +331,7 @@ final class TimerStore: ObservableObject {
 
     func start(
         activity: String,
+        details: String? = nil,
         category: String,
         timerMode: SessionTimerMode,
         estimatedDurationSeconds: Int?,
@@ -339,6 +340,7 @@ final class TimerStore: ObservableObject {
         let trimmedActivity = category == ActivityCategory.sleep.rawValue
             ? ActivityCategory.sleepActivityTitle
             : activity.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDetails = details?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedActivity.isEmpty else {
             errorMessage = "Enter an activity before starting the timer."
             return
@@ -371,6 +373,7 @@ final class TimerStore: ObservableObject {
             id: sessionID.uuidString,
             taskID: taskIdentifier,
             activity: trimmedActivity,
+            details: trimmedDetails?.isEmpty == false ? trimmedDetails : nil,
             category: category,
             startedAt: startDate,
             timerMode: timerMode,
@@ -411,6 +414,7 @@ final class TimerStore: ObservableObject {
             id: session.id,
             taskID: session.taskIdentifier,
             activity: session.activity,
+            details: session.details,
             category: session.category,
             startedAt: session.startedAt,
             timerMode: session.timerMode,
@@ -1097,6 +1101,9 @@ final class TimerStore: ObservableObject {
                 id: activitySessionID ?? UUID().uuidString,
                 taskID: activity.attributes.taskID,
                 activity: activity.attributes.activity,
+                details: activitySessionID.flatMap { sessionID in
+                    sessions.first { $0.id == sessionID }?.details
+                },
                 category: activity.attributes.category,
                 startedAt: activity.attributes.startedAt,
                 timerMode: state.timerDurationSeconds == nil ? .stopwatch : .timer,
@@ -1518,6 +1525,7 @@ final class TimerStore: ObservableObject {
             "sessionId": session.id,
             "taskId": session.taskIdentifier,
             "activity": session.activity,
+            "details": session.details.map { $0 as Any } ?? NSNull(),
             "category": session.category,
             "timerMode": session.timerMode.rawValue,
             "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
@@ -1563,6 +1571,7 @@ final class TimerStore: ObservableObject {
                 "sessionId": session.id,
                 "taskId": session.taskIdentifier,
                 "activity": session.activity,
+                "details": session.details.map { $0 as Any } ?? NSNull(),
                 "category": session.category,
                 "timerMode": session.timerMode.rawValue,
                 "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
@@ -1669,6 +1678,7 @@ final class TimerStore: ObservableObject {
             id: cloud.id,
             taskID: cloud.taskId ?? cloud.id,
             activity: cloud.activity,
+            details: cloud.details,
             category: cloud.category,
             startedAt: startDate,
             timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,
@@ -1717,6 +1727,7 @@ final class TimerStore: ObservableObject {
             id: cloud.id,
             taskID: cloud.taskId ?? cloud.id,
             activity: cloud.activity,
+            details: cloud.details,
             category: cloud.category,
             startedAt: startDate,
             timerMode: SessionTimerMode(rawValue: cloud.timerMode ?? "") ?? .stopwatch,

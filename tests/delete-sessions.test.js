@@ -104,6 +104,7 @@ function createHarness(records, segments, sleepRows = [], existingSessionRows = 
   vm.runInContext(script, context);
   context.recordSyncChanges_ = () => {};
   context.recordSessionSyncChange_ = () => {};
+  const sessionColumnCount = vm.runInContext('SESSION_HEADERS.length', context);
 
   const sessionsSheet = {
     getLastRow() { return existingSessionRows.length + 1; },
@@ -118,7 +119,7 @@ function createHarness(records, segments, sleepRows = [], existingSessionRows = 
             ));
         },
         setValues(values) {
-          if (column === 1 && columnCount === 19) {
+          if (column === 1 && columnCount === sessionColumnCount) {
             restoredSessionRows.push(...values);
             existingSessionRows.push(...values);
             return;
@@ -266,7 +267,7 @@ function createSessionSheet(headerRow) {
     'session-one',
     JSON.stringify([
       'session-one', 'Writing', 'Business', now, now, 1, now, 0, 'timer',
-      60, 1, 1, 0, 0, 0, 'task-one'
+      60, 1, 1, 0, 0, 0, 'task-one', 0, 0, 60, 'Review the launch plan'
     ])
   ]);
   backupRows.push([
@@ -290,6 +291,7 @@ function createSessionSheet(headerRow) {
   const deleted = context.getDeletedSessions_();
   assert.equal(deleted.sessions.length, 1);
   assert.equal(deleted.sessions[0].id, 'session-one');
+  assert.equal(deleted.sessions[0].details, 'Review the launch plan');
   assert.equal(deleted.sessions[0].segments.length, 1);
 
   const restored = context.restoreDeletedSessions_(['session-one']);
@@ -300,6 +302,7 @@ function createSessionSheet(headerRow) {
   assert.equal(restoredSessionRows[0][15], 'task-one');
   assert.equal(restoredSessionRows[0][16], 0);
   assert.equal(restoredSessionRows[0][17], 0);
+  assert.equal(restoredSessionRows[0][19], 'Review the launch plan');
   assert.equal(restoredSegmentRows.length, 1);
   assert.equal(restoredSegmentRows[0][0], 'session-one');
   assert.equal(restoredSleepRows.length, 1);
@@ -660,7 +663,8 @@ function createSessionSheet(headerRow) {
       'Task ID',
       'Estimate Changes in Session',
       'Estimate Changes for Task',
-      'Initial Estimated Duration in Seconds'
+      'Initial Estimated Duration in Seconds',
+      'Details'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -683,7 +687,8 @@ function createSessionSheet(headerRow) {
     'Task ID',
     'Estimate Changes in Session',
     'Estimate Changes for Task',
-    'Initial Estimated Duration in Seconds'
+    'Initial Estimated Duration in Seconds',
+    'Details'
   ]);
 }
 
@@ -723,7 +728,8 @@ function createSessionSheet(headerRow) {
       'Task ID',
       'Estimate Changes in Session',
       'Estimate Changes for Task',
-      'Initial Estimated Duration in Seconds'
+      'Initial Estimated Duration in Seconds',
+      'Details'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -739,7 +745,8 @@ function createSessionSheet(headerRow) {
     'Task ID',
     'Estimate Changes in Session',
     'Estimate Changes for Task',
-    'Initial Estimated Duration in Seconds'
+    'Initial Estimated Duration in Seconds',
+    'Details'
   ]);
 }
 
@@ -768,6 +775,7 @@ function createSessionSheet(headerRow) {
     }))),
     {
       activity: 'Design work',
+      details: null,
       category: 'Business',
       timerMode: 'timer',
       estimatedDurationMinutes: 45,
@@ -800,6 +808,7 @@ function createSessionSheet(headerRow) {
     }))),
     {
       activity: 'Read one page',
+      details: null,
       category: 'Business',
       timerMode: 'stopwatch',
       estimatedDurationMinutes: 0,

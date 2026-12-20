@@ -45,7 +45,8 @@ const SESSION_HEADERS = [
   'Task ID',
   'Estimate Changes in Session',
   'Estimate Changes for Task',
-  'Initial Estimated Duration in Seconds'
+  'Initial Estimated Duration in Seconds',
+  'Details'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -263,6 +264,7 @@ function startSession_(payload) {
     const existingSession = records.find(function (record) { return record.id === sessionId; });
     if (existingSession) {
       if (existingSession.activity !== sessionInput.activity ||
+          (existingSession.details || '') !== (sessionInput.details || '') ||
           existingSession.category !== sessionInput.category ||
           (existingSession.timerMode || 'stopwatch') !== sessionInput.timerMode ||
           existingSession.taskId !== taskId) {
@@ -318,6 +320,7 @@ function startSession_(payload) {
       id: sessionId,
       taskId: taskId,
       activity: sessionInput.activity,
+      details: sessionInput.details,
       category: sessionInput.category,
       timerMode: sessionInput.timerMode,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
@@ -362,7 +365,8 @@ function startSession_(payload) {
       taskEstimateChangeCount,
       session.initialEstimatedDurationSeconds === null
         ? ''
-        : session.initialEstimatedDurationSeconds
+        : session.initialEstimatedDurationSeconds,
+      session.details === null ? '' : session.details
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -834,6 +838,7 @@ function getDeletedSessions_(requestedOffset) {
     const record = {
       id: recordId,
       activity: apiStringValue_(values[1]),
+      details: apiStringValue_(values[19]),
       category: apiStringValue_(values[2]),
       startTime: toValidDate_(
         values[3],
@@ -1540,6 +1545,7 @@ function readSessionRecords_(sheet, sessionSegments, requestedSessionIDs) {
         rowNumber: row.rowNumber,
         id: values[0],
         activity: values[1],
+        details: values[19],
         category: values[2],
         startTime: values[3],
         endTime: values[4],
@@ -1649,6 +1655,7 @@ function toSessionObject_(record, sessionSegments) {
     id: String(record.id),
     taskId: String(record.taskId || record.id),
     activity: String(record.activity),
+    details: record.details ? String(record.details) : null,
     category: String(record.category),
     startTime: startTime.toISOString(),
     endTime: endTime ? endTime.toISOString() : null,
@@ -3458,6 +3465,17 @@ function validateSessionInput_(payload) {
   if (activity.length > 500) {
     throw new Error('Activity descriptions must be 500 characters or fewer.');
   }
+  if (payload.details !== undefined &&
+      payload.details !== null &&
+      typeof payload.details !== 'string') {
+    throw new Error('Session details must be text.');
+  }
+  const details = typeof payload.details === 'string'
+    ? payload.details.trim()
+    : '';
+  if (details.length > 2000) {
+    throw new Error('Session details must be 2,000 characters or fewer.');
+  }
 
   if (typeof payload.category !== 'string' ||
       getConfiguredCategories_().indexOf(payload.category) === -1) {
@@ -3495,6 +3513,7 @@ function validateSessionInput_(payload) {
 
   return {
     activity: activity,
+    details: details || null,
     category: payload.category,
     timerMode: timerMode,
     estimatedDurationMinutes: estimatedDurationSeconds === null

@@ -374,6 +374,8 @@ struct TimerView: View {
     @Namespace private var sessionContinuationNamespace
     @State private var selectedTab = MainTab.session
     @State private var activity = ""
+    @State private var details = ""
+    @State private var isDetailsEditorPresented = false
     @State private var category = ActivityCategory.business.rawValue
     @State private var isCategoryMenuPresented = false
     private let categoryMenuRowHeight: CGFloat = 48
@@ -402,6 +404,7 @@ struct TimerView: View {
     @State private var dashboardCustomStart = Date()
     @State private var dashboardCustomEnd = Date()
     @FocusState private var isActivityFieldFocused: Bool
+    @FocusState private var isDetailsFieldFocused: Bool
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -523,8 +526,8 @@ struct TimerView: View {
         NavigationStack {
             ScrollViewReader { scrollProxy in
             List {
-                if showsTimerModeControls {
-                    Section {
+                Section {
+                    if showsTimerModeControls {
                         HStack(spacing: 8) {
                             modeButton(
                                 title: "Stopwatch",
@@ -540,12 +543,8 @@ struct TimerView: View {
                         .padding(4)
                         .background(TrackerTheme.cardSurface)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .id("timer-page-top")
                     }
-                    .id("timer-page-top")
-                    .listSectionBackground(TrackerTheme.surface)
-                }
-
-                Section {
                     if let activeSession = store.activeSession {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -556,6 +555,14 @@ struct TimerView: View {
                                     category: activeSession.category,
                                     font: .headline
                                 )
+                            }
+                            if let sessionDetails = activeSession.details?
+                                .trimmingCharacters(in: .whitespacesAndNewlines),
+                               !sessionDetails.isEmpty {
+                                Text(sessionDetails)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             let completedTaskWork = store.completedTaskWork(
                                 for: activeSession,
@@ -680,12 +687,41 @@ struct TimerView: View {
                                 )
                         } else {
                             HStack(spacing: 10) {
-                                Image(systemName: "pencil")
-                                    .foregroundStyle(.secondary)
+                                if activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Image(systemName: "pencil")
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 22)
+                                } else {
+                                    Button {
+                                        isActivityFieldFocused = false
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            isDetailsEditorPresented.toggle()
+                                        }
+                                    } label: {
+                                        Image(systemName: "text.alignleft")
+                                            .frame(width: 22, height: 44)
+                                            .foregroundStyle(
+                                                isDetailsEditorPresented
+                                                    ? TrackerTheme.accent
+                                                    : Color.secondary
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(
+                                        isDetailsEditorPresented ? "Hide details" : "Add details"
+                                    )
+                                    .accessibilityHint("Show or hide optional session details.")
+                                }
                                 TextField("What are you doing?", text: $activity)
                                     .textInputAutocapitalization(.sentences)
                                     .submitLabel(.done)
                                     .focused($isActivityFieldFocused)
+                                    .onChange(of: activity) { value in
+                                        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            isDetailsEditorPresented = false
+                                            isDetailsFieldFocused = false
+                                        }
+                                    }
                                     .onSubmit { isActivityFieldFocused = false }
                                     .matchedGeometryEffect(
                                         id: continuationSourceGeometryID
@@ -694,6 +730,14 @@ struct TimerView: View {
                                         isSource: false
                                     )
                             }
+                        }
+                        if isDetailsEditorPresented && category != ActivityCategory.sleep.rawValue {
+                            TextField("Add details", text: $details, axis: .vertical)
+                                .textInputAutocapitalization(.sentences)
+                                .lineLimit(2...5)
+                                .focused($isDetailsFieldFocused)
+                                .padding(.leading, 32)
+                                .transition(.move(edge: .top).combined(with: .opacity))
                         }
 
                         categoryPickerRow
@@ -822,6 +866,7 @@ struct TimerView: View {
                             isActivityFieldFocused = false
                             store.start(
                                 activity: activity,
+                                details: details,
                                 category: category,
                                 timerMode: timerMode,
                                 estimatedDurationSeconds: configuredEstimateSeconds,
@@ -829,6 +874,8 @@ struct TimerView: View {
                             )
                             if store.activeSession != nil {
                                 activity = ""
+                                details = ""
+                                isDetailsEditorPresented = false
                                 continuationTaskID = nil
                             }
                         } label: {
@@ -852,7 +899,8 @@ struct TimerView: View {
                 .listSectionBackground(TrackerTheme.surface)
                 if !store.pausedSessionsForDisplay.isEmpty {
                     Section("Paused sessions") {
-                        ForEach(store.pausedSessionsForDisplay) { session in
+                        ForEach(ProgressiveRowItem.indexed(store.pausedSessionsForDisplay)) { row in
+                            let session = row.item
                             HStack {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(session.activityListTitle)
@@ -881,6 +929,7 @@ struct TimerView: View {
                                     ? "Swipe right to resume this paused session."
                                     : "Stop or pause the current activity before resuming."
                             )
+                            .progressiveRowAppearance(index: row.index)
                         }
                     }
                     .listSectionBackground(TrackerTheme.surface)
@@ -890,14 +939,20 @@ struct TimerView: View {
                         Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(recentSessionGroups) { group in
+                        ForEach(ProgressiveRowItem.indexed(recentSessionGroups)) { groupRow in
+                            let group = groupRow.item
+                            let entryOffset = recentSessionGroups.prefix(groupRow.index).reduce(0) {
+                                $0 + $1.entries.count
+                            }
                             Text(TrackerCalendar.formatDay(group.date))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
+                                .progressiveRowAppearance(index: groupRow.index)
 
-                            ForEach(group.entries) { entry in
+                            ForEach(ProgressiveRowItem.indexed(group.entries)) { entryRow in
+                                let entry = entryRow.item
                                 let session = entry.session
                                 SwipeToDeleteRow(
                                     isEnabled: !isSelectingRecentSessions,
@@ -978,6 +1033,9 @@ struct TimerView: View {
                                         }
                                     }
                                 }
+                                .progressiveRowAppearance(
+                                    index: entryOffset + entryRow.index
+                                )
                             }
                         }
                     }
@@ -1161,6 +1219,8 @@ struct TimerView: View {
             isActivityFieldFocused = false
             if selectedCategory == ActivityCategory.sleep.rawValue {
                 activity = ""
+                details = ""
+                isDetailsEditorPresented = false
             }
         }
     }
@@ -1373,6 +1433,8 @@ struct TimerView: View {
 
     private func prepareSessionContinuation(_ session: TrackedSession) {
         activity = session.activity
+        details = session.details ?? ""
+        isDetailsEditorPresented = !details.isEmpty
         category = session.category
         timerMode = session.timerMode
         continuationTaskID = session.taskIdentifier
@@ -1496,7 +1558,7 @@ struct TimerView: View {
         }
 
         private func selectCurrentValues(in picker: UIPickerView) {
-            let values = [hours, 0, minutes, 0, seconds, 0]
+            let values = [hours, 0, 0, minutes, 0, 0, seconds, 0]
             for (component, value) in values.enumerated()
             where picker.selectedRow(inComponent: component) != value {
                 picker.selectRow(value, inComponent: component, animated: false)
@@ -1513,7 +1575,7 @@ struct TimerView: View {
             }
 
             func numberOfComponents(in pickerView: UIPickerView) -> Int {
-                6
+                8
             }
 
             func pickerView(
@@ -1523,7 +1585,7 @@ struct TimerView: View {
                 switch component {
                 case 0:
                     return 25
-                case 2, 4:
+                case 3, 6:
                     return 60
                 default:
                     return 1
@@ -1537,20 +1599,23 @@ struct TimerView: View {
             ) -> NSAttributedString? {
                 let title: String
                 switch component {
-                case 0, 2, 4:
+                case 0, 3, 6:
                     title = "\(row)"
                 case 1:
                     title = "hr"
-                case 3:
+                case 4:
                     title = "min"
-                case 5:
+                case 7:
                     title = "sec"
+                case 2, 5:
+                    return NSAttributedString(string: "")
                 default:
                     return nil
                 }
-                let disabled = parent.hours == 24 && (2...5).contains(component)
+                let disabled = parent.hours == 24 &&
+                    [3, 4, 6, 7].contains(component)
                 let selected = pickerView.selectedRow(inComponent: component) == row
-                let isUnitComponent = component % 2 == 1
+                let isUnitComponent = [1, 4, 7].contains(component)
                 return NSAttributedString(
                     string: title,
                     attributes: [
@@ -1568,7 +1633,11 @@ struct TimerView: View {
                 _ pickerView: UIPickerView,
                 widthForComponent component: Int
             ) -> CGFloat {
-                let proportions: [CGFloat] = [0.21, 0.14, 0.21, 0.15, 0.21, 0.08]
+                let proportions: [CGFloat] = [
+                    0.12, 0.08, 0.20,
+                    0.12, 0.08, 0.20,
+                    0.12, 0.08
+                ]
                 return pickerView.bounds.width * proportions[component]
             }
 
@@ -1583,22 +1652,22 @@ struct TimerView: View {
                     if row == 24 {
                         parent.minutes = 0
                         parent.seconds = 0
-                        pickerView.selectRow(0, inComponent: 2, animated: false)
-                        pickerView.selectRow(0, inComponent: 4, animated: false)
+                        pickerView.selectRow(0, inComponent: 3, animated: false)
+                        pickerView.selectRow(0, inComponent: 6, animated: false)
                     }
-                    for component in 2...5 {
+                    for component in [3, 4, 6, 7] {
                         pickerView.reloadComponent(component)
                     }
-                case 2:
+                case 3:
                     guard parent.hours < 24 else {
-                        pickerView.selectRow(0, inComponent: 2, animated: false)
+                        pickerView.selectRow(0, inComponent: 3, animated: false)
                         return
                     }
                     parent.minutes = row
                     pickerView.reloadComponent(component)
-                case 4:
+                case 6:
                     guard parent.hours < 24 else {
-                        pickerView.selectRow(0, inComponent: 4, animated: false)
+                        pickerView.selectRow(0, inComponent: 6, animated: false)
                         return
                     }
                     parent.seconds = row

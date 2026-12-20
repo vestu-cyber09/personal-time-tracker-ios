@@ -219,6 +219,7 @@ struct TrackedSession: Codable, Identifiable, Equatable {
     let id: String
     let taskID: String
     let activity: String
+    let details: String?
     let category: String
     let startedAt: Date
     let timerMode: SessionTimerMode
@@ -249,6 +250,7 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         id: String,
         taskID: String? = nil,
         activity: String,
+        details: String? = nil,
         category: String,
         startedAt: Date,
         timerMode: SessionTimerMode = .stopwatch,
@@ -266,6 +268,7 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         self.id = id
         self.taskID = taskID ?? id
         self.activity = activity
+        self.details = details
         self.category = category
         self.startedAt = startedAt
         self.timerMode = timerMode
@@ -387,6 +390,7 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         case id
         case taskID
         case activity
+        case details
         case category
         case startedAt
         case timerMode
@@ -407,6 +411,7 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         id = try values.decode(String.self, forKey: .id)
         taskID = try values.decodeIfPresent(String.self, forKey: .taskID) ?? id
         activity = try values.decode(String.self, forKey: .activity)
+        details = try values.decodeIfPresent(String.self, forKey: .details)
         category = try values.decode(String.self, forKey: .category)
         startedAt = try values.decode(Date.self, forKey: .startedAt)
         timerMode = try values.decodeIfPresent(SessionTimerMode.self, forKey: .timerMode) ?? .stopwatch
