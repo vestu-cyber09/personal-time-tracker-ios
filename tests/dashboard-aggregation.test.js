@@ -34,17 +34,27 @@ const productivityDashboard = between(
   'private struct ProductivityDashboardView: View {',
   'private struct ProductivitySessionRecord: Identifiable {'
 );
-const productivityCategoryTotals = between(
-  'private var categoryTotals: [CategoryTotal]',
-  'private var productiveSeconds:',
+const productivityAggregation = between(
+  'private func makeClassificationTotals(',
+  'var body: some View',
   productivityDashboard
 );
-assert.match(productivityCategoryTotals, /for session in sessions/);
-assert.match(
-  productivityCategoryTotals,
-  /ActivityClassification\.forCategory\(session\.category\) == \.productive/
+assert.match(productivityAggregation, /for session in sessions/);
+assert.match(productivityAggregation, /TrackedTimeClassification\.forCategory\(session\.category\)/);
+assert.match(productivityAggregation, /for day in days/);
+assert.doesNotMatch(productivityAggregation, /allSessions\s*\.filter/);
+
+const productivityBody = between(
+  'var body: some View',
+  'private func distributionChart(',
+  productivityDashboard
 );
-assert.match(productivityCategoryTotals, /for day in days/);
-assert.doesNotMatch(productivityCategoryTotals, /allSessions\s*\.filter/);
+assert.match(
+  productivityBody,
+  /let sessions = allSessions\s*let days = selectedDays\s*let classificationTotals = makeClassificationTotals\(/
+);
+assert.equal((productivityBody.match(/makeClassificationTotals\(/g) || []).length, 1);
+assert.match(productivityBody, /let distributionDenominator = classificationTotals\.reduce/);
+assert.match(productivityBody, /let averageDailyTimeSummary:/);
 
 console.log('Dashboard aggregation tests passed.');

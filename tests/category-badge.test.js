@@ -34,8 +34,10 @@ assert.match(
   categoryMenuSource,
   /Text\(item\)\s*\.foregroundStyle\(\.primary\)/
 );
-assert.match(categoryMenuSource, /Image\(systemName: "checkmark"\)[\s\S]*?\.foregroundStyle\(\.primary\)/);
-assert.doesNotMatch(categoryMenuSource, /TrackerTheme\.accent/);
+assert.match(
+  categoryMenuSource,
+  /Image\(systemName: "checkmark"\)[\s\S]*?\.foregroundStyle\(TrackerTheme\.accent\)/
+);
 assert.match(
   categoryMenuSource,
   /Text\(item\)[\s\S]*?Spacer\(minLength: 0\)[\s\S]*?Image\(systemName: "checkmark"\)/
@@ -44,8 +46,10 @@ const categoryPickerRow = timerSource.slice(
   timerSource.indexOf('private var categoryPickerRow: some View'),
   categoryMenuStart
 );
-assert.match(categoryPickerRow, /Text\(category\)\s*\.foregroundStyle\(\.primary\)/);
-assert.doesNotMatch(categoryPickerRow, /Text\(category\)[\s\S]*?TrackerTheme\.accent/);
+assert.match(
+  categoryPickerRow,
+  /Text\(category\)\s*\.foregroundStyle\(TrackerTheme\.accent\)/
+);
 const modeButtonStart = timerSource.indexOf('private func modeButton(');
 const modeButtonEnd = timerSource.indexOf('private var estimateDurationLabel:', modeButtonStart);
 const modeButtonSource = timerSource.slice(modeButtonStart, modeButtonEnd);

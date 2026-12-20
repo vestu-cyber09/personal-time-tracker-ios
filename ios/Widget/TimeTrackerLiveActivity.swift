@@ -104,9 +104,11 @@ struct TimeTrackerLiveActivity: Widget {
     private func compactTimerModeIcon(
         for state: TimerActivityAttributes.ContentState
     ) -> some View {
-        TimerModeIcon(
-            mode: state.timerDurationSeconds == nil ? .stopwatch : .timer
-        )
+        Image(systemName: state.timerDurationSeconds == nil ? "stopwatch" : "timer")
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.orange)
+            .frame(width: 20, height: 20)
+            .accessibilityHidden(true)
     }
 
     private func fixedTimerText<Content: View>(

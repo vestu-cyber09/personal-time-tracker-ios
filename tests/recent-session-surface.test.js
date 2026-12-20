@@ -36,6 +36,10 @@ assert.match(
   sharedSource,
   /struct TrackerSectionHeader: View[\s\S]*?\.background\(TrackerTheme\.surface\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/
 );
+assert.match(
+  dashboardSource,
+  /if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(AnyShapeStyle\(color\)\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);
 assert.match(deletedSource, /TrackerSectionHeader\(title: "Deleted sessions"\)/);

@@ -17,35 +17,21 @@ struct PersonalTimeTrackerApp: App {
         UITableView.appearance().backgroundColor = .black
         UITableViewCell.appearance().backgroundColor = .black
         UITableViewHeaderFooterView.appearance().backgroundColor = .black
-        UICollectionView.appearance().backgroundColor = .black
-        UICollectionViewCell.appearance().backgroundColor = .black
         UICollectionView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
         UICollectionViewCell.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
-        UICollectionViewCell.appearance(
-            whenContainedInInstancesOf: [UICollectionView.self]
-        ).backgroundColor = .tertiarySystemGroupedBackground
         if #available(iOS 16.0, *) {
             UICalendarView.appearance().backgroundColor = .tertiarySystemGroupedBackground
         }
         UICollectionReusableView.appearance(
-            whenContainedInInstancesOf: [UICollectionView.self]
-        ).backgroundColor = .black
-        UICollectionReusableView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
         UICollectionViewListCell.appearance(
-            whenContainedInInstancesOf: [UICollectionView.self]
-        ).backgroundColor = .black
-        UICollectionViewListCell.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
-        UIVisualEffectView.appearance(
-            whenContainedInInstancesOf: [UICollectionView.self]
-        ).backgroundColor = .black
         UIVisualEffectView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
         ).backgroundColor = .tertiarySystemGroupedBackground

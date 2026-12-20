@@ -167,9 +167,14 @@ struct SwipeToDeleteRow<Content: View>: View {
 }
 
 extension View {
+    @ViewBuilder
     func listSectionBackground(_ color: Color) -> some View {
-        listRowBackground(color)
-            .background(color)
+        if #available(iOS 17.0, *) {
+            self.listSectionBackground(AnyShapeStyle(color))
+        } else {
+            listRowBackground(color)
+                .background(color)
+        }
     }
 
     func onTapOrLongPress(
@@ -3228,82 +3233,16 @@ private struct ProductivityDashboardView: View {
         return currentSessions.filter { seenIDs.insert($0.id).inserted }
     }
 
-    private var categoryTotals: [CategoryTotal] {
-        let sessions = allSessions
-        let days = selectedDays
-        var secondsByCategory: [String: TimeInterval] = [:]
-        for session in sessions
-        where ActivityClassification.forCategory(session.category) == .productive {
-            for day in days {
-                let seconds = TrackerCalendar.seconds(for: session, in: day, now: now)
-                if seconds > 0 {
-                    secondsByCategory[session.category, default: 0] += seconds
-                }
-            }
-        }
-
-        return secondsByCategory.map { category, seconds in
-            CategoryTotal(category: category, seconds: seconds)
-        }
-        .sorted { $0.seconds > $1.seconds }
-    }
-
-    private var productiveSeconds: TimeInterval {
-        categoryTotals.reduce(0) { $0 + $1.seconds }
-    }
-
-    private var dailyChartClassification: TrackedTimeClassification {
-        selectedClassificationTotal?.classification ?? .productive
-    }
-
-    private var dailyChartSessions: [TrackedSession] {
-        allSessions.filter {
-            TrackedTimeClassification.forCategory($0.category) == dailyChartClassification
-        }
-    }
-
-    private var dailyChartTotals: [DayTotal] {
-        selectedDays.compactMap { day in
-            let seconds = dailyChartSessions.reduce(0.0) {
-                $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
-            }
-            return seconds > 0
-                ? DayTotal(
-                    day: day,
-                    seconds: seconds,
-                    dominantCategory: dominantCategoryForDay(
-                        in: dailyChartSessions,
-                        on: day,
-                        now: now,
-                        includesSleep: true
-                    )
-                )
-                : nil
-        }
-    }
-
-    private var dailyChartFullRange: DateInterval? {
-        guard let firstDay = selectedDays.first, let lastDay = selectedDays.last else { return nil }
-        return DateInterval(start: firstDay.start, end: lastDay.end)
-    }
-
-    private var periodSeconds: TimeInterval {
-        switch period {
-        case .custom:
-            return selectedDays.reduce(0) { $0 + $1.duration }
-        case .today, .yesterday, .week:
-            return selectedDays.reduce(0) { total, day in
-                total + max(0, min(day.end, now).timeIntervalSince(day.start))
-            }
-        }
-    }
-
-    private var classificationTotals: [ClassificationTotal] {
+    private func makeClassificationTotals(
+        sessions: [TrackedSession],
+        days: [DateInterval],
+        at now: Date
+    ) -> [ClassificationTotal] {
         var secondsByClassification: [TrackedTimeClassification: TimeInterval] = [:]
         var categoriesByClassification: [TrackedTimeClassification: [String: TimeInterval]] = [:]
-        for session in allSessions {
+        for session in sessions {
             let classification = TrackedTimeClassification.forCategory(session.category)
-            for day in selectedDays {
+            for day in days {
                 let seconds = TrackerCalendar.seconds(for: session, in: day, now: now)
                 guard seconds > 0 else { continue }
                 secondsByClassification[classification, default: 0] += seconds
@@ -3325,8 +3264,15 @@ private struct ProductivityDashboardView: View {
         }
     }
 
-    private var distributionSlices: [DonutSlice] {
-        classificationTotals
+    var body: some View {
+        let sessions = allSessions
+        let days = selectedDays
+        let classificationTotals = makeClassificationTotals(
+            sessions: sessions,
+            days: days,
+            at: now
+        )
+        let distributionSlices = classificationTotals
             .filter { $0.seconds > 0 }
             .map { total in
                 DonutSlice(
@@ -3336,39 +3282,68 @@ private struct ProductivityDashboardView: View {
                     color: total.classification.color
                 )
             }
-    }
-
-    private var distributionDenominator: TimeInterval {
-        classificationTotals.reduce(0) { $0 + $1.seconds }
-    }
-
-    private var selectedDistributionSlice: DonutSlice? {
-        distributionSlices.first { $0.id == selectedSliceID }
-    }
-
-    private var selectedClassificationTotal: ClassificationTotal? {
-        classificationTotals.first { $0.id == selectedSliceID }
-    }
-
-    private var averageDailyTimeSummary: (
-        secondsByClassification: [TrackedTimeClassification: TimeInterval],
-        untrackedSeconds: TimeInterval,
-        dayCount: Int
-    )? {
-        let dayCount = selectedDays.count
-        guard dayCount > 0 else { return nil }
-        let divisor = Double(dayCount)
-        let secondsByClassification = Dictionary(
-            uniqueKeysWithValues: classificationTotals.map {
-                ($0.classification, $0.seconds / divisor)
+        let distributionDenominator = classificationTotals.reduce(0) { $0 + $1.seconds }
+        let selectedDistributionSlice = distributionSlices.first { $0.id == selectedSliceID }
+        let selectedClassificationTotal = classificationTotals.first { $0.id == selectedSliceID }
+        let productiveSeconds = classificationTotals.first {
+            $0.classification == .productive
+        }?.seconds ?? 0
+        let dailyChartClassification = selectedClassificationTotal?.classification ?? .productive
+        let dailyChartSessions = sessions.filter {
+            TrackedTimeClassification.forCategory($0.category) == dailyChartClassification
+        }
+        let dailyChartTotals = days.compactMap { day in
+            let seconds = dailyChartSessions.reduce(0.0) {
+                $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
             }
-        )
-        let untrackedSeconds = max(0, periodSeconds - distributionDenominator) / divisor
-        return (secondsByClassification, untrackedSeconds, dayCount)
-    }
-
-    var body: some View {
-        let averageDailyTimeSummary = self.averageDailyTimeSummary
+            return seconds > 0
+                ? DayTotal(
+                    day: day,
+                    seconds: seconds,
+                    dominantCategory: dominantCategoryForDay(
+                        in: dailyChartSessions,
+                        on: day,
+                        now: now,
+                        includesSleep: true
+                    )
+                )
+                : nil
+        }
+        let dailyChartFullRange: DateInterval? = {
+            guard let firstDay = days.first, let lastDay = days.last else { return nil }
+            return DateInterval(start: firstDay.start, end: lastDay.end)
+        }()
+        let periodSeconds: TimeInterval
+        switch period {
+        case .custom:
+            periodSeconds = days.reduce(0) { $0 + $1.duration }
+        case .today, .yesterday, .week:
+            periodSeconds = days.reduce(0) { total, day in
+                total + max(0, min(day.end, now).timeIntervalSince(day.start))
+            }
+        }
+        let averageDailyTimeSummary: (
+            secondsByClassification: [TrackedTimeClassification: TimeInterval],
+            untrackedSeconds: TimeInterval,
+            dayCount: Int
+        )?
+        if days.isEmpty {
+            averageDailyTimeSummary = nil
+        } else {
+            let divisor = Double(days.count)
+            let secondsByClassification = Dictionary(
+                uniqueKeysWithValues: classificationTotals.map {
+                    ($0.classification, $0.seconds / divisor)
+                }
+            )
+            let untrackedSeconds = max(0, periodSeconds - distributionDenominator) / divisor
+            averageDailyTimeSummary = (
+                secondsByClassification,
+                untrackedSeconds,
+                days.count
+            )
+        }
+        let distributionSignature = distributionSlices.map { "\($0.id):\($0.seconds)" }
         Form {
             Section {
                 Picker("Date range", selection: $period) {
@@ -3415,13 +3390,23 @@ private struct ProductivityDashboardView: View {
                     } else {
                         if let selectedDistributionSlice {
                             HStack(spacing: 16) {
-                                distributionChart
+                                distributionChart(
+                                    slices: distributionSlices,
+                                    percentageBase: distributionDenominator
+                                )
                                     .frame(width: 142, height: 142)
-                                selectedDistributionDetails(selectedDistributionSlice)
+                                selectedDistributionDetails(
+                                    selectedDistributionSlice,
+                                    distributionDenominator: distributionDenominator,
+                                    periodSeconds: periodSeconds
+                                )
                             }
                             .frame(maxWidth: .infinity, minHeight: 150)
                         } else {
-                            distributionChart
+                            distributionChart(
+                                slices: distributionSlices,
+                                percentageBase: distributionDenominator
+                            )
                                 .frame(height: 220)
                         }
                     }
@@ -3556,7 +3541,9 @@ private struct ProductivityDashboardView: View {
                 detailPage(
                     title: selectedDetailDestination.title,
                     filter: selectedDetailDestination.filter,
+                    selectedDays: days,
                     percentageBaseSeconds: selectedDetailDestination.percentageBaseSeconds
+                        ?? productiveSeconds
                 )
                 .id(selectedDetailDestination.id)
             }
@@ -3600,16 +3587,14 @@ private struct ProductivityDashboardView: View {
         }
     }
 
-    private var distributionSignature: [String] {
-        distributionSlices.map { "\($0.id):\($0.seconds)" }
-    }
-
-    @ViewBuilder
-    private var distributionChart: some View {
+    private func distributionChart(
+        slices: [DonutSlice],
+        percentageBase: TimeInterval
+    ) -> some View {
         DonutDistributionChart(
-            slices: distributionSlices,
+            slices: slices,
             selectedID: $selectedSliceID,
-            percentageBase: distributionDenominator
+            percentageBase: percentageBase
         )
     }
 
@@ -3734,7 +3719,8 @@ private struct ProductivityDashboardView: View {
     private func detailPage(
         title: String,
         filter: ProductivityDetailFilter,
-        percentageBaseSeconds: TimeInterval? = nil
+        selectedDays: [DateInterval],
+        percentageBaseSeconds: TimeInterval
     ) -> ProductivityDetailView {
         ProductivityDetailView(
             title: title,
@@ -3742,12 +3728,16 @@ private struct ProductivityDashboardView: View {
             store: store,
             selectedDays: selectedDays,
             now: now,
-            percentageBaseSeconds: percentageBaseSeconds ?? productiveSeconds,
+            percentageBaseSeconds: percentageBaseSeconds,
             continuationNamespace: continuationNamespace
         )
     }
 
-    private func selectedDistributionDetails(_ item: DonutSlice) -> some View {
+    private func selectedDistributionDetails(
+        _ item: DonutSlice,
+        distributionDenominator: TimeInterval,
+        periodSeconds: TimeInterval
+    ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(TrackerCalendar.formatDuration(item.seconds))
                 .font(.title2.weight(.bold))
@@ -3757,7 +3747,7 @@ private struct ProductivityDashboardView: View {
             Text("\(distributionPercentage(item.seconds, of: distributionDenominator)) of tracked time")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(item.color)
-            Text("\(distributionPeriodPercentage(item.seconds))% of total time")
+            Text("\(distributionPeriodPercentage(item.seconds, periodSeconds: periodSeconds))% of total time")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -3769,7 +3759,10 @@ private struct ProductivityDashboardView: View {
         return String(format: "%.2f%%", seconds / total * 100)
     }
 
-    private func distributionPeriodPercentage(_ seconds: TimeInterval) -> String {
+    private func distributionPeriodPercentage(
+        _ seconds: TimeInterval,
+        periodSeconds: TimeInterval
+    ) -> String {
         guard periodSeconds > 0 else { return "0.00" }
         return String(format: "%.2f", seconds / periodSeconds * 100)
     }

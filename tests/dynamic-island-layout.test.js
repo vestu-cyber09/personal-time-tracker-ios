@@ -11,8 +11,9 @@ assert.match(source, /compactLeading: \{\s*compactTimerModeIcon\(for: context\.s
 assert.match(source, /minimal: \{\s*compactTimerModeIcon\(for: context\.state\)/);
 assert.match(
   source,
-  /private func compactTimerModeIcon\([\s\S]*?TimerModeIcon\(\s*mode: state\.timerDurationSeconds == nil \? \.stopwatch : \.timer/
+  /private func compactTimerModeIcon\([\s\S]*?Image\(systemName: state\.timerDurationSeconds == nil \? "stopwatch" : "timer"\)/
 );
+assert.doesNotMatch(source, /TimerModeIcon\(\s*mode: state\.timerDurationSeconds/);
 assert.doesNotMatch(source, /TruthLogo|compactAppIcon/);
 assert.match(source, /static let compactTimeColumnWidth: CGFloat = 44/);
 

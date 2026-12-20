@@ -11,8 +11,6 @@ assert.match(source, /import UIKit/);
 assert.match(source, /UITableView\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(source, /UITableViewCell\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(source, /UITableViewHeaderFooterView\.appearance\(\)\.backgroundColor = \.black/);
-assert.match(source, /UICollectionView\.appearance\(\)\.backgroundColor = \.black/);
-assert.match(source, /UICollectionViewCell\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(
   source,
   /UICollectionView\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
@@ -21,21 +19,23 @@ assert.match(
   source,
   /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
 );
-assert.match(
+assert.doesNotMatch(source, /UICollectionView\.appearance\(\)\.backgroundColor = \.black/);
+assert.doesNotMatch(source, /UICollectionViewCell\.appearance\(\)\.backgroundColor = \.black/);
+assert.doesNotMatch(
   source,
-  /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+  /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]/
 );
 assert.match(
   source,
   /if #available\(iOS 16\.0, \*\) \{\s*UICalendarView\.appearance\(\)\.backgroundColor = \.tertiarySystemGroupedBackground/
 );
-assert.match(
+assert.doesNotMatch(
   source,
-  /UICollectionReusableView\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.black/
+  /UICollectionReusableView\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]/
 );
-assert.match(
+assert.doesNotMatch(
   source,
-  /UICollectionViewListCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.black/
+  /UICollectionViewListCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]/
 );
 assert.match(source, /struct ListSurfaceResolver: UIViewRepresentable/);
 assert.match(

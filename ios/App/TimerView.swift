@@ -1283,7 +1283,7 @@ struct TimerView: View {
                 Text("Category")
                 Spacer()
                 Text(category)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(TrackerTheme.accent)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
@@ -1356,7 +1356,7 @@ struct TimerView: View {
                         if category == item {
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(TrackerTheme.accent)
                                 .frame(width: 16)
                         } else {
                             Color.clear.frame(width: 16)

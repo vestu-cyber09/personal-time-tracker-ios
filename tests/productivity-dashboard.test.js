@@ -29,7 +29,7 @@ assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);
 assert.match(sectionHeader, /\.accessibilityAddTraits\(\.isHeader\)/);
 assert.match(
   source,
-  /func listSectionBackground\(_ color: Color\) -> some View \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+  /func listSectionBackground\(_ color: Color\) -> some View \{\s*if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(AnyShapeStyle\(color\)\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
 );
 for (const title of [
   'Summary',
@@ -64,24 +64,18 @@ function dashboardSectionByHeader(title) {
   return dashboard.slice(startIndex, headerIndex);
 }
 
-const categoryTotals = dashboardSection('private var categoryTotals:', 'private var productiveSeconds:');
-assert.match(
-  categoryTotals,
-  /for session in sessions\s+where ActivityClassification\.forCategory\(session\.category\) == \.productive/
-);
-
 const classificationTotals = dashboardSection(
-  'private var classificationTotals:',
-  'private var distributionSlices:'
+  'private func makeClassificationTotals(',
+  'var body: some View'
 );
-assert.match(classificationTotals, /for session in allSessions/);
+assert.match(classificationTotals, /for session in sessions/);
 assert.match(classificationTotals, /TrackedTimeClassification\.forCategory\(session\.category\)/);
-assert.match(classificationTotals, /for day in selectedDays/);
+assert.match(classificationTotals, /for day in days/);
 assert.match(classificationTotals, /TrackedTimeClassification\.allCases\.map/);
 
 const distribution = dashboardSection(
-  'private var distributionSlices:',
-  'private var distributionDenominator:'
+  'let distributionSlices = classificationTotals',
+  'let selectedDistributionSlice'
 );
 assert.match(distribution, /classificationTotals/);
 assert.match(distribution, /\$0\.seconds > 0/);
@@ -89,8 +83,8 @@ assert.match(distribution, /classification\.rawValue/);
 assert.match(distribution, /classification\.color/);
 
 const denominator = dashboardSection(
-  'private var distributionDenominator:',
-  'private var selectedDistributionSlice:'
+  'let distributionDenominator = classificationTotals.reduce',
+  'let selectedDistributionSlice'
 );
 assert.match(denominator, /classificationTotals\.reduce/);
 
@@ -103,8 +97,8 @@ assert.match(trackedTimeClassification, /case productive = "Productive"/);
 assert.match(trackedTimeClassification, /case unproductive = "Unproductive"/);
 assert.match(trackedTimeClassification, /case personal = "Personal"/);
 
-const averages = dashboardSection('private var averageDailyTimeSummary:', 'var body: some View');
-assert.match(averages, /let dayCount = selectedDays\.count/);
+const averages = dashboardSection('let averageDailyTimeSummary:', 'let distributionSignature');
+assert.match(averages, /if days\.isEmpty/);
 assert.match(averages, /classificationTotals\.map/);
 assert.match(averages, /max\(0, periodSeconds - distributionDenominator\)/);
 assert.match(dashboard, /TrackerSectionHeader\(title: "AVERAGE DAILY TIME"\)/);
@@ -119,8 +113,8 @@ assert.match(
   summarySection,
   /metricRow\(\s*"Total time",\s*value: TrackerCalendar\.formatDuration\(periodSeconds\)\s*\)/
 );
-const periodSeconds = dashboardSection('private var periodSeconds:', 'private var classificationTotals:');
-assert.match(periodSeconds, /case \.custom:[\s\S]*selectedDays\.reduce\(0\) \{ \$0 \+ \$1\.duration \}/);
+const periodSeconds = dashboardSection('let periodSeconds: TimeInterval', 'let averageDailyTimeSummary:');
+assert.match(periodSeconds, /case \.custom:[\s\S]*days\.reduce\(0\) \{ \$0 \+ \$1\.duration \}/);
 assert.match(periodSeconds, /case \.today, \.yesterday, \.week:/);
 
 const distributionRow = dashboardSection('private func distributionRow(', 'private func distributionRowLabel(');
@@ -215,7 +209,8 @@ assert.match(selectedBreakdown, /classificationActivitiesSection\(selectedClassi
 assert.match(selectedBreakdown, /Divider\(\)/);
 
 const detailPage = dashboardSection('private func detailPage(', 'private func selectedDistributionDetails(');
-assert.match(detailPage, /percentageBaseSeconds: percentageBaseSeconds \?\? productiveSeconds/);
+assert.match(detailPage, /selectedDays: \[DateInterval\]/);
+assert.match(detailPage, /percentageBaseSeconds: percentageBaseSeconds/);
 
 const detailViewStart = source.indexOf('private struct ProductivityDetailView: View {');
 const detailViewEnd = source.indexOf('private struct SubtleNavigationPressStyle:', detailViewStart);
@@ -247,7 +242,10 @@ const selectedDetails = dashboardSection(
 );
 assert.match(selectedDetails, /of tracked time/);
 assert.match(selectedDetails, /of total time/);
-assert.match(selectedDetails, /distributionPeriodPercentage\(item\.seconds\)/);
+assert.match(
+  selectedDetails,
+  /distributionPeriodPercentage\(item\.seconds, periodSeconds: periodSeconds\)/
+);
 
 const donutChartStart = source.indexOf('private struct DonutDistributionChart: View {');
 const donutChartEnd = source.indexOf('private struct TrackerEmptyState:', donutChartStart);
