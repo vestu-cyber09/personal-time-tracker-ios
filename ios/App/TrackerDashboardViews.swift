@@ -167,14 +167,9 @@ struct SwipeToDeleteRow<Content: View>: View {
 }
 
 extension View {
-    @ViewBuilder
     func trackerListSectionBackground(_ color: Color) -> some View {
-        if #available(iOS 17.0, *) {
-            self.listSectionBackground(color)
-        } else {
-            listRowBackground(color)
-                .background(color)
-        }
+        listRowBackground(color)
+            .background(color)
     }
 
     func onTapOrLongPress(

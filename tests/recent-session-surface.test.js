@@ -38,7 +38,7 @@ assert.match(
 );
 assert.match(
   dashboardSource,
-  /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(color\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+  /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*listRowBackground\(color\)\s*\.background\(color\)/
 );
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);

@@ -29,7 +29,7 @@ assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);
 assert.match(sectionHeader, /\.accessibilityAddTraits\(\.isHeader\)/);
 assert.match(
   source,
-  /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*if #available\(iOS 17\.0, \*\) \{\s*self\.listSectionBackground\(color\)\s*\} else \{\s*listRowBackground\(color\)\s*\.background\(color\)/
+  /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*listRowBackground\(color\)\s*\.background\(color\)/
 );
 for (const title of [
   'Summary',

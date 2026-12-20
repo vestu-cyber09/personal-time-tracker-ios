@@ -17,6 +17,7 @@ struct PersonalTimeTrackerApp: App {
         UITableView.appearance().backgroundColor = .black
         UITableViewCell.appearance().backgroundColor = .black
         UITableViewHeaderFooterView.appearance().backgroundColor = .black
+        UICollectionView.appearance().backgroundColor = .black
         UICollectionView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
@@ -27,8 +28,14 @@ struct PersonalTimeTrackerApp: App {
             UICalendarView.appearance().backgroundColor = .tertiarySystemGroupedBackground
         }
         UICollectionReusableView.appearance(
+            whenContainedInInstancesOf: [UICollectionView.self]
+        ).backgroundColor = .black
+        UICollectionReusableView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
+        UICollectionViewListCell.appearance(
+            whenContainedInInstancesOf: [UICollectionView.self]
+        ).backgroundColor = .black
         UICollectionViewListCell.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
         ).backgroundColor = .tertiarySystemGroupedBackground
