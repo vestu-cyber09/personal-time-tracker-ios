@@ -30,45 +30,37 @@ installs and runs.
    The GitHub workflow also checks the extension's app bundle and executable
    when packaging the IPA.
 
-## 2. Sign and install with iPASide
+## 2. Install through SideStore
 
-1. Connect the intended iPhone and confirm its name in iPASide before starting.
-2. Choose the IPA for the successful commit and open **Advanced options**.
-3. **Do not remove the extension.** Set **Remove all extensions** to off and
-   verify **Keep TimeTrackerLiveActivity.appex** is on. The app card should
-   indicate that the extension is kept, not removed.
-4. Leave **Export unsigned IPA only** off when signing and installing directly
-   with iPASide.
-5. Start the sideload and wait for **Provision**, **Sign**, and **Install** to
-   complete. Confirm the final status says **Installed**.
+1. If SideStore is not installed yet, follow its
+   [prerequisites](https://docs.sidestore.io/docs/installation/prerequisites)
+   and [installation guide](https://docs.sidestore.io/docs/installation/install).
+   The one-time SideStore setup uses a USB-connected computer and iLoader.
+2. On the iPhone, connect to Wi-Fi and turn on LocalDevVPN. SideStore requires
+   the VPN for installing, updating, and refreshing apps.
+3. Make the IPA from the successful Actions run available in the iPhone Files
+   app, then use SideStore's import/install flow to select it.
+4. Sign in to SideStore with your Apple Account and let SideStore sign and
+   install the IPA. Enter Apple credentials only in SideStore on your device.
 
-Important: iPASide can retain an enabled **Remove all extensions** option from
-its advanced settings. A successful install is not proof the extension was
-included. In the previous deployment, this option was on and iPASide reported
-`1 extensions → removed`; the app then showed a timer error that the Live
-Activity extension was missing. Turning that option off revealed
-`Keep TimeTrackerLiveActivity.appex`, which was enabled before reinstalling.
-Always check both extension controls for each deployment instead of assuming
-the previous settings or the IPA filename guarantee the extension is kept.
-
-If iPASide reports a signing/provisioning error for the kept extension, stop
-and show the error to the user; do not retry by removing the extension. If
-iPASide requests an Apple ID password or an operating-system authentication,
-let the user enter it themselves.
+The USB cable is for SideStore's initial setup; installing Truth's IPA is done
+inside SideStore on the iPhone. Do not remove or strip
+`TimeTrackerLiveActivity.appex`. The IPA is checked for the extension before
+download. If SideStore reports an extension signing or provisioning error,
+stop and keep the original IPA; do not retry with the extension removed.
 
 ## 3. Verify on the iPhone
 
 1. If prompted, the user must trust the signing profile under
-   **Settings → General → VPN & Device Management**.
+   **Settings → General → VPN & Device Management** and enable Developer Mode
+   if iOS requests it.
 2. Ensure **Settings → Apps → Truth → Live Activities** is enabled (wording or
    location can vary by iOS version).
 3. Open Truth and start a short timer. Confirm its Live Activity appears on the
-   Lock Screen or Dynamic Island. If the app says the extension is missing,
-   do not treat the deployment as verified; recheck iPASide's extension
-   settings and the installed build.
+   Lock Screen or Dynamic Island. If the extension is missing, do not treat
+   the deployment as verified.
 
-Ask the user for explicit approval immediately before signing/installing or
-reinstalling on their device. Report the GitHub commit and Actions run used,
-the signing/install result, and whether the on-device Live Activity was
-actually tested. An iPASide `Installed` status alone does not verify the
-Live Activity UI.
+Ask the user for explicit approval immediately before installing or reinstalling
+on their device. Report the GitHub commit and Actions run used, the SideStore
+installation result, and whether the on-device Live Activity was actually
+tested.
