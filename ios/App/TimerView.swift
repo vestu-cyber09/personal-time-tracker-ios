@@ -1024,12 +1024,7 @@ struct TimerView: View {
                     .trackerListSectionBackground(TrackerTheme.surface)
                 }
                 Section {
-                    Text("Recent sessions")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-                        .listRowBackground(TrackerTheme.surface)
+                    TrackerSectionHeader(title: "Recent sessions")
                         .listRowSeparator(.hidden)
                     if recentSessions.isEmpty {
                         Text("Completed sessions will appear here.")

@@ -18,7 +18,9 @@ const sharedSource = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'ProgressiveRowAppearance.swift'),
   'utf8'
 );
-const recentSessionsTitle = timerSource.indexOf('Text("Recent sessions")');
+const recentSessionsTitle = timerSource.indexOf(
+  'TrackerSectionHeader(title: "Recent sessions")'
+);
 const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsTitle);
 const recentSessionsEnd = timerSource.indexOf(
   '.trackerListSectionBackground(TrackerTheme.surface)',
@@ -30,7 +32,7 @@ assert.ok(recentSessionsStart >= 0);
 assert.ok(recentSessionsEnd > recentSessionsStart);
 assert.match(
   recentSessionsSource,
-  /Text\("Recent sessions"\)\s*\.font\(\.title3\.weight\(\.semibold\)\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)\s*\.listRowSeparator\(\.hidden\)/
+  /TrackerSectionHeader\(title: "Recent sessions"\)\s*\.listRowSeparator\(\.hidden\)/
 );
 assert.doesNotMatch(recentSessionsSource, /\}\s*header\s*:/);
 assert.match(
