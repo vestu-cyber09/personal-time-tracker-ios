@@ -17,6 +17,10 @@ assert.match(
   timerTabSource,
   /\.background\s*\{\s*Color\.clear[\s\S]*?\.onTapGesture\(perform: dismissSessionInputKeyboard\)/
 );
+assert.match(
+  source,
+  /\.simultaneousGesture\(\s*SpatialTapGesture\(\)\.onEnded \{ value in\s*if value\.location\.y < 250 \{\s*dismissSessionInputKeyboard\(\)/
+);
 assert.match(source, /\.focused\(\$isActivityFieldFocused\)/);
 assert.match(source, /\.focused\(\$isDetailsFieldFocused\)/);
 assert.match(

@@ -24,11 +24,13 @@ const timeCategoryTotals = between(
   'private var dailyTotals:',
   timeDashboard
 );
-assert.match(timeCategoryTotals, /let sessions = allSessions/);
-assert.match(timeCategoryTotals, /for session in sessions/);
-assert.match(timeCategoryTotals, /for day in days/);
-assert.match(timeCategoryTotals, /TrackerCalendar\.seconds\(for: session, in: day/);
-assert.doesNotMatch(timeCategoryTotals, /allSessions\s*\.filter/);
+assert.match(timeCategoryTotals, /dashboardSnapshot\?\.categoryTotals/);
+assert.doesNotMatch(timeCategoryTotals, /for session in/);
+assert.doesNotMatch(timeCategoryTotals, /for day in/);
+assert.match(timeDashboard, /dashboardAggregation\.load\(dashboardRequest\)/);
+assert.match(timeDashboard, /Loading category totals/);
+assert.match(timeDashboard, /dashboardSnapshot\?\.sessionsInRange/);
+assert.doesNotMatch(timeDashboard, /selectedDays\.contains\s*\{\s*day in/);
 
 const productivityDashboard = between(
   'private struct ProductivityDashboardView: View {',
@@ -42,7 +44,12 @@ assert.match(calculator, /for \(index, session\) in request\.sessions\.enumerate
 assert.match(calculator, /TrackedTimeClassification\.forCategory\(session\.category\)/);
 assert.match(calculator, /TrackerCalendar\.intervals\(/);
 assert.match(calculator, /while cursor < interval\.end/);
+assert.match(calculator, /onProgress: @escaping @Sendable/);
+assert.match(calculator, /await onProgress\(makeSnapshot/);
+assert.match(calculator, /dailyCategorySeconds/);
 assert.doesNotMatch(calculator, /for day in days \{\s*let seconds = TrackerCalendar\.seconds/);
+assert.match(source, /private final class DashboardAggregationStore: ObservableObject/);
+assert.match(source, /cachedSnapshots\.insert\(result, at: 0\)/);
 
 const productivityBody = between(
   'var body: some View',
@@ -51,11 +58,20 @@ const productivityBody = between(
 );
 assert.match(
   productivityBody,
-  /let request = ProductivityDashboardRequest\([\s\S]*let sessions = request\.sessions\s*let days = snapshot\?\.days/
+  /let request = ProductivityDashboardRequest\([\s\S]*let days = snapshot\?\.days/
 );
 assert.doesNotMatch(productivityBody, /makeClassificationTotals\(/);
 assert.match(productivityBody, /let distributionDenominator = classificationTotals\.reduce/);
 assert.match(productivityBody, /let averageDailyTimeSummary:/);
-assert.match(productivityBody, /\.task\(id: request\)\s*\{\s*let worker = Task\.detached/);
+assert.match(productivityBody, /\.task\(id: request\)\s*\{\s*dashboardAggregation\.load\(request\)/);
+assert.doesNotMatch(productivityBody, /Task\.detached/);
+
+const sleepDashboard = between(
+  'struct SleepTrackerView: View {',
+  'private var sleepForm: some View {'
+);
+assert.match(sleepDashboard, /private var sleepHistoryEntries: \[SleepEntry\]/);
+assert.match(sleepDashboard, /\$0\.wakeUp >= firstDay\.start && \$0\.wakeUp < lastDay\.end/);
+assert.doesNotMatch(sleepDashboard, /selectedDays\.contains/);
 
 console.log('Dashboard aggregation tests passed.');

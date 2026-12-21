@@ -81,7 +81,8 @@ assert.match(calculator, /while cursor < interval\.end/);
 assert.match(calculator, /await Task\.yield\(\)/);
 assert.match(calculator, /guard !Task\.isCancelled/);
 assert.doesNotMatch(calculator, /for day in days \{\s*let seconds = TrackerCalendar\.seconds/);
-assert.match(dashboard, /\.task\(id: request\)\s*\{\s*let worker = Task\.detached/);
+assert.match(dashboard, /\.task\(id: request\)\s*\{\s*dashboardAggregation\.load\(request\)/);
+assert.match(dashboard, /Loading productivity totals/);
 assert.match(dashboard, /Calculating productivity\.\.\./);
 assert.match(dashboard, /Preparing daily chart\.\.\./);
 
@@ -134,7 +135,7 @@ assert.match(
   /metricRow\(\s*"Total time",\s*value: snapshot == nil\s*\?\s*"Loading\.\.\."\s*:\s*TrackerCalendar\.formatDuration\(periodSeconds\)\s*\)/
 );
 assert.match(dashboard, /let averageTrackedSeconds = days\.isEmpty\s*\?\s*0\s*:\s*distributionDenominator \/ Double\(days\.count\)/);
-assert.match(calculator, /case \.custom:[\s\S]*days\.reduce\(0\) \{ \$0 \+ \$1\.duration \}/);
+assert.match(calculator, /case \.custom:\s*total \+ day\.duration/);
 assert.match(calculator, /case \.today, \.yesterday, \.week:/);
 
 const distributionRow = dashboardSection('private func distributionRow(', 'private func distributionRowLabel(');
@@ -208,23 +209,20 @@ const dailyChartSection = dashboardSection(
   'if let averageDailyTimeSummary'
 );
 assert.match(dailyChartSection, /Text\("View detailed chart"\)/);
-assert.match(dailyChartSection, /DailyTimeChartView\(/);
-assert.match(dailyChartSection, /onSelectDay: \{ date in/);
-assert.match(dailyChartSection, /selectedProductivityDay = day/);
-assert.match(dailyChartSection, /isProductivityDayDetailPresented = true/);
+assert.doesNotMatch(dailyChartSection, /DailyTimeChartView\(/);
+assert.doesNotMatch(dailyChartSection, /onSelectDay:/);
 assert.match(
   dashboard,
   /DailyTimeChartDetailView\([\s\S]*totals: dailyChartTotals,[\s\S]*sessions: dailyChartSessions,[\s\S]*summaryLabel: "\\\(dailyChartClassification\.rawValue\) time"/
-);
-assert.match(
-  dashboard,
-  /\.navigationDestination\(isPresented: \$isProductivityDayDetailPresented\)[\s\S]*DailyTimeDetailView\([\s\S]*day: selectedProductivityDay\.day,[\s\S]*sessions: dailyChartSessions/
 );
 assert.match(dashboard, /selectedClassificationTotal\?\.classification \?\? \.productive/);
 assert.match(dashboard, /TrackedTimeClassification\.forCategory\(\$0\.category\) == dailyChartClassification/);
 assert.match(calculator, /dailyTotalsByClassification/);
 assert.match(calculator, /dominantCategory: dominantCategory/);
-assert.doesNotMatch(dashboard, /selectedProductivityDayClassification|showProductivityDay/);
+assert.doesNotMatch(
+  dashboard,
+  /selectedProductivityDay|isProductivityDayDetailPresented|selectedProductivityDayClassification|showProductivityDay/
+);
 
 const selectedBreakdown = dashboardSection(
   'if let selectedClassificationTotal',

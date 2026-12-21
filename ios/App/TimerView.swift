@@ -580,13 +580,23 @@ struct TimerView: View {
                 }
                 try? await Task.sleep(nanoseconds: 650_000_000)
                 guard request.session.category != ActivityCategory.sleep.rawValue else {
+                    continuationDetailsRevealProgress = 1
+                    return
+                }
+
+                let sessionDetails = request.session.details?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let sessionDetails, !sessionDetails.isEmpty else {
+                    details = ""
+                    isDetailsEditorPresented = false
+                    continuationDetailsRevealProgress = 1
                     return
                 }
 
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    details = request.session.details ?? ""
+                    details = sessionDetails
                     isDetailsEditorPresented = true
                 }
                 try? await Task.sleep(nanoseconds: 50_000_000)
@@ -1262,6 +1272,13 @@ struct TimerView: View {
             }
             }
         }
+        .simultaneousGesture(
+            SpatialTapGesture().onEnded { value in
+                if value.location.y < 250 {
+                    dismissSessionInputKeyboard()
+                }
+            }
+        )
         .alert("Delete sessions?", isPresented: $isDeleteConfirmationPresented) {
             Button("Delete", role: .destructive) {
                 deletePendingSessions()
@@ -1524,6 +1541,7 @@ struct TimerView: View {
     }
 
     private func prepareSessionContinuation(_ session: TrackedSession) {
+        dismissSessionInputKeyboard()
         activity = ""
         details = ""
         isDetailsEditorPresented = false

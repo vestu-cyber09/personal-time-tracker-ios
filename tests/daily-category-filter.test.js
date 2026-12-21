@@ -12,31 +12,15 @@ const dashboard = source.slice(dashboardStart);
 assert.ok(dashboardStart >= 0);
 assert.match(
   dashboard,
-  /private var selectedCategorySessions: \[TrackedSession\] \{\s*guard let selectedCategoryID else \{ return allSessions \}\s*return allSessions\.filter \{ \$0\.category == selectedCategoryID \}/
+  /private var selectedCategorySessions: \[TrackedSession\] \{\s*let sessions = dashboardSnapshot\?\.sessionsInRange \?\? \[\]\s*guard let selectedCategoryID else \{ return sessions \}\s*return sessions\.filter \{ \$0\.category == selectedCategoryID \}/
 );
 assert.match(
   dashboard,
-  /private var dailyActivityTotals: \[DayTotal\] \{\s*let sessions = selectedCategorySessions[\s\S]*TrackerCalendar\.seconds\(for: \$1, in: day, now: now\)/
+  /private var dailyActivityTotals: \[DayTotal\] \{\s*guard let snapshot = dashboardSnapshot else \{ return \[\] \}\s*guard let selectedCategoryID else \{ return snapshot\.dailyActivityTotals \}\s*return snapshot\.dailyTotalsByCategory\[selectedCategoryID\] \?\? \[\]/
 );
 assert.match(
-  dashboard,
-  /DayTotal\([\s\S]*dominantCategory: dominantActivityCategory\(on: day\)/
-);
-assert.match(
-  dashboard,
-  /private func dominantActivityCategory\(on day: DateInterval\) -> String\? \{\s*dominantCategoryForDay\(in: allSessions, on: day, now: now\)/
-);
-const dominantCategorySignature = source.indexOf('in sessions: [TrackedSession]');
-const dominantCategoryStart = source.lastIndexOf(
-  'private func dominantCategoryForDay(',
-  dominantCategorySignature
-);
-const dominantCategoryEnd = source.indexOf('private struct HourCategoryTotal:', dominantCategoryStart);
-assert.notEqual(dominantCategoryStart, -1, 'Shared dominant-category helper should exist.');
-const dominantCategoryHelper = source.slice(dominantCategoryStart, dominantCategoryEnd);
-assert.match(
-  dominantCategoryHelper,
-  /caseInsensitiveCompare\("Sleep"\) != \.orderedSame[\s\S]*TrackerCalendar\.seconds\(for: session, in: day, now: now\)[\s\S]*lhs\.seconds > rhs\.seconds[\s\S]*\.first\?\.category/
+  source,
+  /\.filter \{ \$0\.key\.caseInsensitiveCompare\("Sleep"\) != \.orderedSame \}[\s\S]*dominantCategory: dominantCategory/
 );
 assert.match(
   dashboard,
@@ -64,15 +48,15 @@ assert.match(
 );
 assert.match(
   dashboard,
-  /metricRow\(\s*"Average tracked time",\s*value: TrackerCalendar\.formatDuration\(averageTrackedSeconds\)\s*\)/
+  /metricRow\(\s*"Average tracked time",\s*value: dashboardSnapshot == nil\s*\?\s*"Calculating\.\.\."\s*:\s*TrackerCalendar\.formatDuration\(averageTrackedSeconds\)\s*\)/
 );
 assert.match(
   dashboard,
-  /private func timelineItems\(for day: DateInterval\) -> \[TimelineItem\] \{\s*filteredTimelineSessions/
+  /private func timelineItems\(for day: DateInterval\) -> \[TimelineItem\] \{\s*\(dashboardSnapshot\?\.timelineItemsByDay\[day\.start\] \?\? \[\]\)/
 );
 assert.match(
   dashboard,
-  /\.onChange\(of: selectedCategoryID\) \{ _ in\s*cancelTimelineSelection\(\)/
+  /\.onChange\(of: selectedCategoryID\) \{ _ in\s*visibleTimelineItemCount = 10\s*cancelTimelineSelection\(\)/
 );
 
 const dailyChartStart = source.indexOf('private struct DailyTimeChartView: View');

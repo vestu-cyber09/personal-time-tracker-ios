@@ -22,13 +22,22 @@ const titleRevealEnd = source.indexOf(
   titleRevealStart
 );
 const detailsRevealStart = source.indexOf(
-  'details = request.session.details ?? ""',
+  'let sessionDetails = request.session.details?',
   titleRevealEnd
 );
 const detailsRevealEnd = source.indexOf('isDetailsEditorPresented = true', detailsRevealStart);
 assert.ok(titleRevealStart >= 0 && titleRevealEnd > titleRevealStart);
 assert.ok(detailsRevealStart > titleRevealEnd && detailsRevealEnd > detailsRevealStart);
+assert.match(
+  source.slice(detailsRevealStart, detailsRevealEnd),
+  /guard let sessionDetails, !sessionDetails\.isEmpty else \{[\s\S]*isDetailsEditorPresented = false[\s\S]*return/
+);
+assert.match(source, /details = sessionDetails\s*isDetailsEditorPresented = true/);
 assert.match(source, /continuationDetailsRevealProgress = 1/);
+assert.match(
+  source,
+  /private func prepareSessionContinuation\(_ session: TrackedSession\) \{\s*dismissSessionInputKeyboard\(\)/
+);
 assert.doesNotMatch(source, /continuationGhostLabel|continuationSourceGeometryID|matchedGeometryEffect/);
 const recentSessionsStart = source.indexOf(
   'TrackerSectionHeader(title: "Recent sessions")'

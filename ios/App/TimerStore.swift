@@ -1545,6 +1545,11 @@ final class TimerStore: ObservableObject {
             details.localizedCaseInsensitiveContains("Session.getEffectiveUser") {
             return "One-time setup needed: run authorizeTrackerOwnerEmailAccess in Apps Script, then tap Sync now."
         }
+        if details.localizedCaseInsensitiveContains(
+            "Another session is active in your Google Sheet."
+        ) {
+            return "Sync paused: \(details)"
+        }
         return "Sync failed: \(details)"
     }
 
@@ -1565,11 +1570,14 @@ final class TimerStore: ObservableObject {
             let idToken = try await freshIDToken()
             let cloudSession: CloudSession = try await syncClient.request(
                 action: "refreshActiveSessionDuration",
-                parameters: [session.id],
                 idToken: idToken
             )
             guard cloudSession.id == session.id else {
-                throw GoogleAppsScriptClientError.invalidResponse
+                syncMessage = [
+                    "Another session is running in your Google Sheet;",
+                    "its duration was refreshed, and this device's timer was left unchanged."
+                ].joined(separator: " ")
+                return
             }
             if cloudSession.status != "Active" {
                 await synchronize()
@@ -1577,7 +1585,11 @@ final class TimerStore: ObservableObject {
             }
             syncMessage = "Synced with your Google Sheet."
         } catch {
-            syncMessage = syncFailureMessage(for: error)
+            if error.localizedDescription == "The active session could not be found." {
+                await synchronize()
+            } else {
+                syncMessage = syncFailureMessage(for: error)
+            }
         }
     }
 

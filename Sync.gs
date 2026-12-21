@@ -186,7 +186,9 @@ function doPost(event) {
       result = resumeSession_(parameters[0], parameters[1]);
       break;
     case 'refreshActiveSessionDuration':
-      validateSessionId_(parameters[0]);
+      if (parameters[0] !== undefined) {
+        validateSessionId_(parameters[0]);
+      }
       result = refreshActiveSessionDuration_(parameters[0]);
       if (!result) {
         throw new Error('The active session could not be found.');

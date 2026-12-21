@@ -5,6 +5,10 @@ const vm = require('node:vm');
 
 const code = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 const sync = fs.readFileSync(path.join(__dirname, '..', 'Sync.gs'), 'utf8');
+const timerStore = fs.readFileSync(
+  path.join(__dirname, '..', 'ios', 'App', 'TimerStore.swift'),
+  'utf8'
+);
 
 function makeContext(record) {
   const startedAt = new Date(Date.now() - 2 * 60_000);
@@ -138,6 +142,44 @@ function makeContext(record) {
   assert.equal(response.ok, true);
   assert.equal(response.result.id, record.id);
   assert.equal(response.result.status, 'Active');
+}
+
+{
+  const record = {
+    id: 'session-refresh-current-active',
+    rowNumber: 3,
+    startTime: new Date(Date.now() - 2 * 60_000),
+    status: 'Active',
+    durationMinutes: ''
+  };
+  const { context } = makeContext(record);
+  context.assertGoogleIdentity_ = () => {};
+  context.jsonResponse_ = body => body;
+
+  const response = context.doPost({
+    postData: {
+      contents: JSON.stringify({
+        action: 'refreshActiveSessionDuration',
+        parameters: [],
+        idToken: 'test-token'
+      })
+    }
+  });
+
+  assert.equal(response.ok, true);
+  assert.equal(response.result.id, record.id);
+  assert.match(
+    timerStore,
+    /action: "refreshActiveSessionDuration",\s*idToken: idToken/
+  );
+  assert.match(
+    timerStore,
+    /guard cloudSession\.id == session\.id else[\s\S]*?Another session is running in your Google Sheet/
+  );
+  assert.match(
+    timerStore,
+    /localizedCaseInsensitiveContains\(\s*"Another session is active in your Google Sheet\."\s*\)\s*\{\s*return "Sync paused:/
+  );
 }
 
 {

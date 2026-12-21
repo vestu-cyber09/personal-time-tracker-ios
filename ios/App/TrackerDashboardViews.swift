@@ -679,34 +679,6 @@ private struct DayTotal: Identifiable, Sendable {
     }
 }
 
-private func dominantCategoryForDay(
-    in sessions: [TrackedSession],
-    on day: DateInterval,
-    now: Date,
-    includesSleep: Bool = false
-) -> String? {
-    let categoryTotals = sessions.reduce(
-        into: [String: (category: String, seconds: TimeInterval)]()
-    ) { totals, session in
-        let category = session.category.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !category.isEmpty,
-              includesSleep ||
-                category.caseInsensitiveCompare("Sleep") != .orderedSame else { return }
-        let seconds = TrackerCalendar.seconds(for: session, in: day, now: now)
-        guard seconds > 0 else { return }
-        let key = category.lowercased()
-        let previousSeconds = totals[key]?.seconds ?? 0
-        totals[key] = (category: category, seconds: previousSeconds + seconds)
-    }
-    return categoryTotals.values.sorted { lhs, rhs in
-        if lhs.seconds == rhs.seconds {
-            return lhs.category.localizedCaseInsensitiveCompare(rhs.category) ==
-                .orderedAscending
-        }
-        return lhs.seconds > rhs.seconds
-    }.first?.category
-}
-
 private struct HourCategoryTotal: Identifiable {
     let hour: Date
     let category: String
@@ -1157,7 +1129,7 @@ private struct SleepCategoryDetailView: View {
     }
 }
 
-private struct TimelineItem: Identifiable {
+private struct TimelineItem: Identifiable, Sendable {
     let session: TrackedSession
     let interval: DateInterval
 
@@ -1169,6 +1141,12 @@ private struct TimelineItem: Identifiable {
             end: interval.end
         ).id
     }
+}
+
+private struct TimelineDaySection: Identifiable {
+    let day: DateInterval
+    let items: [TimelineItem]
+    var id: Date { day.start }
 }
 
 private struct TimeBinActivity: Identifiable {
@@ -2685,41 +2663,165 @@ enum DashboardPeriod: String, CaseIterable, Identifiable, Hashable, Sendable {
     var id: String { rawValue }
 }
 
+private struct DashboardAggregationRangeKey: Equatable, Sendable {
+    let period: DashboardPeriod
+    let customStart: Date
+    let customEnd: Date
+    let now: Date
+
+    init(period: DashboardPeriod, customStart: Date, customEnd: Date, now: Date) {
+        self.period = period
+        self.customStart = customStart
+        self.customEnd = customEnd
+        self.now = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970 / 60) * 60)
+    }
+}
+
 private struct ProductivityDashboardRequest: Equatable, Sendable {
     let period: DashboardPeriod
     let customStart: Date
     let customEnd: Date
     let sessions: [TrackedSession]
     let now: Date
+
+    init(
+        period: DashboardPeriod,
+        customStart: Date,
+        customEnd: Date,
+        sessions: [TrackedSession],
+        now: Date
+    ) {
+        self.period = period
+        self.customStart = customStart
+        self.customEnd = customEnd
+        self.sessions = sessions
+        self.now = now
+    }
+
+    var rangeKey: DashboardAggregationRangeKey {
+        let hasRunningSession = sessions.contains { $0.endedAt == nil && !$0.isPaused }
+        return DashboardAggregationRangeKey(
+            period: period,
+            customStart: customStart,
+            customEnd: customEnd,
+            now: period == .custom && !hasRunningSession ? .distantPast : now
+        )
+    }
+
+    static func == (
+        lhs: ProductivityDashboardRequest,
+        rhs: ProductivityDashboardRequest
+    ) -> Bool {
+        lhs.rangeKey == rhs.rangeKey && lhs.sessions == rhs.sessions
+    }
 }
 
 private struct ProductivityDashboardSnapshot: Sendable {
     let request: ProductivityDashboardRequest
     let days: [DateInterval]
+    let categoryTotals: [CategoryTotal]
+    let dailyTotals: [DayTotal]
+    let dailyActivityTotals: [DayTotal]
+    let dailyTotalsByCategory: [String: [DayTotal]]
+    let sessionsInRange: [TrackedSession]
+    let timelineItemsByDay: [Date: [TimelineItem]]
+    let totalSeconds: TimeInterval
     let classificationTotals: [ClassificationTotal]
     let dailyTotalsByClassification: [TrackedTimeClassification: [DayTotal]]
     let periodSeconds: TimeInterval
+    let progress: Double
+    let isComplete: Bool
+}
+
+@MainActor
+private final class DashboardAggregationStore: ObservableObject {
+    static let shared = DashboardAggregationStore()
+
+    @Published private(set) var snapshot: ProductivityDashboardSnapshot?
+
+    private var activeRequest: ProductivityDashboardRequest?
+    private var worker: Task<Void, Never>?
+    private var cachedSnapshots: [ProductivityDashboardSnapshot] = []
+
+    func load(_ request: ProductivityDashboardRequest) {
+        if activeRequest == request,
+           worker != nil || snapshot?.isComplete == true {
+            return
+        }
+
+        worker?.cancel()
+        activeRequest = request
+
+        if let cached = cachedSnapshots.first(where: { $0.request == request }) {
+            snapshot = cached
+            worker = nil
+            return
+        }
+
+        snapshot = nil
+        let publishProgress: @Sendable (ProductivityDashboardSnapshot) async -> Void = {
+            [weak self] update in
+            await MainActor.run {
+                guard let self, self.activeRequest == request else { return }
+                self.snapshot = update
+            }
+        }
+        worker = Task.detached(priority: .userInitiated) { [weak self] in
+            let result = await ProductivityDashboardCalculator.makeSnapshot(
+                for: request,
+                onProgress: publishProgress
+            )
+            await MainActor.run {
+                guard let self, self.activeRequest == request else { return }
+                self.worker = nil
+                guard let result else { return }
+                self.snapshot = result
+                self.cachedSnapshots.removeAll { $0.request == request }
+                self.cachedSnapshots.insert(result, at: 0)
+                if self.cachedSnapshots.count > 3 {
+                    self.cachedSnapshots.removeLast()
+                }
+            }
+        }
+    }
 }
 
 private enum ProductivityDashboardCalculator {
     static func makeSnapshot(
-        for request: ProductivityDashboardRequest
+        for request: ProductivityDashboardRequest,
+        onProgress: @escaping @Sendable (ProductivityDashboardSnapshot) async -> Void
     ) async -> ProductivityDashboardSnapshot? {
         guard let days = await selectedDays(for: request) else { return nil }
+        let periodSeconds = days.reduce(0) { total, day in
+            switch request.period {
+            case .custom:
+                total + day.duration
+            case .today, .yesterday, .week:
+                total + max(0, min(day.end, request.now).timeIntervalSince(day.start))
+            }
+        }
+
         guard let firstDay = days.first, let lastDay = days.last else {
-            return ProductivityDashboardSnapshot(
+            let emptySnapshot = ProductivityDashboardSnapshot(
                 request: request,
                 days: [],
+                categoryTotals: [],
+                dailyTotals: [],
+                dailyActivityTotals: [],
+                dailyTotalsByCategory: [:],
+                sessionsInRange: [],
+                timelineItemsByDay: [:],
+                totalSeconds: 0,
                 classificationTotals: TrackedTimeClassification.allCases.map {
-                    ClassificationTotal(
-                        classification: $0,
-                        seconds: 0,
-                        categories: []
-                    )
+                    ClassificationTotal(classification: $0, seconds: 0, categories: [])
                 },
                 dailyTotalsByClassification: [:],
-                periodSeconds: 0
+                periodSeconds: 0,
+                progress: 1,
+                isComplete: true
             )
+            await onProgress(emptySnapshot)
+            return emptySnapshot
         }
 
         let fullRange = DateInterval(start: firstDay.start, end: lastDay.end)
@@ -2727,7 +2829,104 @@ private enum ProductivityDashboardCalculator {
         var secondsByClassification: [TrackedTimeClassification: TimeInterval] = [:]
         var categoriesByClassification: [TrackedTimeClassification: [String: TimeInterval]] = [:]
         var dailyCategories: [TrackedTimeClassification: [Date: [String: TimeInterval]]] = [:]
+        var secondsByCategory: [String: TimeInterval] = [:]
+        var dailyCategorySeconds: [Date: [String: TimeInterval]] = [:]
+        var sessionsInRange: [TrackedSession] = []
+        var timelineItemsByDay: [Date: [TimelineItem]] = [:]
 
+        let makeSnapshot = { (progress: Double, isComplete: Bool) in
+            let categoryTotals = secondsByCategory
+                .map { CategoryTotal(category: $0.key, seconds: $0.value) }
+                .sorted { $0.seconds > $1.seconds }
+            let dailyTotals = days.map { day in
+                let categorySeconds = dailyCategorySeconds[day.start] ?? [:]
+                return DayTotal(
+                    day: day,
+                    seconds: categorySeconds.values.reduce(0, +)
+                )
+            }
+            let dailyActivityTotals = days.compactMap { day -> DayTotal? in
+                let categorySeconds = dailyCategorySeconds[day.start] ?? [:]
+                let seconds = categorySeconds.values.reduce(0, +)
+                guard seconds > 0 else { return nil }
+                let dominantCategory = categorySeconds
+                    .filter { $0.key.caseInsensitiveCompare("Sleep") != .orderedSame }
+                    .sorted { lhs, rhs in
+                        lhs.value == rhs.value
+                            ? lhs.key.localizedCaseInsensitiveCompare(rhs.key) == .orderedAscending
+                            : lhs.value > rhs.value
+                    }
+                    .first?.key
+                return DayTotal(
+                    day: day,
+                    seconds: seconds,
+                    dominantCategory: dominantCategory
+                )
+            }
+            let dailyTotalsByCategory = Dictionary(
+                uniqueKeysWithValues: secondsByCategory.keys.map { category in
+                    let totals = days.compactMap { day -> DayTotal? in
+                        guard let seconds = dailyCategorySeconds[day.start]?[category],
+                              seconds > 0 else { return nil }
+                        return DayTotal(
+                            day: day,
+                            seconds: seconds,
+                            dominantCategory: category
+                        )
+                    }
+                    return (category, totals)
+                }
+            )
+            let classificationTotals = TrackedTimeClassification.allCases.map { classification in
+                let categories = (categoriesByClassification[classification] ?? [:])
+                    .map { CategoryTotal(category: $0.key, seconds: $0.value) }
+                    .sorted { $0.seconds > $1.seconds }
+                return ClassificationTotal(
+                    classification: classification,
+                    seconds: secondsByClassification[classification] ?? 0,
+                    categories: categories
+                )
+            }
+            let dailyTotalsByClassification = Dictionary(
+                uniqueKeysWithValues: TrackedTimeClassification.allCases.map { classification in
+                    let totals = days.compactMap { day -> DayTotal? in
+                        let categoryTotals = dailyCategories[classification]?[day.start] ?? [:]
+                        let seconds = categoryTotals.values.reduce(0, +)
+                        guard seconds > 0 else { return nil }
+                        let dominantCategory = categoryTotals.sorted { lhs, rhs in
+                            lhs.value == rhs.value
+                                ? lhs.key.localizedCaseInsensitiveCompare(rhs.key) == .orderedAscending
+                                : lhs.value > rhs.value
+                        }.first?.key
+                        return DayTotal(
+                            day: day,
+                            seconds: seconds,
+                            dominantCategory: dominantCategory
+                        )
+                    }
+                    return (classification, totals)
+                }
+            )
+
+            return ProductivityDashboardSnapshot(
+                request: request,
+                days: days,
+                categoryTotals: categoryTotals,
+                dailyTotals: dailyTotals,
+                dailyActivityTotals: dailyActivityTotals,
+                dailyTotalsByCategory: dailyTotalsByCategory,
+                sessionsInRange: sessionsInRange.sorted { $0.startedAt > $1.startedAt },
+                timelineItemsByDay: timelineItemsByDay,
+                totalSeconds: dailyTotals.reduce(0) { $0 + $1.seconds },
+                classificationTotals: classificationTotals,
+                dailyTotalsByClassification: dailyTotalsByClassification,
+                periodSeconds: periodSeconds,
+                progress: progress,
+                isComplete: isComplete
+            )
+        }
+
+        let batchSize = max(1, (request.sessions.count + 39) / 40)
         for (index, session) in request.sessions.enumerated() {
             guard !Task.isCancelled else { return nil }
             let classification = TrackedTimeClassification.forCategory(session.category)
@@ -2737,100 +2936,89 @@ private enum ProductivityDashboardCalculator {
                 now: request.now
             )
 
-            // Sleep duration is attributed to its wake-up day.
             if classification == .sleep {
                 let wakeUp = session.endedAt ??
                     (session.isPaused ? session.pausedAt : request.now)
                 guard let wakeUp,
                       let day = TrackerCalendar.dayInterval(for: wakeUp),
                       selectedDayStarts.contains(day.start) else {
+                    if (index + 1).isMultiple(of: batchSize) ||
+                        index == request.sessions.count - 1 {
+                        await onProgress(makeSnapshot(
+                            Double(index + 1) / Double(max(1, request.sessions.count)),
+                            index == request.sessions.count - 1
+                        ))
+                        await Task.yield()
+                    }
                     continue
                 }
                 let seconds = intervals.reduce(0) { $0 + $1.duration }
-                record(
-                    seconds,
-                    for: session.category,
-                    classification: classification,
-                    on: day.start,
-                    secondsByClassification: &secondsByClassification,
-                    categoriesByClassification: &categoriesByClassification,
-                    dailyCategories: &dailyCategories
-                )
+                if seconds > 0 {
+                    sessionsInRange.append(session)
+                    for interval in intervals {
+                        timelineItemsByDay[day.start, default: []].append(
+                            TimelineItem(session: session, interval: interval)
+                        )
+                    }
+                    record(
+                        seconds,
+                        for: session.category,
+                        classification: classification,
+                        on: day.start,
+                        secondsByClassification: &secondsByClassification,
+                        categoriesByClassification: &categoriesByClassification,
+                        dailyCategories: &dailyCategories,
+                        secondsByCategory: &secondsByCategory,
+                        dailyCategorySeconds: &dailyCategorySeconds
+                    )
+                }
             } else {
+                var sessionHasTimeInRange = false
                 for interval in intervals {
                     var cursor = interval.start
                     while cursor < interval.end {
                         guard let day = TrackerCalendar.dayInterval(for: cursor) else { break }
                         let end = min(interval.end, day.end)
                         guard end > cursor else { break }
+                        let seconds = end.timeIntervalSince(cursor)
+                        sessionHasTimeInRange = true
+                        timelineItemsByDay[day.start, default: []].append(
+                            TimelineItem(
+                                session: session,
+                                interval: DateInterval(start: cursor, end: end)
+                            )
+                        )
                         record(
-                            end.timeIntervalSince(cursor),
+                            seconds,
                             for: session.category,
                             classification: classification,
                             on: day.start,
                             secondsByClassification: &secondsByClassification,
                             categoriesByClassification: &categoriesByClassification,
-                            dailyCategories: &dailyCategories
+                            dailyCategories: &dailyCategories,
+                            secondsByCategory: &secondsByCategory,
+                            dailyCategorySeconds: &dailyCategorySeconds
                         )
                         cursor = end
                     }
                 }
+                if sessionHasTimeInRange {
+                    sessionsInRange.append(session)
+                }
             }
 
-            if index.isMultiple(of: 32) {
+            if (index + 1).isMultiple(of: batchSize) ||
+                index == request.sessions.count - 1 {
+                await onProgress(makeSnapshot(
+                    Double(index + 1) / Double(max(1, request.sessions.count)),
+                    index == request.sessions.count - 1
+                ))
                 await Task.yield()
             }
         }
 
         guard !Task.isCancelled else { return nil }
-
-        let classificationTotals = TrackedTimeClassification.allCases.map { classification in
-            let categories = (categoriesByClassification[classification] ?? [:])
-                .map { CategoryTotal(category: $0.key, seconds: $0.value) }
-                .sorted { $0.seconds > $1.seconds }
-            return ClassificationTotal(
-                classification: classification,
-                seconds: secondsByClassification[classification] ?? 0,
-                categories: categories
-            )
-        }
-        let dailyTotalsByClassification = Dictionary(
-            uniqueKeysWithValues: TrackedTimeClassification.allCases.map { classification in
-                let totals = days.compactMap { day -> DayTotal? in
-                    let categoryTotals = dailyCategories[classification]?[day.start] ?? [:]
-                    let seconds = categoryTotals.values.reduce(0, +)
-                    guard seconds > 0 else { return nil }
-                    let dominantCategory = categoryTotals.sorted { lhs, rhs in
-                        lhs.value == rhs.value
-                            ? lhs.key.localizedCaseInsensitiveCompare(rhs.key) == .orderedAscending
-                            : lhs.value > rhs.value
-                    }.first?.key
-                    return DayTotal(
-                        day: day,
-                        seconds: seconds,
-                        dominantCategory: dominantCategory
-                    )
-                }
-                return (classification, totals)
-            }
-        )
-        let periodSeconds: TimeInterval
-        switch request.period {
-        case .custom:
-            periodSeconds = days.reduce(0) { $0 + $1.duration }
-        case .today, .yesterday, .week:
-            periodSeconds = days.reduce(0) { total, day in
-                total + max(0, min(day.end, request.now).timeIntervalSince(day.start))
-            }
-        }
-
-        return ProductivityDashboardSnapshot(
-            request: request,
-            days: days,
-            classificationTotals: classificationTotals,
-            dailyTotalsByClassification: dailyTotalsByClassification,
-            periodSeconds: periodSeconds
-        )
+        return makeSnapshot(1, true)
     }
 
     private static func selectedDays(
@@ -2876,24 +3064,32 @@ private enum ProductivityDashboardCalculator {
         on day: Date,
         secondsByClassification: inout [TrackedTimeClassification: TimeInterval],
         categoriesByClassification: inout [TrackedTimeClassification: [String: TimeInterval]],
-        dailyCategories: inout [TrackedTimeClassification: [Date: [String: TimeInterval]]]
+        dailyCategories: inout [TrackedTimeClassification: [Date: [String: TimeInterval]]],
+        secondsByCategory: inout [String: TimeInterval],
+        dailyCategorySeconds: inout [Date: [String: TimeInterval]]
     ) {
         guard seconds > 0 else { return }
         secondsByClassification[classification, default: 0] += seconds
+        secondsByCategory[category, default: 0] += seconds
         var classificationCategories = categoriesByClassification[classification] ?? [:]
         classificationCategories[category, default: 0] += seconds
         categoriesByClassification[classification] = classificationCategories
 
-        var classificationDays = dailyCategories[classification] ?? [:]
-        var dayCategories = classificationDays[day] ?? [:]
+        var dayCategories = dailyCategorySeconds[day] ?? [:]
         dayCategories[category, default: 0] += seconds
-        classificationDays[day] = dayCategories
+        dailyCategorySeconds[day] = dayCategories
+
+        var classificationDays = dailyCategories[classification] ?? [:]
+        var classificationDayCategories = classificationDays[day] ?? [:]
+        classificationDayCategories[category, default: 0] += seconds
+        classificationDays[day] = classificationDayCategories
         dailyCategories[classification] = classificationDays
     }
 }
 
 struct TrackerDashboardView: View {
     @ObservedObject var store: TimerStore
+    @ObservedObject private var dashboardAggregation = DashboardAggregationStore.shared
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
@@ -2906,6 +3102,36 @@ struct TrackerDashboardView: View {
     @State private var selectedTimelineItemIDs = Set<String>()
     @State private var timelineItemsPendingDeletion = Set<String>()
     @State private var isTimelineDeleteConfirmationPresented = false
+    @State private var visibleTimelineItemCount = 10
+
+    private var dashboardRequest: ProductivityDashboardRequest {
+        ProductivityDashboardRequest(
+            period: period,
+            customStart: customStart,
+            customEnd: customEnd,
+            sessions: allSessions,
+            now: now
+        )
+    }
+
+    private var dashboardRangeKey: DashboardAggregationRangeKey {
+        DashboardAggregationRangeKey(
+            period: period,
+            customStart: customStart,
+            customEnd: customEnd,
+            now: period == .custom && store.activeSession?.isPaused != false
+                ? .distantPast
+                : now
+        )
+    }
+
+    private var dashboardSnapshot: ProductivityDashboardSnapshot? {
+        guard let snapshot = dashboardAggregation.snapshot,
+              snapshot.request.rangeKey == dashboardRangeKey else {
+            return nil
+        }
+        return snapshot
+    }
 
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
@@ -2924,58 +3150,58 @@ struct TrackerDashboardView: View {
         }
     }
 
-    private var categoryTotals: [CategoryTotal] {
-        let sessions = allSessions
-        let days = selectedDays
-        var secondsByCategory: [String: TimeInterval] = [:]
-        for session in sessions {
-            for day in days {
-                let seconds = TrackerCalendar.seconds(for: session, in: day, now: now)
-                if seconds > 0 {
-                    secondsByCategory[session.category, default: 0] += seconds
-                }
+    private var timelineItemCount: Int {
+        guard let snapshot = dashboardSnapshot else { return 0 }
+        return snapshot.timelineItemsByDay.values.reduce(0) { count, items in
+            count + items.reduce(0) { itemCount, item in
+                let matchesCategory = selectedCategoryID == nil ||
+                    item.session.category == selectedCategoryID
+                let isPendingDeletion = store.pendingIntervalDeletionKeys.contains(item.deletionKey)
+                return itemCount + (matchesCategory && !isPendingDeletion ? 1 : 0)
             }
         }
+    }
 
-        return secondsByCategory.map { category, seconds in
-            CategoryTotal(category: category, seconds: seconds)
+    private var visibleTimelineSections: [TimelineDaySection] {
+        let shouldLimit = selectedDays.count > 1
+        var remaining = shouldLimit ? visibleTimelineItemCount : Int.max
+        var sections: [TimelineDaySection] = []
+        for day in selectedDays.reversed() {
+            let items = timelineItems(for: day)
+            guard !items.isEmpty else { continue }
+            let visibleItems = Array(items.prefix(remaining))
+            sections.append(TimelineDaySection(day: day, items: visibleItems))
+            if shouldLimit {
+                remaining -= visibleItems.count
+                if remaining == 0 { break }
+            }
         }
-        .sorted { $0.seconds > $1.seconds }
+        return sections
+    }
+
+    private var timelineMoreItemCount: Int {
+        guard selectedDays.count > 1 else { return 0 }
+        return min(10, max(0, timelineItemCount - visibleTimelineItemCount))
+    }
+
+    private var categoryTotals: [CategoryTotal] {
+        dashboardSnapshot?.categoryTotals ?? []
     }
 
     private var dailyTotals: [DayTotal] {
-        let sessions = allSessions
-        return selectedDays.map { day in
-            let seconds = sessions.reduce(0.0) {
-                $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
-            }
-            return DayTotal(day: day, seconds: seconds)
-        }
+        dashboardSnapshot?.dailyTotals ?? []
     }
 
     private var dailyActivityTotals: [DayTotal] {
-        let sessions = selectedCategorySessions
-        return selectedDays.compactMap { day in
-            let seconds = sessions.reduce(0.0) {
-                $0 + TrackerCalendar.seconds(for: $1, in: day, now: now)
-            }
-            return seconds > 0
-                ? DayTotal(
-                    day: day,
-                    seconds: seconds,
-                    dominantCategory: dominantActivityCategory(on: day)
-                )
-                : nil
-        }
-    }
-
-    private func dominantActivityCategory(on day: DateInterval) -> String? {
-        dominantCategoryForDay(in: allSessions, on: day, now: now)
+        guard let snapshot = dashboardSnapshot else { return [] }
+        guard let selectedCategoryID else { return snapshot.dailyActivityTotals }
+        return snapshot.dailyTotalsByCategory[selectedCategoryID] ?? []
     }
 
     private var selectedCategorySessions: [TrackedSession] {
-        guard let selectedCategoryID else { return allSessions }
-        return allSessions.filter { $0.category == selectedCategoryID }
+        let sessions = dashboardSnapshot?.sessionsInRange ?? []
+        guard let selectedCategoryID else { return sessions }
+        return sessions.filter { $0.category == selectedCategoryID }
     }
 
     private var dailyChartFullRange: DateInterval? {
@@ -2984,13 +3210,7 @@ struct TrackerDashboardView: View {
     }
 
     private var filteredSessions: [TrackedSession] {
-        allSessions
-            .filter { session in
-                selectedDays.contains { day in
-                    TrackerCalendar.seconds(for: session, in: day, now: now) > 0
-                }
-            }
-            .sorted { $0.startedAt > $1.startedAt }
+        dashboardSnapshot?.sessionsInRange ?? []
     }
 
     private var filteredTimelineSessions: [TrackedSession] {
@@ -3000,7 +3220,7 @@ struct TrackerDashboardView: View {
     }
 
     private var totalSeconds: TimeInterval {
-        dailyTotals.reduce(0) { $0 + $1.seconds }
+        dashboardSnapshot?.totalSeconds ?? 0
     }
 
     private var averageTrackedSeconds: TimeInterval {
@@ -3009,10 +3229,14 @@ struct TrackerDashboardView: View {
     }
 
     private var allSessions: [TrackedSession] {
-        guard let activeSession = store.activeSession else {
-            return store.sessionsForDisplay
+        let currentSessions: [TrackedSession]
+        if let activeSession = store.activeSession {
+            currentSessions = store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+        } else {
+            currentSessions = store.sessionsForDisplay
         }
-        return store.sessionsForDisplay.filter { $0.id != activeSession.id } + [activeSession]
+        var seenIDs = Set<String>()
+        return currentSessions.filter { seenIDs.insert($0.id).inserted }
     }
 
     private var periodSeconds: TimeInterval {
@@ -3055,22 +3279,35 @@ struct TrackerDashboardView: View {
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
-                    metricRow("Tracked time", value: TrackerCalendar.formatDuration(totalSeconds))
+                    metricRow(
+                        "Tracked time",
+                        value: dashboardSnapshot == nil
+                            ? "Calculating..."
+                            : TrackerCalendar.formatDuration(totalSeconds)
+                    )
                     metricRow(
                         "Average tracked time",
-                        value: TrackerCalendar.formatDuration(averageTrackedSeconds)
+                        value: dashboardSnapshot == nil
+                            ? "Calculating..."
+                            : TrackerCalendar.formatDuration(averageTrackedSeconds)
                     )
-                    metricRow("Total time", value: TrackerCalendar.formatDuration(periodSeconds))
-                    metricRow("Sessions in range", value: "\(filteredSessions.count)")
+                    metricRow(
+                        "Total time",
+                        value: TrackerCalendar.formatDuration(periodSeconds)
+                    )
+                    metricRow(
+                        "Sessions in range",
+                        value: dashboardSnapshot == nil
+                            ? "Calculating..."
+                            : "\(filteredSessions.count)"
+                    )
                 } header: {
                     TrackerSectionHeader(title: "Summary")
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
-                    if categoryTotals.isEmpty {
-                        TrackerEmptyState(title: "No tracked time", symbol: "no-tracked-time", description: "Start a timer to see your category breakdown.")
-                    } else {
+                    if let dashboardSnapshot, !categoryTotals.isEmpty {
                         categoryChart
                         ForEach(ProgressiveRowItem.indexed(categoryTotals)) { row in
                             let item = row.item
@@ -3098,6 +3335,18 @@ struct TrackerDashboardView: View {
                             .buttonStyle(.plain)
                             .progressiveRowAppearance(index: row.index)
                         }
+                        if !dashboardSnapshot.isComplete {
+                            ProgressView(value: dashboardSnapshot.progress) {
+                                Text("Loading category totals…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else if dashboardSnapshot?.isComplete == true {
+                        TrackerEmptyState(title: "No tracked time", symbol: "no-tracked-time", description: "Start a timer to see your category breakdown.")
+                    } else {
+                        ProgressView("Calculating time by category…")
+                            .frame(maxWidth: .infinity)
                     }
                 } header: {
                     TrackerSectionHeader(title: "Time by category")
@@ -3129,26 +3378,39 @@ struct TrackerDashboardView: View {
 
                 Section {
                     if filteredTimelineSessions.isEmpty {
-                        TrackerEmptyState(title: "No activity", symbol: "clock", description: "There are no sessions in this date range.")
+                        if dashboardSnapshot?.isComplete == true {
+                            TrackerEmptyState(title: "No activity", symbol: "clock", description: "There are no sessions in this date range.")
+                        } else {
+                            ProgressView("Loading activity…")
+                                .frame(maxWidth: .infinity)
+                        }
                     } else {
-                        ForEach(selectedDays.indices.reversed(), id: \.self) { reversedIndex in
-                            let day = selectedDays[reversedIndex]
-                            let rowIndex = selectedDays.count - reversedIndex - 1
-                            let items = timelineItems(for: day)
-                            if !items.isEmpty {
-                                HStack {
-                                    Text(TrackerCalendar.formatDay(day.start))
-                                        .font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                }
-                                .foregroundStyle(.secondary)
-                                .progressiveRowAppearance(index: rowIndex)
-                                ForEach(ProgressiveRowItem.indexed(items)) { row in
-                                    let item = row.item
-                                    timelineRow(item)
-                                        .progressiveRowAppearance(index: row.index)
-                                }
+                        ForEach(ProgressiveRowItem.indexed(visibleTimelineSections)) { sectionRow in
+                            let section = sectionRow.item
+                            HStack {
+                                Text(TrackerCalendar.formatDay(section.day.start))
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
                             }
+                            .foregroundStyle(.secondary)
+                            .progressiveRowAppearance(index: sectionRow.index)
+                            ForEach(ProgressiveRowItem.indexed(section.items)) { row in
+                                let item = row.item
+                                timelineRow(item)
+                                    .progressiveRowAppearance(index: row.index)
+                            }
+                        }
+                        if timelineMoreItemCount > 0 {
+                            Button(action: showMoreTimelineItems) {
+                                Text("Show \(timelineMoreItemCount) more")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .foregroundStyle(TrackerTheme.accent)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .id("time-timeline-show-more")
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                         }
                     }
                 } header: {
@@ -3215,6 +3477,9 @@ struct TrackerDashboardView: View {
                 }
             }
             .refreshable { await store.synchronize() }
+            .task(id: dashboardRequest) {
+                dashboardAggregation.load(dashboardRequest)
+            }
             .task(id: store.activeSession?.isPaused) {
                 await updateClockWhileTimerRuns()
             }
@@ -3250,27 +3515,34 @@ struct TrackerDashboardView: View {
             }
             .onChange(of: period) { _ in
                 selectedCategoryID = nil
+                visibleTimelineItemCount = 10
                 cancelTimelineSelection()
             }
             .onChange(of: customStart) { _ in
                 selectedCategoryID = nil
+                visibleTimelineItemCount = 10
                 cancelTimelineSelection()
             }
             .onChange(of: customEnd) { _ in
                 selectedCategoryID = nil
+                visibleTimelineItemCount = 10
                 cancelTimelineSelection()
             }
             .onChange(of: selectedCategoryID) { _ in
+                visibleTimelineItemCount = 10
                 cancelTimelineSelection()
             }
             .onChange(of: categoryTotals.map(\.category)) { categoryIDs in
+                guard dashboardSnapshot?.isComplete == true else { return }
                 if let selectedCategoryID, !categoryIDs.contains(selectedCategoryID) {
                     self.selectedCategoryID = nil
                 }
             }
-            .onChange(of: allSessions.map(\.id)) { sessionIDs in
-                let visibleItemIDs = Set(selectedDays.flatMap { timelineItems(for: $0).map(\.id) })
-                selectedTimelineItemIDs.formIntersection(visibleItemIDs)
+            .onChange(of: allSessions.map(\.id)) { _ in
+                let visibleSessionIDs = Set(filteredSessions.map(\.id))
+                selectedTimelineItemIDs = Set(selectedTimelineItemIDs.filter { itemID in
+                    visibleSessionIDs.contains { itemID.hasPrefix("\($0)-") }
+                })
                 if selectedTimelineItemIDs.isEmpty {
                     isSelectingTimelineSessions = false
                 }
@@ -3360,12 +3632,11 @@ struct TrackerDashboardView: View {
     }
 
     private func timelineItems(for day: DateInterval) -> [TimelineItem] {
-        filteredTimelineSessions
-            .flatMap { session in
-                TrackerCalendar.intervals(for: session, in: day, now: now)
-                    .map { TimelineItem(session: session, interval: $0) }
+        (dashboardSnapshot?.timelineItemsByDay[day.start] ?? [])
+            .filter {
+                (selectedCategoryID == nil || $0.session.category == selectedCategoryID) &&
+                    !store.pendingIntervalDeletionKeys.contains($0.deletionKey)
             }
-            .filter { !store.pendingIntervalDeletionKeys.contains($0.deletionKey) }
             .sorted { $0.interval.start < $1.interval.start }
     }
 
@@ -3478,6 +3749,15 @@ struct TrackerDashboardView: View {
         isSelectingTimelineSessions = false
     }
 
+    private func showMoreTimelineItems() {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            visibleTimelineItemCount = min(
+                visibleTimelineItemCount + 10,
+                timelineItemCount
+            )
+        }
+    }
+
     private func deletePendingTimelineSessions() {
         let intervals = selectedDays.flatMap { timelineItems(for: $0) }
             .filter { timelineItemsPendingDeletion.contains($0.id) }
@@ -3511,6 +3791,7 @@ struct TrackerDashboardView: View {
 
 private struct ProductivityDashboardView: View {
     @ObservedObject var store: TimerStore
+    @ObservedObject private var dashboardAggregation = DashboardAggregationStore.shared
     @Binding var period: DashboardPeriod
     @Binding var customStart: Date
     @Binding var customEnd: Date
@@ -3521,9 +3802,6 @@ private struct ProductivityDashboardView: View {
     @State private var selectedDetailDestination: ProductivityDetailDestination?
     @State private var isDetailPresented = false
     @State private var isDailyChartDetailPresented = false
-    @State private var selectedProductivityDay: DayTotal?
-    @State private var isProductivityDayDetailPresented = false
-    @State private var productivitySnapshot: ProductivityDashboardSnapshot?
 
     private var allSessions: [TrackedSession] {
         let currentSessions: [TrackedSession]
@@ -3544,10 +3822,9 @@ private struct ProductivityDashboardView: View {
             sessions: allSessions,
             now: now
         )
-        let snapshot = productivitySnapshot.flatMap { cachedSnapshot in
-            cachedSnapshot.request == request ? cachedSnapshot : nil
+        let snapshot = dashboardAggregation.snapshot.flatMap { cachedSnapshot in
+            cachedSnapshot.request.rangeKey == request.rangeKey ? cachedSnapshot : nil
         }
-        let sessions = request.sessions
         let days = snapshot?.days ?? []
         let classificationTotals = snapshot?.classificationTotals ?? []
         let distributionSlices = classificationTotals
@@ -3574,11 +3851,9 @@ private struct ProductivityDashboardView: View {
             of: distributionDenominator
         )
         let dailyChartClassification = selectedClassificationTotal?.classification ?? .productive
-        let dailyChartSessions = snapshot == nil
-            ? []
-            : sessions.filter {
-                TrackedTimeClassification.forCategory($0.category) == dailyChartClassification
-            }
+        let dailyChartSessions = snapshot?.sessionsInRange.filter {
+            TrackedTimeClassification.forCategory($0.category) == dailyChartClassification
+        } ?? []
         let dailyChartTotals =
             snapshot?.dailyTotalsByClassification[dailyChartClassification] ?? []
         let dailyChartFullRange: DateInterval? = {
@@ -3656,12 +3931,18 @@ private struct ProductivityDashboardView: View {
                     if snapshot == nil {
                         ProgressView("Calculating productivity...")
                             .frame(maxWidth: .infinity)
-                    } else if distributionDenominator <= 0 {
+                    } else if distributionDenominator <= 0, snapshot?.isComplete == true {
                         TrackerEmptyState(
                             title: "No productive time",
                             symbol: "no-tracked-time",
                             description: "Your productive-time breakdown will appear here when activities are recorded."
                         )
+                    } else if distributionDenominator <= 0 {
+                        ProgressView(value: snapshot?.progress ?? 0) {
+                            Text("Loading productivity totals…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     } else {
                         if let selectedDistributionSlice {
                             HStack(spacing: 16) {
@@ -3692,6 +3973,14 @@ private struct ProductivityDashboardView: View {
                             .progressiveRowAppearance(index: row.index)
                     }
 
+                    if let snapshot, !snapshot.isComplete, distributionDenominator > 0 {
+                        ProgressView(value: snapshot.progress) {
+                            Text("Loading productivity totals…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     if let selectedClassificationTotal {
                         Divider()
                             .padding(.vertical, 2)
@@ -3704,7 +3993,7 @@ private struct ProductivityDashboardView: View {
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
-                if snapshot == nil {
+                if snapshot == nil || (dailyChartTotals.isEmpty && snapshot?.isComplete != true) {
                     ProgressView("Preparing daily chart...")
                         .frame(maxWidth: .infinity)
                 } else if dailyChartTotals.isEmpty {
@@ -3715,24 +4004,6 @@ private struct ProductivityDashboardView: View {
                             "Daily \(dailyChartClassification.rawValue.lowercased()) activity will appear here when recorded."
                     )
                 } else {
-                    if let dailyChartFullRange {
-                        DailyTimeChartView(
-                            totals: dailyChartTotals,
-                            fullRange: dailyChartFullRange,
-                            chartHeight: 190,
-                            barColor: nil,
-                            onSelectDay: { date in
-                                guard let day = dailyChartTotals.first(where: {
-                                    TrackerCalendar.calendar.isDate(
-                                        $0.day.start,
-                                        inSameDayAs: date
-                                    )
-                                }) else { return }
-                                selectedProductivityDay = day
-                                isProductivityDayDetailPresented = true
-                            }
-                        )
-                    }
                     Button {
                         isDailyChartDetailPresented = true
                     } label: {
@@ -3862,30 +4133,10 @@ private struct ProductivityDashboardView: View {
                 )
             }
         }
-        .navigationDestination(isPresented: $isProductivityDayDetailPresented) {
-            if let selectedProductivityDay {
-                DailyTimeDetailView(
-                    store: store,
-                    day: selectedProductivityDay.day,
-                    sessions: dailyChartSessions,
-                    now: now,
-                    summaryLabel: "\(dailyChartClassification.rawValue) time",
-                    continuationNamespace: continuationNamespace
-                )
-            }
-        }
         .environment(\.calendar, TrackerCalendar.calendar)
         .environment(\.timeZone, TrackerCalendar.calendar.timeZone)
         .task(id: request) {
-            let worker = Task.detached(priority: .userInitiated) {
-                await ProductivityDashboardCalculator.makeSnapshot(for: request)
-            }
-            let result = await withTaskCancellationHandler(
-                operation: { await worker.value },
-                onCancel: { worker.cancel() }
-            )
-            guard !Task.isCancelled, let result else { return }
-            productivitySnapshot = result
+            dashboardAggregation.load(request)
         }
         .task(id: store.activeSession?.isPaused) {
             await updateClockWhileTimerRuns()
@@ -4941,10 +5192,13 @@ struct SleepTrackerView: View {
     }
 
     private var sleepHistoryEntries: [SleepEntry] {
-        sleepEntries.filter { entry in
-            selectedDays.contains { $0.contains(entry.wakeUp) }
+        guard let firstDay = selectedDays.first,
+              let lastDay = selectedDays.last else {
+            return []
         }
-        .sorted { $0.wakeUp > $1.wakeUp }
+        return sleepEntries
+            .filter { $0.wakeUp >= firstDay.start && $0.wakeUp < lastDay.end }
+            .sorted { $0.wakeUp > $1.wakeUp }
     }
 
     private var sleepDays: [SleepDay] {

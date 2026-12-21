@@ -14,11 +14,11 @@ assert.match(source, /UITableViewHeaderFooterView\.appearance\(\)\.backgroundCol
 assert.match(source, /UICollectionView\.appearance\(\)\.backgroundColor = \.black/);
 assert.match(
   source,
-  /UICollectionView\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+  /UICollectionView\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.clear/
 );
 assert.match(
   source,
-  /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+  /UICollectionViewCell\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self\]\s*\)\.backgroundColor = \.clear/
 );
 assert.doesNotMatch(source, /UICollectionViewCell\.appearance\(\)\.backgroundColor = \.black/);
 assert.doesNotMatch(
@@ -27,7 +27,7 @@ assert.doesNotMatch(
 );
 assert.match(
   source,
-  /if #available\(iOS 16\.0, \*\) \{\s*UICalendarView\.appearance\(\)\.backgroundColor = \.tertiarySystemGroupedBackground/
+  /if #available\(iOS 16\.0, \*\) \{\s*UICalendarView\.appearance\(\)\.backgroundColor = \.clear/
 );
 assert.match(
   source,
@@ -35,7 +35,19 @@ assert.match(
 );
 assert.match(
   source,
+  /UICollectionReusableView\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self, UICollectionView\.self\]\s*\)\.backgroundColor = \.clear/
+);
+assert.match(
+  source,
   /UICollectionViewListCell\.appearance\(\s*whenContainedInInstancesOf: \[UICollectionView\.self\]\s*\)\.backgroundColor = \.black/
+);
+assert.match(
+  source,
+  /UICollectionViewListCell\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self, UICollectionView\.self\]\s*\)\.backgroundColor = \.clear/
+);
+assert.match(
+  source,
+  /UIVisualEffectView\.appearance\(\s*whenContainedInInstancesOf: \[UIDatePicker\.self, UICollectionView\.self\]\s*\)\.backgroundColor = \.clear/
 );
 assert.match(source, /struct ListSurfaceResolver: UIViewRepresentable/);
 assert.match(
@@ -45,7 +57,7 @@ assert.match(
 assert.match(source, /view is UIDatePicker \|\| view is UICalendarView/);
 assert.match(
   source,
-  /let surfaceColor: UIColor = isInsideDatePicker\s*\? \.tertiarySystemGroupedBackground\s*:\s*\.black/
+  /let surfaceColor: UIColor = isInsideDatePicker\s*\? \.clear\s*:\s*\.black/
 );
 assert.match(source, /tableCell\.backgroundConfiguration = \.clear\(\)/);
 assert.match(source, /collectionCell\.backgroundConfiguration = \.clear\(\)/);

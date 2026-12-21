@@ -6,11 +6,19 @@ import UIKit
 struct PersonalTimeTrackerApp: App {
     init() {
         configureListSurfaces()
+        configureNavigationTitleAppearance()
         GIDSignIn.sharedInstance.configuration = GIDConfiguration(
             clientID: GoogleOAuthConfiguration.iosClientID,
             serverClientID: GoogleOAuthConfiguration.webClientID
         )
         TimerAlarmService.shared.configure()
+    }
+
+    private func configureNavigationTitleAppearance() {
+        let largeTitleFont = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(
+            for: UIFont.systemFont(ofSize: 40.8, weight: .bold)
+        )
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: largeTitleFont]
     }
 
     private func configureListSurfaces() {
@@ -20,28 +28,28 @@ struct PersonalTimeTrackerApp: App {
         UICollectionView.appearance().backgroundColor = .black
         UICollectionView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self]
-        ).backgroundColor = .tertiarySystemGroupedBackground
+        ).backgroundColor = .clear
         UICollectionViewCell.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self]
-        ).backgroundColor = .tertiarySystemGroupedBackground
+        ).backgroundColor = .clear
         if #available(iOS 16.0, *) {
-            UICalendarView.appearance().backgroundColor = .tertiarySystemGroupedBackground
+            UICalendarView.appearance().backgroundColor = .clear
         }
         UICollectionReusableView.appearance(
             whenContainedInInstancesOf: [UICollectionView.self]
         ).backgroundColor = .black
         UICollectionReusableView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
-        ).backgroundColor = .tertiarySystemGroupedBackground
+        ).backgroundColor = .clear
         UICollectionViewListCell.appearance(
             whenContainedInInstancesOf: [UICollectionView.self]
         ).backgroundColor = .black
         UICollectionViewListCell.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
-        ).backgroundColor = .tertiarySystemGroupedBackground
+        ).backgroundColor = .clear
         UIVisualEffectView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
-        ).backgroundColor = .tertiarySystemGroupedBackground
+        ).backgroundColor = .clear
         UIVisualEffectView.appearance(
             whenContainedInInstancesOf: [UITableView.self]
         ).backgroundColor = .black
@@ -85,7 +93,7 @@ struct PersonalTimeTrackerApp: App {
             let isDatePicker = view is UIDatePicker || view is UICalendarView
             let isInsideDatePicker = insideDatePicker || isDatePicker
             let surfaceColor: UIColor = isInsideDatePicker
-                ? .tertiarySystemGroupedBackground
+                ? .clear
                 : .black
             let isCollection = view is UICollectionView || view is UITableView
             if isCollection {
