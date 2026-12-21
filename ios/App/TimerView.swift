@@ -1024,6 +1024,13 @@ struct TimerView: View {
                     .trackerListSectionBackground(TrackerTheme.surface)
                 }
                 Section {
+                    Text("Recent sessions")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                        .listRowBackground(TrackerTheme.surface)
+                        .listRowSeparator(.hidden)
                     if recentSessions.isEmpty {
                         Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
@@ -1140,11 +1147,6 @@ struct TimerView: View {
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     }
-                } header: {
-                    TrackerSectionHeader(
-                        title: "Recent sessions",
-                        backgroundColor: TrackerTheme.surface
-                    )
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
                 if let nextOffset = store.sessionHistoryNextOffset {

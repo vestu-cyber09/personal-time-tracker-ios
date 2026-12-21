@@ -18,25 +18,21 @@ const sharedSource = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'ProgressiveRowAppearance.swift'),
   'utf8'
 );
-const recentSessionsTitle = timerSource.indexOf('title: "Recent sessions",');
-const recentSessionsHeaderStart = timerSource.lastIndexOf(
-  'TrackerSectionHeader(',
-  recentSessionsTitle
-);
-const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsHeaderStart);
+const recentSessionsTitle = timerSource.indexOf('Text("Recent sessions")');
+const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsTitle);
 const recentSessionsEnd = timerSource.indexOf(
   '.trackerListSectionBackground(TrackerTheme.surface)',
-  recentSessionsHeaderStart
+  recentSessionsTitle
 );
 const recentSessionsSource = timerSource.slice(recentSessionsStart, recentSessionsEnd);
 
 assert.ok(recentSessionsStart >= 0);
-assert.ok(recentSessionsHeaderStart > recentSessionsStart);
 assert.ok(recentSessionsEnd > recentSessionsStart);
 assert.match(
   recentSessionsSource,
-  /TrackerSectionHeader\(\s*title: "Recent sessions",\s*backgroundColor: TrackerTheme\.surface\s*\)/
+  /Text\("Recent sessions"\)\s*\.font\(\.title3\.weight\(\.semibold\)\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)\s*\.listRowSeparator\(\.hidden\)/
 );
+assert.doesNotMatch(recentSessionsSource, /\}\s*header\s*:/);
 assert.match(
   sharedSource,
   /struct TrackerSectionHeader: View[\s\S]*?var backgroundColor: Color = TrackerTheme\.surface[\s\S]*?\.background \{\s*backgroundColor\.ignoresSafeArea\(edges: \.horizontal\)\s*\}[\s\S]*?\.listRowBackground\(backgroundColor\)/
@@ -51,7 +47,6 @@ assert.match(deletedSource, /TrackerSectionHeader\(title: "Deleted sessions"\)/)
 for (const source of [timerSource, dashboardSource, deletedSource]) {
   assert.doesNotMatch(source, /\bSection\(\s*(?:"|[A-Za-z])/);
 }
-assert.match(recentSessionsSource, /backgroundColor: TrackerTheme\.surface/);
 assert.match(dashboardSource, /backgroundColor: Color = TrackerTheme\.metricCardSurface/);
 assert.match(
   dashboardSource,
