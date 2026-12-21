@@ -1347,8 +1347,8 @@ struct SessionSummarySheet: View {
         .presentationDragIndicator(.visible)
         .sheet(item: $interruptionSession) { editingSession in
             InterruptionDurationEditor(
-                session: editingSession,
-                store: store
+                store: store,
+                session: editingSession
             ) { seconds in
                 interruptionOverrides[editingSession.id] = seconds
             }
@@ -3544,12 +3544,8 @@ private struct ProductivityDashboardView: View {
             sessions: allSessions,
             now: now
         )
-        let snapshot: ProductivityDashboardSnapshot?
-        if let productivitySnapshot,
-           productivitySnapshot.request == request {
-            snapshot = productivitySnapshot
-        } else {
-            snapshot = nil
+        let snapshot = productivitySnapshot.flatMap { cachedSnapshot in
+            cachedSnapshot.request == request ? cachedSnapshot : nil
         }
         let sessions = request.sessions
         let days = snapshot?.days ?? []

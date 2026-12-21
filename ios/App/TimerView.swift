@@ -421,6 +421,7 @@ struct TimerView: View {
     @State private var dashboardPeriod = DashboardPeriod.today
     @State private var dashboardCustomStart = Date()
     @State private var dashboardCustomEnd = Date()
+    @Namespace private var sessionContinuationNamespace
     @FocusState private var isActivityFieldFocused: Bool
     @FocusState private var isDetailsFieldFocused: Bool
 
@@ -1629,11 +1630,11 @@ struct TimerView: View {
         @Binding var seconds: Int
         var maximumDurationSeconds: Int? = nil
 
-        fileprivate func makeCoordinator() -> Coordinator {
+        func makeCoordinator() -> Coordinator {
             Coordinator(self)
         }
 
-        fileprivate func makeUIView(context: Context) -> UIPickerView {
+        func makeUIView(context: Context) -> UIPickerView {
             let picker = UIPickerView()
             picker.dataSource = context.coordinator
             picker.delegate = context.coordinator
@@ -1647,7 +1648,7 @@ struct TimerView: View {
             return picker
         }
 
-        fileprivate func updateUIView(_ picker: UIPickerView, context: Context) {
+        func updateUIView(_ picker: UIPickerView, context: Context) {
             context.coordinator.parent = self
             let width = picker.bounds.width
             let widthChanged = abs(width - context.coordinator.lastKnownWidth) > 0.5
@@ -1663,7 +1664,7 @@ struct TimerView: View {
             }
         }
 
-        fileprivate func sizeThatFits(
+        func sizeThatFits(
             _ proposal: ProposedViewSize,
             uiView: UIPickerView,
             context: Context
