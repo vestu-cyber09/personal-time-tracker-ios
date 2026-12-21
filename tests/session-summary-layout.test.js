@@ -34,6 +34,14 @@ assert.match(taskMetricsSection.slice(taskEstimateRowStart), /Text\(differenceVa
 const sessionCardStart = source.indexOf('private func sessionCard(');
 const sessionCardEnd = source.indexOf('private func summaryDuration', sessionCardStart);
 const sessionCardSource = source.slice(sessionCardStart, sessionCardEnd);
+assert.match(source, /@ScaledMetric\(relativeTo: \.subheadline\)\s+private var sessionTitleFontSize = 18/);
+assert.match(
+  sessionCardSource,
+  /\.font\(\.system\(size: sessionTitleFontSize, weight: \.semibold\)\)/
+);
+assert.match(sessionCardSource, /if session\.endedAt != nil \{\s*Button/);
+assert.match(source, /TimerView\.DurationWheel\([\s\S]*maximumDurationSeconds: maximumDurationSeconds/);
+assert.match(source, /store\.updateSessionInterruption\(\s*session,\s*seconds: selectedDurationSeconds/);
 const sessionMetricCardStart = source.indexOf('struct SessionMetricCard: View');
 const sessionMetricCardEnd = source.indexOf('enum DashboardPeriod', sessionMetricCardStart);
 const sessionMetricCardSource = source.slice(sessionMetricCardStart, sessionMetricCardEnd);

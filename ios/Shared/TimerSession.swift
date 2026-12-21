@@ -34,7 +34,7 @@ enum ActivityCategory: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-enum SessionTimerMode: String, CaseIterable, Codable, Identifiable {
+enum SessionTimerMode: String, CaseIterable, Codable, Identifiable, Sendable {
     case stopwatch
     case timer
 
@@ -215,7 +215,7 @@ enum TimerTaskEstimate {
     }
 }
 
-struct TrackedSession: Codable, Identifiable, Equatable {
+struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let taskID: String
     let activity: String
@@ -233,6 +233,8 @@ struct TrackedSession: Codable, Identifiable, Equatable {
     var lastResumedAt: Date?
     var pausedAt: Date?
     var segments: [TrackedSegment]
+    var interruptionOverrideSeconds: Int?
+    var actualWorkOverrideSeconds: TimeInterval?
 
     var isPaused: Bool { pausedAt != nil }
     var taskIdentifier: String { taskID }
@@ -263,7 +265,9 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         elapsedBeforePause: TimeInterval = 0,
         lastResumedAt: Date? = nil,
         pausedAt: Date? = nil,
-        segments: [TrackedSegment] = []
+        segments: [TrackedSegment] = [],
+        interruptionOverrideSeconds: Int? = nil,
+        actualWorkOverrideSeconds: TimeInterval? = nil
     ) {
         self.id = id
         self.taskID = taskID ?? id
@@ -287,9 +291,15 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         self.lastResumedAt = lastResumedAt
         self.pausedAt = pausedAt
         self.segments = segments
+        self.interruptionOverrideSeconds = interruptionOverrideSeconds
+        self.actualWorkOverrideSeconds = actualWorkOverrideSeconds
     }
 
     func elapsed(at date: Date) -> TimeInterval {
+        if let interruptionOverrideSeconds, endedAt != nil {
+            return max(0, actualWorkOverrideSeconds ??
+                (totalElapsed(at: date) - TimeInterval(max(0, interruptionOverrideSeconds))))
+        }
         if !segments.isEmpty {
             return segments.reduce(0) { total, segment in
                 let end = segment.endedAt ?? date
@@ -306,14 +316,35 @@ struct TrackedSession: Codable, Identifiable, Equatable {
     }
 
     func interruption(at date: Date) -> TimeInterval {
-        max(0, totalElapsed(at: date) - elapsed(at: date))
+        if let interruptionOverrideSeconds, endedAt != nil {
+            return min(
+                totalElapsed(at: date),
+                TimeInterval(max(0, interruptionOverrideSeconds))
+            )
+        }
+        return max(0, totalElapsed(at: date) - elapsed(at: date))
     }
 
     func interruption(at date: Date, excluding sessions: [TrackedSession]) -> TimeInterval {
         let totalInterruption = interruption(at: date)
+        if interruptionOverrideSeconds != nil, endedAt != nil {
+            return totalInterruption
+        }
         guard totalInterruption > 0, !segments.isEmpty else {
             return totalInterruption
         }
+
+        return max(0, totalInterruption - otherActivityDuringPauses(
+            at: date,
+            excluding: sessions
+        ))
+    }
+
+    func otherActivityDuringPauses(
+        at date: Date,
+        excluding sessions: [TrackedSession]
+    ) -> TimeInterval {
+        guard !segments.isEmpty else { return 0 }
 
         let sessionEnd = min(endedAt ?? date, date)
         var cursor = startedAt
@@ -360,7 +391,7 @@ struct TrackedSession: Codable, Identifiable, Equatable {
                 return sessionIntervals
             }
 
-        let recordedDuringPauses = pausedIntervals.reduce(0.0) { total, pause in
+        return pausedIntervals.reduce(0.0) { total, pause in
             let overlaps = otherWorkIntervals.compactMap { interval -> DateInterval? in
                 let start = max(pause.start, interval.start)
                 let end = min(pause.end, interval.end)
@@ -368,7 +399,6 @@ struct TrackedSession: Codable, Identifiable, Equatable {
             }
             return total + Self.combinedDuration(of: overlaps)
         }
-        return max(0, totalInterruption - recordedDuringPauses)
     }
 
     private static func combinedDuration(of intervals: [DateInterval]) -> TimeInterval {
@@ -404,6 +434,8 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         case lastResumedAt
         case pausedAt
         case segments
+        case interruptionOverrideSeconds
+        case actualWorkOverrideSeconds
     }
 
     init(from decoder: Decoder) throws {
@@ -438,6 +470,14 @@ struct TrackedSession: Codable, Identifiable, Equatable {
         lastResumedAt = try values.decodeIfPresent(Date.self, forKey: .lastResumedAt)
         pausedAt = try values.decodeIfPresent(Date.self, forKey: .pausedAt)
         segments = try values.decodeIfPresent([TrackedSegment].self, forKey: .segments) ?? []
+        interruptionOverrideSeconds = try values.decodeIfPresent(
+            Int.self,
+            forKey: .interruptionOverrideSeconds
+        )
+        actualWorkOverrideSeconds = try values.decodeIfPresent(
+            TimeInterval.self,
+            forKey: .actualWorkOverrideSeconds
+        )
     }
 }
 
@@ -539,7 +579,7 @@ enum SleepIntervalResolver {
     }
 }
 
-struct TrackedSegment: Codable, Equatable {
+struct TrackedSegment: Codable, Equatable, Sendable {
     let startedAt: Date
     var endedAt: Date?
 }
@@ -550,6 +590,7 @@ enum TimerSyncActionType: String, Codable {
     case resume
     case stop
     case updateEstimate
+    case updateInterruption
 }
 
 struct TimerSyncAction: Codable, Identifiable {
@@ -558,6 +599,7 @@ struct TimerSyncAction: Codable, Identifiable {
     let sessionID: String
     let timestamp: Date
     var estimatedDurationSeconds: Int? = nil
+    var interruptionSeconds: Int? = nil
     var sessionSnapshot: TrackedSession? = nil
 }
 

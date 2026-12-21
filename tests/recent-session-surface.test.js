@@ -34,7 +34,7 @@ assert.ok(recentSessionsEnd > recentSessionsStart);
 assert.match(recentSessionsSource, /TrackerSectionHeader\(title: "Recent sessions"\)/);
 assert.match(
   sharedSource,
-  /struct TrackerSectionHeader: View[\s\S]*?\.background\(TrackerTheme\.surface\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/
+  /struct TrackerSectionHeader: View[\s\S]*?\.background \{\s*TrackerTheme\.surface\.ignoresSafeArea\(edges: \.horizontal\)\s*\}[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/
 );
 assert.match(
   dashboardSource,

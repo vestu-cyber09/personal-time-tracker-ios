@@ -17,6 +17,8 @@ VESTU website is not part of this project.
 - Preserve active timers locally and retry queued changes when syncing
 - Continue a completed task in a new session while keeping its stopwatch and
   task-level session metrics cumulative
+- Edit a completed session's interruption duration; total elapsed time stays
+  fixed while actual work and related Sheet metrics are recalculated
 - View time summaries, category distribution, daily totals, activity timeline,
   recent sessions, and date-range filters
 - Swipe or multi-select completed sessions or timeline intervals for deletion,
@@ -57,10 +59,14 @@ from the original session's interruption time.
 
 Continuing a completed task creates a new Session ID linked to the earlier
 sessions by a Task ID. Session details show current-session metrics, cumulative
-task metrics, and previous sessions newest first. The Apps Script adds Task ID
-both estimate-count columns, and the initial-estimate column to the Sessions
-sheet, and backfills existing rows on the next sync. Changing an estimate while
-paused increments that session's count; its first estimate is the baseline.
+task metrics, and previous sessions newest first. Tapping the interruption card
+for a completed session opens a duration picker capped at that session's total
+elapsed time. Saving keeps that total fixed and recalculates actual work,
+interruption, and estimate variance in the app and Sessions sheet. The Apps
+Script adds the Task ID, estimate-count, initial-estimate, and interruption
+override columns to the Sessions sheet and backfills existing rows on the next
+sync. Changing an estimate while paused increments that session's count; its
+first estimate is the baseline.
 The paused estimate details show spent and remaining progress, plus the change
 count and net estimate change when the original estimate is known. Older
 changed sessions without a saved baseline can show the count but not a net

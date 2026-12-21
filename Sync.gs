@@ -154,6 +154,9 @@ function doPost(event) {
     case 'updateSessionEstimate':
       result = updateSessionEstimate_(parameters[0], parameters[1]);
       break;
+    case 'updateSessionInterruption':
+      result = updateSessionInterruption_(parameters[0], parameters[1]);
+      break;
     case 'stopSession':
       result = stopSession_(parameters[0], parameters[1]);
       break;
@@ -831,6 +834,17 @@ function importCompletedSession_(payload) {
   if (wallDurationMilliseconds <= 0) {
     throw new Error('The session end time must be after its start time.');
   }
+  const interruptionOverrideSeconds = payload.interruptionOverrideSeconds === undefined ||
+      payload.interruptionOverrideSeconds === null ||
+      payload.interruptionOverrideSeconds === ''
+    ? null
+    : Number(payload.interruptionOverrideSeconds);
+  if (interruptionOverrideSeconds !== null &&
+      (!Number.isInteger(interruptionOverrideSeconds) ||
+       interruptionOverrideSeconds < 0 ||
+       interruptionOverrideSeconds > Math.floor(wallDurationMilliseconds / 1000))) {
+    throw new Error('The interruption override cannot exceed the session total duration.');
+  }
 
   const requestedDurationMinutes = payload.durationMinutes === undefined
     ? wallDurationMilliseconds / 60000
@@ -839,11 +853,18 @@ function importCompletedSession_(payload) {
     requestedDurationMinutes,
     wallDurationMilliseconds
   );
+  const requestedSegmentsDurationMinutes = payload.segmentsDurationMinutes === undefined
+    ? durationMinutes
+    : Number(payload.segmentsDurationMinutes);
+  const segmentsDurationMinutes = normalizeImportedSessionDuration_(
+    requestedSegmentsDurationMinutes,
+    wallDurationMilliseconds
+  );
   const importedSegments = validateImportedSegments_(
     payload.segments,
     startTime,
     endTime,
-    durationMinutes
+    segmentsDurationMinutes
   );
 
   const lock = LockService.getScriptLock();
@@ -868,6 +889,9 @@ function importCompletedSession_(payload) {
       if (existing.status !== 'Completed') {
         throw new Error('This session already exists as an active or paused cloud session.');
       }
+      if (sessionInterruptionOverrideSeconds_(existing) !== interruptionOverrideSeconds) {
+        throw new Error('This request ID is already associated with a different interruption.');
+      }
       syncCompletedSleepRecord_(existing);
       return toSessionObject_(existing, sessionSegmentsFor_(readSessionSegments_(segmentsSheet), sessionId));
     }
@@ -878,13 +902,70 @@ function importCompletedSession_(payload) {
         ? total + normalizeEstimateChangeCount_(record.sessionEstimateChangeCount)
         : total;
     }, sessionEstimateChangeCount);
+    let storedDurationMinutes = durationMinutes;
+    if (interruptionOverrideSeconds !== null) {
+      const importedSegmentMinutes = importedSegments.reduce(function (total, segment) {
+        return total + Math.max(
+          0,
+          segment.endTime.getTime() - segment.startTime.getTime()
+        ) / 60000;
+      }, 0);
+      const baselineSession = {
+        id: sessionId,
+        startTime: startTime.toISOString(),
+        endTime: endTime.toISOString(),
+        status: 'Completed',
+        durationMinutes: importedSegmentMinutes,
+        interruptionMinutes: Math.max(
+          0,
+          wallDurationMilliseconds / 60000 - importedSegmentMinutes
+        ),
+        interruptionOverrideSeconds: null,
+        segments: importedSegments.map(function (segment) {
+          return {
+            startTime: segment.startTime.toISOString(),
+            endTime: segment.endTime.toISOString()
+          };
+        })
+      };
+      const otherSessions = records.map(function (record) {
+        return toSessionObject_(
+          record,
+          sessionSegmentsFor_(segmentRecords, record.id)
+        );
+      });
+      otherSessions.push(baselineSession);
+      const netInterruptionMinutes = sessionInterruptionMinutes_(
+        baselineSession,
+        otherSessions
+      );
+      const otherActivityMinutes = Math.max(
+        0,
+        wallDurationMilliseconds / 60000 -
+          importedSegmentMinutes -
+          netInterruptionMinutes
+      );
+      const boundedOtherActivityMinutes = Math.min(
+        otherActivityMinutes,
+        Math.max(
+          0,
+          wallDurationMilliseconds / 60000 - interruptionOverrideSeconds / 60
+        )
+      );
+      storedDurationMinutes = Math.max(
+        0,
+        wallDurationMilliseconds / 60000 -
+          interruptionOverrideSeconds / 60 -
+          boundedOtherActivityMinutes
+      );
+    }
     sessionsSheet.appendRow([
       sessionId,
       sessionInput.activity,
       sessionInput.category,
       startTime,
       endTime,
-      durationMinutes,
+      storedDurationMinutes,
       spreadsheetDateValue_(sessionDate),
       sessionInput.estimatedDurationMinutes === null ? '' : sessionInput.estimatedDurationMinutes,
       sessionInput.timerMode,
@@ -898,7 +979,8 @@ function importCompletedSession_(payload) {
       sessionEstimateChangeCount,
       taskEstimateChangeCount,
       initialEstimatedDurationSeconds === null ? '' : initialEstimatedDurationSeconds,
-      sessionInput.details === null ? '' : sessionInput.details
+      sessionInput.details === null ? '' : sessionInput.details,
+      interruptionOverrideSeconds === null ? '' : interruptionOverrideSeconds
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -928,6 +1010,7 @@ function importCompletedSession_(payload) {
       startTime: startTime,
       endTime: endTime,
       durationMinutes: durationMinutes,
+      interruptionOverrideSeconds: interruptionOverrideSeconds,
       estimatedDurationMinutes: sessionInput.estimatedDurationMinutes,
       estimatedDurationSeconds: sessionInput.estimatedDurationSeconds,
       initialEstimatedDurationSeconds: initialEstimatedDurationSeconds,

@@ -46,7 +46,8 @@ const SESSION_HEADERS = [
   'Estimate Changes in Session',
   'Estimate Changes for Task',
   'Initial Estimated Duration in Seconds',
-  'Details'
+  'Details',
+  'Interruption Override in Seconds'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -453,6 +454,92 @@ function updateSessionEstimate_(sessionId, requestedEstimateSeconds) {
     }
     writeSessionCalculatedFormulas_(sheet, record.rowNumber, 1);
     ensureSessionEstimateChangeCounts_(sheet, sheet.getLastRow());
+    SpreadsheetApp.flush();
+    recordSessionSyncChange_(sessionId, record.status);
+
+    const updatedRecord = readSessionRecords_(sheet, segments)
+      .find(function (item) { return item.id === sessionId; });
+    return toSessionObject_(
+      updatedRecord,
+      sessionSegmentsFor_(segments, sessionId)
+    );
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSessionInterruption_(sessionId, requestedInterruptionSeconds) {
+  validateSessionId_(sessionId);
+  const interruptionSeconds = Number(requestedInterruptionSeconds);
+  if (!Number.isInteger(interruptionSeconds) || interruptionSeconds < 0) {
+    throw new Error('Interruption must be a whole number of seconds and cannot be negative.');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    const sheet = getSessionsSheet_();
+    const segmentsSheet = getSessionSegmentsSheet_();
+    backfillSessionSegments_(sheet, segmentsSheet);
+    const segments = readSessionSegments_(segmentsSheet);
+    const records = readSessionRecords_(sheet, segments);
+    const record = records.find(function (item) { return item.id === sessionId; });
+    if (!record) {
+      throw new Error('The requested session was not found.');
+    }
+    if (record.status !== 'Completed') {
+      throw new Error('Only completed sessions can have their interruption changed.');
+    }
+
+    const startTime = toValidDate_(record.startTime, 'session start time');
+    const endTime = toValidDate_(record.endTime, 'session end time');
+    const totalSeconds = Math.floor(
+      Math.max(0, endTime.getTime() - startTime.getTime()) / 1000
+    );
+    if (interruptionSeconds > totalSeconds) {
+      throw new Error('Interruption cannot exceed the session total duration.');
+    }
+
+    const previousOverride = sessionInterruptionOverrideSeconds_(record);
+    if (previousOverride === interruptionSeconds) {
+      return toSessionObject_(record, sessionSegmentsFor_(segments, sessionId));
+    }
+
+    const targetSegments = sessionSegmentsFor_(segments, sessionId);
+    const totalMinutes = totalSeconds / 60;
+    const trackedMinutes = targetSegments.length > 0
+      ? sessionElapsedMilliseconds_(targetSegments, endTime) / 60000
+      : Math.max(0, Number(record.durationMinutes) || 0);
+    const baselineSession = toSessionObject_(record, targetSegments);
+    baselineSession.interruptionOverrideSeconds = null;
+    baselineSession.durationMinutes = trackedMinutes;
+    baselineSession.interruptionMinutes = Math.max(0, totalMinutes - trackedMinutes);
+    const otherSessions = records.map(function (item) {
+      return item.id === sessionId
+        ? baselineSession
+        : toSessionObject_(item, sessionSegmentsFor_(segments, item.id));
+    });
+    const netInterruptionMinutes = sessionInterruptionMinutes_(
+      baselineSession,
+      otherSessions
+    );
+    const otherActivityMinutes = Math.max(
+      0,
+      totalMinutes - trackedMinutes - netInterruptionMinutes
+    );
+    const boundedOtherActivityMinutes = Math.min(
+      otherActivityMinutes,
+      Math.max(0, totalMinutes - interruptionSeconds / 60)
+    );
+    const actualWorkMinutes = Math.max(
+      0,
+      totalMinutes - interruptionSeconds / 60 - boundedOtherActivityMinutes
+    );
+    sheet.getRange(record.rowNumber, 6).setValue(actualWorkMinutes);
+    sheet.getRange(record.rowNumber, 6).setNumberFormat('0.00');
+    sheet.getRange(record.rowNumber, 21).setValue(interruptionSeconds);
+    writeSessionCalculatedFormulas_(sheet, record.rowNumber, 1);
     SpreadsheetApp.flush();
     recordSessionSyncChange_(sessionId, record.status);
 
@@ -874,6 +961,10 @@ function getDeletedSessions_(requestedOffset) {
       initialEstimatedDurationSeconds: values[18] === '' || values[18] === null
         ? null
         : Number(values[18]),
+      interruptionOverrideSeconds: values[20] === '' ||
+          values[20] === null || values[20] === undefined
+        ? null
+        : Number(values[20]),
       status: 'Completed',
       segments: (segmentRowsById.get(String(values[0])) || []).map(function (segment) {
         return {
@@ -1563,6 +1654,7 @@ function readSessionRecords_(sheet, sessionSegments, requestedSessionIDs) {
         sessionEstimateChangeCount: values[16],
         taskEstimateChangeCount: values[17],
         initialEstimatedDurationSeconds: values[18],
+        interruptionOverrideSeconds: values[20],
         taskId: values[15] === '' || values[15] === null || values[15] === undefined
           ? String(values[0])
           : String(values[15]),
@@ -1611,6 +1703,17 @@ function sessionStatusFrom_(record, sessionSegments) {
     : 'Active';
 }
 
+function sessionInterruptionOverrideSeconds_(session) {
+  if (!session ||
+      session.interruptionOverrideSeconds === '' ||
+      session.interruptionOverrideSeconds === null ||
+      session.interruptionOverrideSeconds === undefined) {
+    return null;
+  }
+  const seconds = Number(session.interruptionOverrideSeconds);
+  return Number.isInteger(seconds) && seconds >= 0 ? seconds : null;
+}
+
 function toSessionObject_(record, sessionSegments) {
   const startTime = toValidDate_(
     record.startTime,
@@ -1621,8 +1724,28 @@ function toSessionObject_(record, sessionSegments) {
     ? null
     : toValidDate_(record.endTime, 'end time for session ' + record.id);
   const segments = sessionSegments || [];
+  const totalElapsedMilliseconds = Math.max(
+    0,
+    (endTime || new Date()).getTime() - startTime.getTime()
+  );
+  const interruptionOverrideSeconds = sessionInterruptionOverrideSeconds_(record);
+  const boundedInterruptionOverrideSeconds = interruptionOverrideSeconds === null
+    ? null
+    : Math.min(
+      interruptionOverrideSeconds,
+      Math.floor(totalElapsedMilliseconds / 1000)
+    );
   const durationMinutes = isActive
     ? sessionElapsedMilliseconds_(segments, new Date()) / 60000
+    : boundedInterruptionOverrideSeconds !== null
+      ? Math.min(
+        Math.max(0, Number(record.durationMinutes) || 0),
+        Math.max(
+          0,
+          totalElapsedMilliseconds / 60000 -
+            boundedInterruptionOverrideSeconds / 60
+        )
+      )
     : record.durationMinutes === '' || record.durationMinutes === null
       ? null
       : Number(record.durationMinutes);
@@ -1649,10 +1772,6 @@ function toSessionObject_(record, sessionSegments) {
         ? estimatedDurationSeconds
         : null
       : Number(record.initialEstimatedDurationSeconds);
-  const totalElapsedMilliseconds = Math.max(
-    0,
-    (endTime || new Date()).getTime() - startTime.getTime()
-  );
   const date = record.date instanceof Date
     ? Utilities.formatDate(record.date, TIME_ZONE, 'yyyy-MM-dd')
     : String(record.date);
@@ -1673,8 +1792,11 @@ function toSessionObject_(record, sessionSegments) {
     taskEstimateChangeCount: normalizeEstimateChangeCount_(
       record.taskEstimateChangeCount
     ),
+    interruptionOverrideSeconds: boundedInterruptionOverrideSeconds,
     timerMode: record.timerMode === 'timer' ? 'timer' : 'stopwatch',
-    interruptionMinutes: Math.max(0, totalElapsedMilliseconds / 60000 - (durationMinutes || 0)),
+    interruptionMinutes: boundedInterruptionOverrideSeconds !== null
+      ? boundedInterruptionOverrideSeconds / 60
+      : Math.max(0, totalElapsedMilliseconds / 60000 - (durationMinutes || 0)),
     date: date,
     status: String(record.status),
     isPaused: record.status === 'Paused',
@@ -2009,6 +2131,7 @@ function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
   const formulas = [];
   for (let row = firstRow; row < firstRow + rowCount; row += 1) {
     const sessionEnd = 'IF($E' + row + '="",NOW(),$E' + row + ')';
+    const hasInterruptionOverride = '$U' + row + '<>""';
     const segmentIds = "'Session Segments'!$A$2:$A$5000";
     const segmentStarts = "'Session Segments'!$C$2:$C$5000";
     const rawSegmentEnds = "'Session Segments'!$D$2:$D$5000";
@@ -2027,11 +2150,15 @@ function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
       '=IF(OR($A' + row + '="",$D' + row + '=""),"",MAX(0,(' +
         sessionEnd + '-$D' + row + ')*1440))',
       '=IF(OR($A' + row + '="",$D' + row + '=""),"",MAX(0,' +
-        trackedMinutes + '))',
+        'IF(' + hasInterruptionOverride + ',MAX(0,$K' + row + '-$U' + row +
+        '/60-$M' + row + '),' + trackedMinutes + ')))',
       '=IF(OR($A' + row + '="",$D' + row + '=""),"",MIN(MAX(0,$K' + row +
-        '-$L' + row + '),MAX(0,' + otherActivityMinutes + ')))',
-      '=IF(OR($A' + row + '="",$D' + row + '=""),"",MAX(0,$K' + row +
-        '-$L' + row + '-$M' + row + '))',
+        '-$L' + row + '),IF(' + hasInterruptionOverride +
+        ',MIN(MAX(0,$K' + row + '-$U' + row + '/60),MAX(0,' +
+        otherActivityMinutes + ')),MAX(0,' + otherActivityMinutes + '))))',
+      '=IF(OR($A' + row + '="",$D' + row + '=""),"",IF(' +
+        hasInterruptionOverride + ',$U' + row + '/60,MAX(0,$K' + row +
+        '-$L' + row + '-$M' + row + ')))',
       '=IF(OR($A' + row + '="",AND($H' + row + '="",$J' + row + '="")),"",' +
         '$L' + row + '-IF($J' + row + '<>"",$J' + row + '/60,N($H' + row + ')))'
     ]);
@@ -3314,6 +3441,10 @@ function sessionWorkIntervals_(session, now) {
 }
 
 function sessionInterruptionMinutes_(session, allSessions) {
+  const interruptionOverrideSeconds = sessionInterruptionOverrideSeconds_(session);
+  if (interruptionOverrideSeconds !== null) {
+    return interruptionOverrideSeconds / 60;
+  }
   const now = Date.now();
   const sessionStart = new Date(session.startTime).getTime();
   const sessionEnd = session.endTime ? new Date(session.endTime).getTime() : now;
@@ -3402,6 +3533,12 @@ function sessionInterruptionMinutesForSessions_(sessions) {
 
   return prepared.map(function (item) {
     const session = item.session;
+    const interruptionOverrideSeconds = sessionInterruptionOverrideSeconds_(session);
+    if (interruptionOverrideSeconds !== null) {
+      return Object.assign({}, session, {
+        interruptionMinutes: interruptionOverrideSeconds / 60
+      });
+    }
     if (!Number.isFinite(item.start) || !Number.isFinite(item.end) ||
         item.end <= item.start || !Array.isArray(session.segments) ||
         session.segments.length === 0) {

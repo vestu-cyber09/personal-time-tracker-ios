@@ -9,7 +9,7 @@ const source = fs.readFileSync(
 
 assert.match(
   source,
-  /TimelineView\(\s*\.periodic\(\s*from: \.now,\s*by: activeSession\.timerMode == \.stopwatch \? 0\.1 : 1/
+  /TimelineView\(\s*\.periodic\(\s*from: \.now,\s*by: activeSession\.timerMode == \.stopwatch \? 0\.01 : 1/
 );
 
 console.log('Timer UI refresh-rate tests passed.');

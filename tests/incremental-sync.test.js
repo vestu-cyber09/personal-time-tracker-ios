@@ -80,7 +80,8 @@ function makeContext(changeRows, sessionRows, segmentRows, options = {}) {
     'Tracked Time from Segments (Minutes)', 'Other Activities During Pauses (Minutes)',
     'Interruption Minutes', 'Over/Under Estimate (Minutes)', 'Task ID',
     'Estimate Changes in Session', 'Estimate Changes for Task',
-    'Initial Estimated Duration in Seconds', 'Details'
+    'Initial Estimated Duration in Seconds', 'Details',
+    'Interruption Override in Seconds'
   ], ...sessionRows]);
   const segmentsSheet = makeSheet([[
     'Session ID', 'Category', 'Segment Start', 'Segment End'

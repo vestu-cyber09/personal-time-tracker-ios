@@ -405,6 +405,7 @@ final class TimerStore: ObservableObject {
         }
         if becameForeground {
             lastForegroundSyncAt = Date()
+            refreshTimerLiveActivityOnForeground()
         }
         if let activeSession {
             startEstimateAlertMonitor(for: activeSession)
@@ -588,6 +589,48 @@ final class TimerStore: ObservableObject {
             estimatedDurationSeconds: estimatedDurationSeconds
         ) else { return }
         Task { await synchronize() }
+    }
+
+    @discardableResult
+    func updateSessionInterruption(_ session: TrackedSession, seconds: Int) -> Bool {
+        guard session.endedAt != nil,
+              seconds >= 0,
+              TimeInterval(seconds) <= session.totalElapsed(at: session.endedAt ?? Date()) else {
+            errorMessage = "Interruption must be between zero and the session's total duration."
+            return false
+        }
+        guard let index = sessions.firstIndex(where: { $0.id == session.id }) else {
+            errorMessage = "The session could not be found. Refresh the session history and try again."
+            return false
+        }
+        guard sessions[index].interruptionOverrideSeconds != seconds else { return true }
+
+        guard enqueueInterruptionUpdate(
+            sessionID: session.id,
+            interruptionSeconds: seconds
+        ) else {
+            return false
+        }
+
+        var updatedSession = sessions[index]
+        updatedSession.interruptionOverrideSeconds = seconds
+        let totalDuration = updatedSession.totalElapsed(at: updatedSession.endedAt ?? Date())
+        let otherActivity = updatedSession.otherActivityDuringPauses(
+            at: updatedSession.endedAt ?? Date(),
+            excluding: sessions
+        )
+        let boundedOtherActivity = min(
+            otherActivity,
+            max(0, totalDuration - TimeInterval(seconds))
+        )
+        updatedSession.actualWorkOverrideSeconds = max(
+            0,
+            totalDuration - TimeInterval(seconds) - boundedOtherActivity
+        )
+        sessions[index] = updatedSession
+        saveState()
+        Task { await synchronize() }
+        return true
     }
 
     func continueCompletedSession(
@@ -1665,6 +1708,19 @@ final class TimerStore: ObservableObject {
                         idToken: idToken
                     )
                 )
+            case .updateInterruption:
+                guard let interruptionSeconds = action.interruptionSeconds else {
+                    throw GoogleAppsScriptClientError.rejected(
+                        "A saved interruption change is missing its duration."
+                    )
+                }
+                updatedSessions.append(
+                    try await syncClient.request(
+                        action: "updateSessionInterruption",
+                        parameters: [action.sessionID, interruptionSeconds],
+                        idToken: idToken
+                    )
+                )
             }
             try TimerPersistence.removePendingAction(id: action.id)
         }
@@ -1676,7 +1732,9 @@ final class TimerStore: ObservableObject {
             .filter { $0.status == "Completed" }
             .map(\.id))
         for action in try TimerPersistence.loadPendingActions()
-        where completedIDs.contains(action.sessionID) && action.type != .updateEstimate {
+        where completedIDs.contains(action.sessionID) &&
+            action.type != .updateEstimate &&
+            action.type != .updateInterruption {
             try TimerPersistence.removePendingAction(id: action.id)
         }
     }
@@ -1744,8 +1802,17 @@ final class TimerStore: ObservableObject {
                 "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
                 "startTime": iso8601(session.startedAt),
                 "endTime": iso8601(session.endedAt!),
-                "durationMinutes": session.duration / 60
+                "durationMinutes": session.duration / 60,
+                "segmentsDurationMinutes": session.segments.isEmpty
+                    ? session.duration / 60
+                    : session.segments.reduce(0.0) { total, segment in
+                        let end = segment.endedAt ?? session.endedAt!
+                        return total + max(0, end.timeIntervalSince(segment.startedAt)) / 60
+                    }
             ]
+            if let interruptionOverrideSeconds = session.interruptionOverrideSeconds {
+                payload["interruptionOverrideSeconds"] = interruptionOverrideSeconds
+            }
             if !session.segments.isEmpty {
                 payload["segments"] = session.segments.map { segment -> [String: Any] in
                     var value: [String: Any] = ["startTime": iso8601(segment.startedAt)]
@@ -1855,7 +1922,11 @@ final class TimerStore: ObservableObject {
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: openSegment?.startedAt ?? endDate,
             pausedAt: pausedAt,
-            segments: segments
+            segments: segments,
+            interruptionOverrideSeconds: cloud.interruptionOverrideSeconds,
+            actualWorkOverrideSeconds: cloud.interruptionOverrideSeconds == nil
+                ? nil
+                : cloud.durationMinutes.map { $0 * 60 }
         )
     }
 
@@ -1902,7 +1973,11 @@ final class TimerStore: ObservableObject {
             endedAt: endDate,
             elapsedBeforePause: elapsedBeforePause,
             lastResumedAt: endDate,
-            segments: segments
+            segments: segments,
+            interruptionOverrideSeconds: cloud.interruptionOverrideSeconds,
+            actualWorkOverrideSeconds: cloud.interruptionOverrideSeconds == nil
+                ? nil
+                : cloud.durationMinutes.map { $0 * 60 }
         )
     }
 
@@ -1936,6 +2011,25 @@ final class TimerStore: ObservableObject {
                 sessionID: sessionID,
                 timestamp: Date(),
                 estimatedDurationSeconds: estimatedDurationSeconds
+            ))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func enqueueInterruptionUpdate(
+        sessionID: String,
+        interruptionSeconds: Int
+    ) -> Bool {
+        do {
+            try TimerPersistence.enqueue(TimerSyncAction(
+                id: UUID().uuidString,
+                type: .updateInterruption,
+                sessionID: sessionID,
+                timestamp: Date(),
+                interruptionSeconds: interruptionSeconds
             ))
             return true
         } catch {
@@ -2015,6 +2109,48 @@ final class TimerStore: ObservableObject {
             synchronizeLiveActivityStopwatchRefresh()
         } catch {
             errorMessage = "The session synced, but its Live Activity could not start: \(error.localizedDescription)"
+        }
+    }
+
+    private func refreshTimerLiveActivityOnForeground() {
+        guard let session = activeSession,
+              session.timerMode == .timer,
+              let timerDurationSeconds = session.estimatedDurationSeconds.map({
+                  TimeInterval($0)
+              }),
+              let activity = activeLiveActivity,
+              sessionIDsMatch(activity.attributes.sessionID, session.id) else {
+            return
+        }
+
+        let now = Date()
+        let segmentStartedAt = session.segments.last(where: { $0.endedAt == nil })?.startedAt
+            ?? session.lastResumedAt
+            ?? session.startedAt
+        let countdownEndDate = session.isPaused
+            ? nil
+            : now.addingTimeInterval(timerDurationSeconds - session.elapsed(at: now))
+        let state = TimerActivityAttributes.ContentState(
+            isPaused: session.isPaused,
+            elapsedBeforePause: session.elapsedBeforePause,
+            taskElapsedBeforePause:
+                previousTaskWork(for: session, at: now) + session.elapsedBeforePause,
+            segmentStartedAt: session.isPaused ? session.pausedAt : segmentStartedAt,
+            timerDurationSeconds: timerDurationSeconds,
+            countdownEndDate: countdownEndDate,
+            alarmStyle: activity.content.state.alarmStyle
+        )
+
+        Task {
+            await activity.update(
+                ActivityContent(
+                    state: state,
+                    staleDate: TimerCountdownTimeline.activityStaleDate(
+                        isPaused: state.isPaused,
+                        countdownEndDate: state.countdownEndDate
+                    )
+                )
+            )
         }
     }
 

@@ -197,14 +197,19 @@ private struct EstimateProgressDetailsView<EditorDestination: View>: View {
                             ? "—"
                             : String(format: "%.2f%%", selectedProgressPercent)
                     )
-                        .font(.title2.weight(.bold))
+                        .font(.headline.weight(.bold))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Text(estimate == nil
                         ? "No estimate"
                         : selectedMetric == .spent ? "Completed" : "Remaining")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
+                .frame(width: 88)
             }
             .frame(width: 116, height: 116)
             .accessibilityElement(children: .ignore)
@@ -385,7 +390,6 @@ struct TimerView: View {
     @State private var timeAppearance = ProgressiveAppearanceCycle()
     @State private var sleepAppearance = ProgressiveAppearanceCycle()
     @State private var settingsAppearance = ProgressiveAppearanceCycle()
-    @Namespace private var sessionContinuationNamespace
     @State private var selectedTab = MainTab.session
     @State private var activity = ""
     @State private var details = ""
@@ -412,8 +416,8 @@ struct TimerView: View {
     @State private var selectedRecentSession: TrackedSession?
     @State private var sessionsPendingDeletion = Set<String>()
     @State private var isDeleteConfirmationPresented = false
-    @State private var continuationSourceGeometryID: String?
-    @State private var continuationGhostLabel: String?
+    @State private var continuationTitleRevealProgress: CGFloat = 1
+    @State private var continuationDetailsRevealProgress: CGFloat = 1
     @State private var dashboardPeriod = DashboardPeriod.today
     @State private var dashboardCustomStart = Date()
     @State private var dashboardCustomEnd = Date()
@@ -533,9 +537,11 @@ struct TimerView: View {
             store.setAppIsForeground(scenePhase == .active)
         }
         .onChange(of: scenePhase) { phase in
-            store.setAppIsForeground(phase == .active)
             if phase == .active {
                 store.refreshFromPersistence()
+            }
+            store.setAppIsForeground(phase == .active)
+            if phase == .active {
                 Task { await store.synchronize() }
             }
         }
@@ -562,21 +568,29 @@ struct TimerView: View {
                   let request = store.takeSessionContinuationRequest(id: requestID) else {
                 return
             }
-            withAnimation(.easeInOut(duration: 0.3)) {
-                prepareSessionContinuation(request.session)
-                shouldScrollToSessionTop = true
-                selectedTab = .session
-            }
+            prepareSessionContinuation(request.session)
+            shouldScrollToSessionTop = true
+            selectedTab = .session
             Task {
                 try? await Task.sleep(nanoseconds: 350_000_000)
-                withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) {
-                    continuationGhostLabel = request.session.activity
-                    continuationSourceGeometryID = request.sourceGeometryID
+                activity = request.session.activity
+                withAnimation(.easeOut(duration: 0.6)) {
+                    continuationTitleRevealProgress = 1
                 }
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                withAnimation(.easeOut(duration: 0.24)) {
-                    continuationGhostLabel = nil
-                    continuationSourceGeometryID = nil
+                try? await Task.sleep(nanoseconds: 650_000_000)
+                guard request.session.category != ActivityCategory.sleep.rawValue else {
+                    return
+                }
+
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    details = request.session.details ?? ""
+                    isDetailsEditorPresented = true
+                }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                withAnimation(.easeOut(duration: 0.55)) {
+                    continuationDetailsRevealProgress = 1
                 }
             }
         }
@@ -631,7 +645,7 @@ struct TimerView: View {
                             TimelineView(
                                 .periodic(
                                     from: .now,
-                                    by: activeSession.timerMode == .stopwatch ? 0.1 : 1
+                                    by: activeSession.timerMode == .stopwatch ? 0.01 : 1
                                 )
                             ) { context in
                                 let sessionElapsed = activeSession.elapsed(at: context.date)
@@ -739,12 +753,11 @@ struct TimerView: View {
                         if category == ActivityCategory.sleep.rawValue {
                             Text(ActivityCategory.sleepActivityTitle)
                                 .font(.headline)
-                                .matchedGeometryEffect(
-                                    id: continuationSourceGeometryID
-                                        ?? "session-continuation-none",
-                                    in: sessionContinuationNamespace,
-                                    isSource: false
-                                )
+                                .mask(alignment: .leading) {
+                                    continuationRevealMask(
+                                        progress: continuationTitleRevealProgress
+                                    )
+                                }
                         } else {
                             HStack(spacing: 10) {
                                 if activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -783,12 +796,11 @@ struct TimerView: View {
                                         }
                                     }
                                     .onSubmit { dismissSessionInputKeyboard() }
-                                    .matchedGeometryEffect(
-                                        id: continuationSourceGeometryID
-                                            ?? "session-continuation-none",
-                                        in: sessionContinuationNamespace,
-                                        isSource: false
-                                    )
+                            }
+                            .mask(alignment: .leading) {
+                                continuationRevealMask(
+                                    progress: continuationTitleRevealProgress
+                                )
                             }
                         }
                         if isDetailsEditorPresented && category != ActivityCategory.sleep.rawValue {
@@ -797,6 +809,11 @@ struct TimerView: View {
                                 .lineLimit(2...5)
                                 .focused($isDetailsFieldFocused)
                                 .padding(.leading, 32)
+                                .mask(alignment: .leading) {
+                                    continuationRevealMask(
+                                        progress: continuationDetailsRevealProgress
+                                    )
+                                }
                                 .transition(.move(edge: .top).combined(with: .opacity))
                         }
 
@@ -1178,26 +1195,6 @@ struct TimerView: View {
                     .transition(.scale.combined(with: .opacity))
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let continuationGhostLabel {
-                    Text(continuationGhostLabel)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(
-                            TrackerTheme.cardSurface,
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                        .matchedGeometryEffect(
-                            id: continuationSourceGeometryID
-                                ?? "session-continuation-none",
-                            in: sessionContinuationNamespace
-                        )
-                        .padding(.bottom, 108)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
             .coordinateSpace(name: "timerTabList")
             .scrollDismissesKeyboard(.interactively)
             .background {
@@ -1255,7 +1252,11 @@ struct TimerView: View {
             .animation(.easeInOut(duration: 0.18), value: store.isSessionDeletionUndoAvailable)
             .refreshable { await store.synchronize() }
             .sheet(item: $selectedRecentSession) { session in
-                SessionSummarySheet(session: session, otherSessions: store.sessionsForAnalysis)
+                SessionSummarySheet(
+                    store: store,
+                    session: session,
+                    otherSessions: store.sessionsForAnalysis
+                )
                     .presentationDetents([.medium, .large])
             }
             }
@@ -1283,10 +1284,11 @@ struct TimerView: View {
                 Text("Category")
                 Spacer()
                 Text(category)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(TrackerTheme.accent)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(TrackerTheme.accent)
             }
             .contentShape(Rectangle())
         }
@@ -1310,9 +1312,7 @@ struct TimerView: View {
         containerSize: CGSize
     ) -> some View {
         let menuWidth = min(250, max(0, containerSize.width - 32))
-        let menuHeight =
-            CGFloat(store.categories.count) * categoryMenuRowHeight +
-            CGFloat(max(store.categories.count - 1, 0)) * 0.5 + 12
+        let menuHeight = CGFloat(store.categories.count) * categoryMenuRowHeight + 12
         let minCenterX = menuWidth / 2 + 16
         let maxCenterX = containerSize.width - minCenterX
         let centerX = min(max(rowFrame.maxX - menuWidth / 2, minCenterX), maxCenterX)
@@ -1350,17 +1350,18 @@ struct TimerView: View {
                     }
                 } label: {
                     HStack(spacing: 12) {
-                        Text(item)
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 0)
                         if category == item {
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(TrackerTheme.accent)
+                                .foregroundStyle(.white)
                                 .frame(width: 16)
                         } else {
                             Color.clear.frame(width: 16)
                         }
+                        Text(item)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity)
@@ -1369,23 +1370,16 @@ struct TimerView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(category == item ? .isSelected : [])
-
-                if index < store.categories.count - 1 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(height: 0.5)
-                        .padding(.leading, 42)
-                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 6)
         .background(
             TrackerTheme.categoryMenuSurface,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(Color.white.opacity(0.12), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.4), radius: 16, x: 0, y: 8)
@@ -1529,9 +1523,11 @@ struct TimerView: View {
     }
 
     private func prepareSessionContinuation(_ session: TrackedSession) {
-        activity = session.activity
-        details = session.details ?? ""
-        isDetailsEditorPresented = !details.isEmpty
+        activity = ""
+        details = ""
+        isDetailsEditorPresented = false
+        continuationTitleRevealProgress = 0
+        continuationDetailsRevealProgress = 0
         category = session.category
         timerMode = session.timerMode
         continuationTaskID = session.taskIdentifier
@@ -1543,6 +1539,15 @@ struct TimerView: View {
         includesEstimate = false
         isEstimateSelectionConfirmed = false
         isEstimateSheetPresented = false
+    }
+
+    private func continuationRevealMask(progress: CGFloat) -> some View {
+        GeometryReader { geometry in
+            Rectangle()
+                .frame(
+                    width: geometry.size.width * min(max(progress, 0), 1)
+                )
+        }
     }
 
     private func scrollSessionToTop(using proxy: ScrollViewProxy) {
@@ -1618,10 +1623,11 @@ struct TimerView: View {
         }
     }
 
-    fileprivate struct DurationWheel: UIViewRepresentable {
+    struct DurationWheel: UIViewRepresentable {
         @Binding var hours: Int
         @Binding var minutes: Int
         @Binding var seconds: Int
+        var maximumDurationSeconds: Int? = nil
 
         fileprivate func makeCoordinator() -> Coordinator {
             Coordinator(self)
@@ -1666,10 +1672,25 @@ struct TimerView: View {
         }
 
         private func selectCurrentValues(in picker: UIPickerView) -> Bool {
+            let maximumHours = maximumDurationSeconds.map { $0 / 3_600 }
+            var selectedHours = min(max(hours, 0), maximumHours ?? 23)
+            var selectedMinutes = min(max(minutes, 0), 59)
+            var selectedSeconds = min(max(seconds, 0), 59)
+            if let maximumDurationSeconds {
+                let selectedTotal = selectedHours * 3_600 +
+                    selectedMinutes * 60 + selectedSeconds
+                let boundedTotal = min(maximumDurationSeconds, selectedTotal)
+                selectedHours = boundedTotal / 3_600
+                selectedMinutes = (boundedTotal % 3_600) / 60
+                selectedSeconds = boundedTotal % 60
+                hours = selectedHours
+                minutes = selectedMinutes
+                seconds = selectedSeconds
+            }
             let values = [
-                min(max(hours, 0), 23), 0, 0,
-                min(max(minutes, 0), 59), 0, 0,
-                min(max(seconds, 0), 59), 0
+                selectedHours, 0, 0,
+                selectedMinutes, 0, 0,
+                selectedSeconds, 0
             ]
             var selectionChanged = false
             for (component, value) in values.enumerated()
@@ -1700,9 +1721,23 @@ struct TimerView: View {
             ) -> Int {
                 switch component {
                 case 0:
-                    return 24
-                case 3, 6:
-                    return 60
+                    return max(
+                        1,
+                        (parent.maximumDurationSeconds.map { $0 / 3_600 } ?? 23) + 1
+                    )
+                case 3:
+                    guard let maximumDurationSeconds = parent.maximumDurationSeconds,
+                          parent.hours == maximumDurationSeconds / 3_600 else {
+                        return 60
+                    }
+                    return (maximumDurationSeconds % 3_600) / 60 + 1
+                case 6:
+                    guard let maximumDurationSeconds = parent.maximumDurationSeconds,
+                          parent.hours == maximumDurationSeconds / 3_600,
+                          parent.minutes == (maximumDurationSeconds % 3_600) / 60 else {
+                        return 60
+                    }
+                    return maximumDurationSeconds % 60 + 1
                 default:
                     return 1
                 }
@@ -1788,14 +1823,33 @@ struct TimerView: View {
                 switch component {
                 case 0:
                     parent.hours = row
+                    if let maximum = parent.maximumDurationSeconds {
+                        if parent.hours == maximum / 3_600 {
+                            parent.minutes = min(parent.minutes, (maximum % 3_600) / 60)
+                            if parent.minutes == (maximum % 3_600) / 60 {
+                                parent.seconds = min(parent.seconds, maximum % 60)
+                            }
+                        }
+                        pickerView.reloadComponent(3)
+                        pickerView.selectRow(parent.minutes, inComponent: 3, animated: false)
+                        pickerView.reloadComponent(6)
+                        pickerView.selectRow(parent.seconds, inComponent: 6, animated: false)
+                    }
                 case 3:
                     parent.minutes = row
+                    if let maximum = parent.maximumDurationSeconds,
+                       parent.hours == maximum / 3_600 {
+                        if parent.minutes == (maximum % 3_600) / 60 {
+                            parent.seconds = min(parent.seconds, maximum % 60)
+                        }
+                        pickerView.reloadComponent(6)
+                        pickerView.selectRow(parent.seconds, inComponent: 6, animated: false)
+                    }
                 case 6:
                     parent.seconds = row
                 default:
                     break
                 }
-                pickerView.reloadComponent(component)
             }
         }
     }

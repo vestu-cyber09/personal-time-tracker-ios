@@ -15,10 +15,21 @@ assert.match(source, /prepareSessionContinuation\(request\.session\)/);
 assert.match(source, /onChange\(of: store\.pendingSessionContinuationRequest\?\.id\)/);
 assert.match(source, /shouldScrollToSessionTop = true[\s\S]*selectedTab = \.session/);
 assert.match(source, /Task\.sleep\(nanoseconds: 350_000_000\)/);
-assert.match(source, /continuationGhostLabel = request\.session\.activity/);
-assert.match(source, /continuationSourceGeometryID = request\.sourceGeometryID/);
-assert.match(source, /Text\(continuationGhostLabel\)[\s\S]*?matchedGeometryEffect/);
-assert.match(source, /padding\(\.bottom, 108\)/);
+assert.match(source, /continuationTitleRevealProgress = 0/);
+const titleRevealStart = source.indexOf('activity = request.session.activity');
+const titleRevealEnd = source.indexOf(
+  'continuationTitleRevealProgress = 1',
+  titleRevealStart
+);
+const detailsRevealStart = source.indexOf(
+  'details = request.session.details ?? ""',
+  titleRevealEnd
+);
+const detailsRevealEnd = source.indexOf('isDetailsEditorPresented = true', detailsRevealStart);
+assert.ok(titleRevealStart >= 0 && titleRevealEnd > titleRevealStart);
+assert.ok(detailsRevealStart > titleRevealEnd && detailsRevealEnd > detailsRevealStart);
+assert.match(source, /continuationDetailsRevealProgress = 1/);
+assert.doesNotMatch(source, /continuationGhostLabel|continuationSourceGeometryID|matchedGeometryEffect/);
 const recentSessionsStart = source.indexOf(
   'TrackerSectionHeader(title: "Recent sessions")'
 );

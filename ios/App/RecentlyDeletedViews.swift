@@ -34,21 +34,11 @@ private struct DeletedDayGroup: Identifiable {
     }
 }
 
-private func deletedChartPlotFrame(
-    proxy: ChartProxy,
-    geometry: GeometryProxy
-) -> CGRect {
-    if #available(iOS 17.0, *) {
-        guard let plotFrame = proxy.plotFrame else { return .zero }
-        return geometry[plotFrame]
-    }
-    return geometry[proxy.plotAreaFrame]
-}
-
 struct RecentlyDeletedView: View {
     @ObservedObject var store: TimerStore
     @State private var selectedTask: DeletedTask?
     @State private var selectedDeletedDayKey: String?
+    @State private var deletedChartZoom = ChartZoomState()
     @State private var selectedSessionIDs = Set<String>()
     @State private var isSelecting = false
     @State private var pendingDeletionIDs = Set<String>()
@@ -79,6 +69,28 @@ struct RecentlyDeletedView: View {
     private var selectedDay: DeletedDayCount? {
         guard let selectedDeletedDayKey else { return nil }
         return dayCounts.first { $0.id == selectedDeletedDayKey }
+    }
+
+    private var deletedChartRange: DateInterval? {
+        guard let firstDay = dayCounts.first,
+              let lastDay = dayCounts.last,
+              let end = TrackerCalendar.calendar.date(
+                byAdding: .day,
+                value: 1,
+                to: lastDay.date
+              ) else { return nil }
+        return DateInterval(start: firstDay.date, end: end)
+    }
+
+    private var chartAxisDayStride: Int {
+        guard let deletedChartRange else { return 1 }
+        let visible = deletedChartZoom.visibleDomain(
+            start: deletedChartRange.start.timeIntervalSinceReferenceDate,
+            end: deletedChartRange.end.timeIntervalSinceReferenceDate,
+            minimumSpan: 24 * 60 * 60
+        )
+        let visibleDays = (visible.upperBound - visible.lowerBound) / (24 * 60 * 60)
+        return max(1, Int(ceil(visibleDays / 5)))
     }
 
     private var selectedDayCategoryCounts: [DeletedCategoryCount] {
@@ -135,61 +147,33 @@ struct RecentlyDeletedView: View {
             if !dayCounts.isEmpty {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
-                        Chart(dayCounts) { item in
-                            BarMark(
-                                x: .value("Date", item.date, unit: .day),
-                                y: .value("Deleted sessions", item.count)
-                            )
-                            .foregroundStyle(
-                                selectedDeletedDayKey == nil ||
-                                    selectedDeletedDayKey == item.id
-                                    ? Color.red
-                                    : Color.red.opacity(0.38)
-                            )
-                        }
-                        .frame(height: 180)
-                        .chartXAxis {
-                            AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                                AxisGridLine()
-                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                        if let deletedChartRange {
+                            Chart(dayCounts) { item in
+                                BarMark(
+                                    x: .value("Date", item.date, unit: .day),
+                                    y: .value("Deleted sessions", item.count)
+                                )
+                                .foregroundStyle(
+                                    selectedDeletedDayKey == nil ||
+                                        selectedDeletedDayKey == item.id
+                                        ? Color.red
+                                        : Color.red.opacity(0.38)
+                                )
                             }
-                        }
-                        .chartOverlay { proxy in
-                            GeometryReader { geometry in
-                                Rectangle()
-                                    .fill(.clear)
-                                    .contentShape(Rectangle())
-                                    .simultaneousGesture(
-                                        SpatialTapGesture().onEnded { tap in
-                                            let plotFrame = deletedChartPlotFrame(
-                                                proxy: proxy,
-                                                geometry: geometry
-                                            )
-                                            let plotX = tap.location.x - plotFrame.minX
-                                            guard plotFrame.width > 0,
-                                                  plotX >= 0,
-                                                  plotX <= plotFrame.width,
-                                                  let tappedDate = proxy.value(
-                                                    atX: plotX,
-                                                    as: Date.self
-                                                  ),
-                                                  let nearestDay = dayCounts.min(by: {
-                                                      abs($0.date.timeIntervalSince(tappedDate)) <
-                                                          abs($1.date.timeIntervalSince(tappedDate))
-                                                  }),
-                                                  abs(nearestDay.date.timeIntervalSince(tappedDate))
-                                                    < 24 * 60 * 60 else {
-                                                return
-                                            }
-                                            withAnimation(.easeInOut(duration: 0.18)) {
-                                                selectedDeletedDayKey =
-                                                    selectedDeletedDayKey == nearestDay.id
-                                                        ? nil
-                                                        : nearestDay.id
-                                            }
-                                        }
-                                    )
+                            .zoomableDateChart(
+                                zoom: $deletedChartZoom,
+                                fullRange: deletedChartRange,
+                                minimumSpan: 24 * 60 * 60,
+                                onTap: selectDeletedDay(near:)
+                            )
+                            .frame(height: 180)
+                            .chartXAxis {
+                                AxisMarks(values: .stride(by: .day, count: chartAxisDayStride)) { _ in
+                                    AxisGridLine()
+                                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                                }
                             }
+                            ChartZoomResetButton(zoom: $deletedChartZoom)
                         }
                         if let selectedDay {
                             Text("Selected: \(TrackerCalendar.formatDay(selectedDay.date))")
@@ -315,6 +299,9 @@ struct RecentlyDeletedView: View {
                 self.selectedDeletedDayKey = nil
             }
         }
+        .onChange(of: dayCounts.map(\.id)) { _ in
+            deletedChartZoom.reset()
+        }
         .safeAreaInset(edge: .bottom) {
             if store.isRestoreStatusVisible {
                 RestoreStatusBar(store: store)
@@ -416,6 +403,20 @@ struct RecentlyDeletedView: View {
                     selectedSessionIDs = Set(task.sessions.map(\.id))
                 }
             )
+        }
+    }
+
+    private func selectDeletedDay(near date: Date) {
+        guard let nearestDay = dayCounts.min(by: {
+            abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+        }),
+        abs(nearestDay.date.timeIntervalSince(date)) < 24 * 60 * 60 else {
+            return
+        }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            selectedDeletedDayKey = selectedDeletedDayKey == nearestDay.id
+                ? nil
+                : nearestDay.id
         }
     }
 

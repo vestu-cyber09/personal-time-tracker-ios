@@ -32,33 +32,32 @@ assert.match(categoryMenuSource, /\.frame\(height: categoryMenuRowHeight, alignm
 assert.match(categoryMenuSource, /\.fixedSize\(horizontal: false, vertical: true\)/);
 assert.match(
   categoryMenuSource,
-  /Text\(item\)\s*\.foregroundStyle\(\.primary\)/
+  /Text\(item\)\s*\.font\(\.body\.weight\(\.medium\)\)\s*\.foregroundStyle\(\.primary\)/
 );
 assert.match(
   categoryMenuSource,
-  /Image\(systemName: "checkmark"\)[\s\S]*?\.foregroundStyle\(TrackerTheme\.accent\)/
+  /Image\(systemName: "checkmark"\)[\s\S]*?\.foregroundStyle\(\.white\)/
 );
 assert.match(
   categoryMenuSource,
-  /Text\(item\)[\s\S]*?Spacer\(minLength: 0\)[\s\S]*?Image\(systemName: "checkmark"\)/
+  /if category == item \{[\s\S]*?Image\(systemName: "checkmark"\)[\s\S]*?Text\(item\)[\s\S]*?Spacer\(minLength: 0\)/
 );
+assert.match(categoryMenuSource, /RoundedRectangle\(cornerRadius: 22, style: \.continuous\)/);
+assert.doesNotMatch(categoryMenuSource, /Color\.white\.opacity\(0\.12\)\)\s*\.frame\(height: 0\.5\)/);
 const categoryPickerRow = timerSource.slice(
   timerSource.indexOf('private var categoryPickerRow: some View'),
   categoryMenuStart
 );
 assert.match(
   categoryPickerRow,
-  /Text\(category\)\s*\.foregroundStyle\(TrackerTheme\.accent\)/
+  /Text\(category\)\s*\.font\(\.body\.weight\(\.semibold\)\)\s*\.foregroundStyle\(TrackerTheme\.accent\)/
 );
+assert.match(categoryPickerRow, /chevron\.up\.chevron\.down"[\s\S]*?\.foregroundStyle\(TrackerTheme\.accent\)/);
 const modeButtonStart = timerSource.indexOf('private func modeButton(');
 const modeButtonEnd = timerSource.indexOf('private var estimateDurationLabel:', modeButtonStart);
 const modeButtonSource = timerSource.slice(modeButtonStart, modeButtonEnd);
 assert.match(modeButtonSource, /if isSelected \{[\s\S]*?\.fill\(TrackerTheme\.accent\)/);
 assert.match(timerSource, /TrackerTheme\.categoryMenuSurface/);
-assert.match(
-  timerSource,
-  /\.fill\(Color\.white\.opacity\(0\.12\)\)\s*\.frame\(height: 0\.5\)/
-);
 assert.doesNotMatch(timerSource, /\.pickerStyle\(\.menu\)/);
 
 console.log('Category badge styling tests passed.');

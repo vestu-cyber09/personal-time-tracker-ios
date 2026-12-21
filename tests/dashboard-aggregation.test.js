@@ -34,15 +34,15 @@ const productivityDashboard = between(
   'private struct ProductivityDashboardView: View {',
   'private struct ProductivitySessionRecord: Identifiable {'
 );
-const productivityAggregation = between(
-  'private func makeClassificationTotals(',
-  'var body: some View',
-  productivityDashboard
+const calculator = between(
+  'private enum ProductivityDashboardCalculator {',
+  'struct TrackerDashboardView: View {'
 );
-assert.match(productivityAggregation, /for session in sessions/);
-assert.match(productivityAggregation, /TrackedTimeClassification\.forCategory\(session\.category\)/);
-assert.match(productivityAggregation, /for day in days/);
-assert.doesNotMatch(productivityAggregation, /allSessions\s*\.filter/);
+assert.match(calculator, /for \(index, session\) in request\.sessions\.enumerated\(\)/);
+assert.match(calculator, /TrackedTimeClassification\.forCategory\(session\.category\)/);
+assert.match(calculator, /TrackerCalendar\.intervals\(/);
+assert.match(calculator, /while cursor < interval\.end/);
+assert.doesNotMatch(calculator, /for day in days \{\s*let seconds = TrackerCalendar\.seconds/);
 
 const productivityBody = between(
   'var body: some View',
@@ -51,10 +51,11 @@ const productivityBody = between(
 );
 assert.match(
   productivityBody,
-  /let sessions = allSessions\s*let days = selectedDays\s*let classificationTotals = makeClassificationTotals\(/
+  /let request = ProductivityDashboardRequest\([\s\S]*let sessions = request\.sessions\s*let days = snapshot\?\.days/
 );
-assert.equal((productivityBody.match(/makeClassificationTotals\(/g) || []).length, 1);
+assert.doesNotMatch(productivityBody, /makeClassificationTotals\(/);
 assert.match(productivityBody, /let distributionDenominator = classificationTotals\.reduce/);
 assert.match(productivityBody, /let averageDailyTimeSummary:/);
+assert.match(productivityBody, /\.task\(id: request\)\s*\{\s*let worker = Task\.detached/);
 
 console.log('Dashboard aggregation tests passed.');

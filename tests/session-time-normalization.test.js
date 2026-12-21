@@ -36,6 +36,26 @@ assert.equal(session.startTime, '2026-12-17T17:00:00.000Z');
 assert.equal(session.endTime, '2026-12-17T17:20:00.000Z');
 assert.equal(session.interruptionMinutes, 0);
 
+const shortSession = {
+  ...record,
+  startTime: '2026-12-17T17:00:00.000Z',
+  endTime: '2026-12-17T17:00:20.000Z',
+  durationMinutes: 2 / 60,
+  interruptionOverrideSeconds: 18
+};
+const adjustedSession = context.toSessionObject_(shortSession, []);
+assert.equal(adjustedSession.interruptionMinutes, 18 / 60);
+assert.ok(Math.abs(adjustedSession.durationMinutes - 2 / 60) < 1e-12);
+assert.equal(adjustedSession.interruptionOverrideSeconds, 18);
+
+const boundedSession = context.toSessionObject_({
+  ...shortSession,
+  interruptionOverrideSeconds: 30
+}, []);
+assert.equal(boundedSession.interruptionMinutes, 20 / 60);
+assert.equal(boundedSession.durationMinutes, 0);
+assert.equal(boundedSession.interruptionOverrideSeconds, 20);
+
 assert.throws(
   () => context.toSessionObject_({ ...record, startTime: 'not-a-date' }, []),
   /start time for session session-text-date is invalid/

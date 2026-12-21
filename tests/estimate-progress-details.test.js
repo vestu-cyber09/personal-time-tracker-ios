@@ -17,6 +17,8 @@ assert.match(viewSource, /title: overEstimateBy == nil \? "Remaining" : "Over"/)
 assert.match(viewSource, /private var selectedProgressPercent:[\s\S]*100 - progressPercent/);
 assert.match(viewSource, /\.trim\(from: 0, to: selectedProgress\)/);
 assert.match(viewSource, /String\(format: "%.2f%%", selectedProgressPercent\)/);
+assert.match(viewSource, /\.font\(\.headline\.weight\(\.bold\)\)\s*\.monospacedDigit\(\)\s*\.lineLimit\(1\)\s*\.minimumScaleFactor\(0\.75\)/);
+assert.match(viewSource, /\.frame\(width: 88\)/);
 assert.match(viewSource, /selectedMetric == \.spent \? "Completed" : "Remaining"/);
 assert.match(viewSource, /Text\("Estimate changed"\)/);
 assert.match(viewSource, /Total change: /);

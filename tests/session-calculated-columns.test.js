@@ -19,6 +19,7 @@ assert.deepEqual(
   ]
 );
 assert.equal(vm.runInContext('SESSION_HEADERS[15]', context), 'Task ID');
+assert.equal(vm.runInContext('SESSION_HEADERS[20]', context), 'Interruption Override in Seconds');
 
 const writtenRanges = [];
 const formulasByRow = new Map();
@@ -61,7 +62,10 @@ assert.match(elapsed, /MAX\(0,/);
 assert.match(trackedTime, /'Session Segments'!\$A\$2:\$A\$5000=\$A4/);
 assert.match(otherActivity, /'Session Segments'!\$A\$2:\$A\$5000<>\$A4/);
 assert.match(otherActivity, /'Session Segments'!\$C\$2:\$C\$5000/);
+assert.match(trackedTime, /IF\(\$U4<>"",MAX\(0,\$K4-\$U4\/60-\$M4\)/);
+assert.match(otherActivity, /IF\(\$U4<>"",MIN\(MAX\(0,\$K4-\$U4\/60\)/);
 assert.match(interruption, /\$K4-\$L4-\$M4/);
+assert.match(interruption, /IF\(\$U4<>"",\$U4\/60,/);
 assert.match(estimateVariance, /\$L4/);
 assert.match(estimateVariance, /\$J4\/60/);
 assert.match(estimateVariance, /N\(\$H4\)/);

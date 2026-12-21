@@ -148,7 +148,9 @@ struct TrackerSectionHeader: View {
             .foregroundStyle(.secondary)
             .textCase(nil)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(TrackerTheme.surface)
+            .background {
+                TrackerTheme.surface.ignoresSafeArea(edges: .horizontal)
+            }
             .listRowBackground(TrackerTheme.surface)
             .accessibilityAddTraits(.isHeader)
     }

@@ -6,7 +6,7 @@ const source = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TimerView.swift'),
   'utf8'
 );
-const wheelStart = source.indexOf('fileprivate struct DurationWheel: UIViewRepresentable');
+const wheelStart = source.indexOf('struct DurationWheel: UIViewRepresentable');
 const wheelEnd = source.indexOf('private func cancelRecentSessionSelection()', wheelStart);
 const wheel = source.slice(wheelStart, wheelEnd);
 
@@ -15,11 +15,14 @@ assert.match(wheel, /func numberOfComponents\(in pickerView: UIPickerView\) -> I
 assert.match(wheel, /makeUIView\(context: Context\) -> UIPickerView/);
 assert.match(
   wheel,
-  /let values = \[\s*min\(max\(hours, 0\), 23\), 0, 0,\s*min\(max\(minutes, 0\), 59\), 0, 0,\s*min\(max\(seconds, 0\), 59\), 0\s*\]/
+  /let values = \[\s*selectedHours, 0, 0,\s*selectedMinutes, 0, 0,\s*selectedSeconds, 0\s*\]/
 );
+assert.match(wheel, /let boundedTotal = min\(maximumDurationSeconds, selectedTotal\)/);
 assert.match(wheel, /numberOfComponents[\s\S]*?\n\s*8/);
-assert.match(wheel, /case 0:[\s\S]*return 24/);
-assert.match(wheel, /case 3, 6:[\s\S]*return 60/);
+assert.match(wheel, /case 0:[\s\S]*\?\? 23\) \+ 1/);
+assert.match(wheel, /case 3:[\s\S]*return 60/);
+assert.match(wheel, /case 6:[\s\S]*return 60/);
+assert.match(wheel, /default:\s*return 1/);
 assert.match(wheel, /title = "\\u\{00a0\}hours"/);
 assert.match(wheel, /title = "\\u\{00a0\}min"/);
 assert.match(wheel, /title = "\\u\{00a0\}sec"/);
@@ -36,6 +39,12 @@ assert.match(wheel, /fontSize = isCompact \? 16 : 17/);
 assert.match(wheel, /fontSize = isCompact \? 21 : 22/);
 assert.match(wheel, /label\.minimumScaleFactor = 0\.8/);
 assert.match(wheel, /picker\.reloadAllComponents\(\)/);
+const didSelectRowStart = wheel.indexOf('didSelectRow row: Int');
+assert.notEqual(didSelectRowStart, -1);
+const didSelectRow = wheel.slice(didSelectRowStart);
+assert.match(didSelectRow, /pickerView\.reloadComponent\(3\)/);
+assert.match(didSelectRow, /pickerView\.reloadComponent\(6\)/);
+assert.doesNotMatch(didSelectRow, /pickerView\.reloadAllComponents\(\)/);
 assert.match(wheel, /viewForRow row: Int/);
 assert.match(wheel, /label\.transform = isUnitComponent[\s\S]*translationX: 0, y: 2/);
 assert.doesNotMatch(wheel, /if row == 24/);

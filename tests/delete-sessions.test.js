@@ -664,7 +664,8 @@ function createSessionSheet(headerRow) {
       'Estimate Changes in Session',
       'Estimate Changes for Task',
       'Initial Estimated Duration in Seconds',
-      'Details'
+      'Details',
+      'Interruption Override in Seconds'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -688,7 +689,8 @@ function createSessionSheet(headerRow) {
     'Estimate Changes in Session',
     'Estimate Changes for Task',
     'Initial Estimated Duration in Seconds',
-    'Details'
+    'Details',
+    'Interruption Override in Seconds'
   ]);
 }
 
@@ -729,7 +731,8 @@ function createSessionSheet(headerRow) {
       'Estimate Changes in Session',
       'Estimate Changes for Task',
       'Initial Estimated Duration in Seconds',
-      'Details'
+      'Details',
+      'Interruption Override in Seconds'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -746,7 +749,8 @@ function createSessionSheet(headerRow) {
     'Estimate Changes in Session',
     'Estimate Changes for Task',
     'Initial Estimated Duration in Seconds',
-    'Details'
+    'Details',
+    'Interruption Override in Seconds'
   ]);
 }
 
