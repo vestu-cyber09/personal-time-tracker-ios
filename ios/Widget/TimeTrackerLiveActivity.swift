@@ -195,7 +195,8 @@ struct TimeTrackerLiveActivity: Widget {
                 let endDate = state.countdownEndDate
                     ?? segmentStart.addingTimeInterval(timerDurationSeconds - state.elapsedBeforePause)
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in
-                    if isStale ||
+                    if state.isOvertime ||
+                        isStale ||
                         TimerCountdownTimeline.isEstimateReached(
                             now: timeline.date,
                             endDate: endDate

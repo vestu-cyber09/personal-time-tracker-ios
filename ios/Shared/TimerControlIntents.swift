@@ -1001,6 +1001,12 @@ enum TimerActivityController {
                 segmentStartedAt: now,
                 timerDurationSeconds: duration,
                 countdownEndDate: countdownEndDate(for: session, resumingAt: now),
+                isOvertime: duration.map {
+                    TimerCountdownTimeline.isEstimateReached(
+                        elapsed: session.elapsedBeforePause,
+                        duration: $0
+                    )
+                } ?? false,
                 alarmStyle: alarmStyle
             )
             try TimerPersistence.enqueue(TimerSyncAction(
@@ -1025,6 +1031,12 @@ enum TimerActivityController {
                 taskElapsedBeforePause: taskElapsedAtNow,
                 segmentStartedAt: now,
                 timerDurationSeconds: duration,
+                isOvertime: duration.map {
+                    TimerCountdownTimeline.isEstimateReached(
+                        elapsed: session.elapsedBeforePause,
+                        duration: $0
+                    )
+                } ?? false,
                 alarmStyle: alarmStyle
             )
             try TimerPersistence.enqueue(TimerSyncAction(

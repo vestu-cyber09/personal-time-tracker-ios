@@ -426,6 +426,18 @@ precondition(
     )
 )
 precondition(
+    !TimerCountdownTimeline.isEstimateReached(elapsed: 29, duration: 30)
+)
+precondition(
+    TimerCountdownTimeline.isEstimateReached(elapsed: 30, duration: 30)
+)
+precondition(
+    TimerCountdownTimeline.isEstimateReached(elapsed: 31, duration: 30)
+)
+precondition(
+    !TimerCountdownTimeline.isEstimateReached(elapsed: 30, duration: 0)
+)
+precondition(
     TimerCountdownTimeline.activityStaleDate(
         isPaused: false,
         countdownEndDate: timerTimelineEnd

@@ -188,6 +188,10 @@ enum TimerCountdownTimeline {
         now >= endDate
     }
 
+    static func isEstimateReached(elapsed: TimeInterval, duration: TimeInterval) -> Bool {
+        elapsed.isFinite && duration.isFinite && duration > 0 && elapsed >= duration
+    }
+
     static func activityStaleDate(isPaused: Bool, countdownEndDate: Date?) -> Date? {
         guard !isPaused else { return nil }
         return countdownEndDate

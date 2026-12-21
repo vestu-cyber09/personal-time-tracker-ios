@@ -578,6 +578,11 @@ final class TimerStore: ObservableObject {
                 ? TimeInterval(estimatedDurationSeconds)
                 : nil
             state.countdownEndDate = nil
+            state.isOvertime = updatedSession.timerMode == .timer &&
+                TimerCountdownTimeline.isEstimateReached(
+                    elapsed: updatedSession.elapsedBeforePause,
+                    duration: TimeInterval(estimatedDurationSeconds)
+                )
             Task {
                 await activity.update(
                     ActivityContent(state: state, staleDate: nil)
@@ -2092,6 +2097,12 @@ final class TimerStore: ObservableObject {
                 : (session.segments.last?.startedAt ?? session.lastResumedAt ?? session.startedAt),
             timerDurationSeconds: timerDurationSeconds,
             countdownEndDate: countdownEndDate,
+            isOvertime: timerDurationSeconds.map {
+                TimerCountdownTimeline.isEstimateReached(
+                    elapsed: session.elapsed(at: now),
+                    duration: $0
+                )
+            } ?? false,
             alarmStyle: TimerAlarmNotifications.selectedStyle
         )
         do {
@@ -2127,9 +2138,10 @@ final class TimerStore: ObservableObject {
         let segmentStartedAt = session.segments.last(where: { $0.endedAt == nil })?.startedAt
             ?? session.lastResumedAt
             ?? session.startedAt
+        let elapsed = session.elapsed(at: now)
         let countdownEndDate = session.isPaused
             ? nil
-            : now.addingTimeInterval(timerDurationSeconds - session.elapsed(at: now))
+            : now.addingTimeInterval(timerDurationSeconds - elapsed)
         let state = TimerActivityAttributes.ContentState(
             isPaused: session.isPaused,
             elapsedBeforePause: session.elapsedBeforePause,
@@ -2138,6 +2150,10 @@ final class TimerStore: ObservableObject {
             segmentStartedAt: session.isPaused ? session.pausedAt : segmentStartedAt,
             timerDurationSeconds: timerDurationSeconds,
             countdownEndDate: countdownEndDate,
+            isOvertime: TimerCountdownTimeline.isEstimateReached(
+                elapsed: elapsed,
+                duration: timerDurationSeconds
+            ),
             alarmStyle: activity.content.state.alarmStyle
         )
 
@@ -2216,15 +2232,23 @@ final class TimerStore: ObservableObject {
                     let taskElapsedBeforePause =
                         self.previousTaskWork(for: currentSession, at: Date()) +
                         currentSession.elapsedBeforePause
+                    let isOvertime = currentActivity.content.state.timerDurationSeconds.map {
+                        TimerCountdownTimeline.isEstimateReached(
+                            elapsed: currentSession.elapsedBeforePause,
+                            duration: $0
+                        )
+                    } ?? false
                     if !currentActivity.content.state.isPaused ||
                         currentActivity.content.state.elapsedBeforePause != currentSession.elapsedBeforePause ||
-                        currentActivity.content.state.taskElapsedBeforePause != taskElapsedBeforePause {
+                        currentActivity.content.state.taskElapsedBeforePause != taskElapsedBeforePause ||
+                        currentActivity.content.state.isOvertime != isOvertime {
                         let pausedState = TimerActivityAttributes.ContentState(
                             isPaused: true,
                             elapsedBeforePause: currentSession.elapsedBeforePause,
                             taskElapsedBeforePause: taskElapsedBeforePause,
                             segmentStartedAt: currentSession.pausedAt,
                             timerDurationSeconds: currentActivity.content.state.timerDurationSeconds,
+                            isOvertime: isOvertime,
                             alarmStyle: currentActivity.content.state.alarmStyle
                         )
                         await currentActivity.update(
