@@ -1143,7 +1143,7 @@ struct TimerView: View {
                 } header: {
                     TrackerSectionHeader(
                         title: "Recent sessions",
-                        backgroundColor: .clear
+                        backgroundColor: TrackerTheme.surface
                     )
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)

@@ -35,7 +35,7 @@ assert.ok(recentSessionsHeaderStart > recentSessionsStart);
 assert.ok(recentSessionsEnd > recentSessionsStart);
 assert.match(
   recentSessionsSource,
-  /TrackerSectionHeader\(\s*title: "Recent sessions",\s*backgroundColor: \.clear\s*\)/
+  /TrackerSectionHeader\(\s*title: "Recent sessions",\s*backgroundColor: TrackerTheme\.surface\s*\)/
 );
 assert.match(
   sharedSource,
