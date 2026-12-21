@@ -26,9 +26,9 @@ const sectionHeader = sharedSource.slice(sectionHeaderStart, sectionHeaderEnd);
 assert.match(sectionHeader, /\.font\(\.headline\)/);
 assert.match(
   sectionHeader,
-  /\.background \{\s*TrackerTheme\.surface\.ignoresSafeArea\(edges: \.horizontal\)\s*\}/
+  /var backgroundColor: Color = TrackerTheme\.surface[\s\S]*?\.background \{\s*backgroundColor\.ignoresSafeArea\(edges: \.horizontal\)\s*\}/
 );
-assert.match(sectionHeader, /\.listRowBackground\(TrackerTheme\.surface\)/);
+assert.match(sectionHeader, /\.listRowBackground\(backgroundColor\)/);
 assert.match(sectionHeader, /\.accessibilityAddTraits\(\.isHeader\)/);
 assert.match(
   source,

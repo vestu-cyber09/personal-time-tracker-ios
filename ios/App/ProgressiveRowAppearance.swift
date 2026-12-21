@@ -141,6 +141,7 @@ extension View {
 
 struct TrackerSectionHeader: View {
     let title: String
+    var backgroundColor: Color = TrackerTheme.surface
 
     var body: some View {
         Text(title)
@@ -149,9 +150,9 @@ struct TrackerSectionHeader: View {
             .textCase(nil)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                TrackerTheme.surface.ignoresSafeArea(edges: .horizontal)
+                backgroundColor.ignoresSafeArea(edges: .horizontal)
             }
-            .listRowBackground(TrackerTheme.surface)
+            .listRowBackground(backgroundColor)
             .accessibilityAddTraits(.isHeader)
     }
 }

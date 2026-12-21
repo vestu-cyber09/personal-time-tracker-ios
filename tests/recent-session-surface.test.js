@@ -18,8 +18,10 @@ const sharedSource = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'ProgressiveRowAppearance.swift'),
   'utf8'
 );
-const recentSessionsHeaderStart = timerSource.indexOf(
-  'TrackerSectionHeader(title: "Recent sessions")'
+const recentSessionsTitle = timerSource.indexOf('title: "Recent sessions",');
+const recentSessionsHeaderStart = timerSource.lastIndexOf(
+  'TrackerSectionHeader(',
+  recentSessionsTitle
 );
 const recentSessionsStart = timerSource.lastIndexOf('Section {', recentSessionsHeaderStart);
 const recentSessionsEnd = timerSource.indexOf(
@@ -31,10 +33,13 @@ const recentSessionsSource = timerSource.slice(recentSessionsStart, recentSessio
 assert.ok(recentSessionsStart >= 0);
 assert.ok(recentSessionsHeaderStart > recentSessionsStart);
 assert.ok(recentSessionsEnd > recentSessionsStart);
-assert.match(recentSessionsSource, /TrackerSectionHeader\(title: "Recent sessions"\)/);
+assert.match(
+  recentSessionsSource,
+  /TrackerSectionHeader\(\s*title: "Recent sessions",\s*backgroundColor: \.clear\s*\)/
+);
 assert.match(
   sharedSource,
-  /struct TrackerSectionHeader: View[\s\S]*?\.background \{\s*TrackerTheme\.surface\.ignoresSafeArea\(edges: \.horizontal\)\s*\}[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/
+  /struct TrackerSectionHeader: View[\s\S]*?var backgroundColor: Color = TrackerTheme\.surface[\s\S]*?\.background \{\s*backgroundColor\.ignoresSafeArea\(edges: \.horizontal\)\s*\}[\s\S]*?\.listRowBackground\(backgroundColor\)/
 );
 assert.match(
   dashboardSource,

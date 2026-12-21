@@ -39,9 +39,7 @@ assert.match(
   /private func prepareSessionContinuation\(_ session: TrackedSession\) \{\s*dismissSessionInputKeyboard\(\)/
 );
 assert.doesNotMatch(source, /continuationGhostLabel|continuationSourceGeometryID|matchedGeometryEffect/);
-const recentSessionsStart = source.indexOf(
-  'TrackerSectionHeader(title: "Recent sessions")'
-);
+const recentSessionsStart = source.indexOf('title: "Recent sessions",');
 const recentSessionsEnd = source.indexOf('.listStyle(.insetGrouped)', recentSessionsStart);
 assert.notEqual(recentSessionsStart, -1);
 assert.notEqual(recentSessionsEnd, -1);
