@@ -39,7 +39,7 @@ installs and runs.
    from the successful Actions run.
 4. Sign and install using Sideloadly. Enter Apple Account credentials only in
    Sideloadly itself; never send them in chat or add them to this repository.
-5. Keep the existing Truth bundle ID to update the installed app. A separate
+5. Keep the existing Axiom bundle ID to update the installed app. A separate
    test bundle ID allows the test and final app to coexist, but creates another
    Apple App ID. Using USB or a different installer does not bypass Apple's
    free-account App ID limit; free signing profiles also expire and need
@@ -56,9 +56,9 @@ than retrying with the extension removed.
 1. If prompted, the user must trust the signing profile under
    **Settings → General → VPN & Device Management** and enable Developer Mode
    if iOS requests it.
-2. Ensure **Settings → Apps → Truth → Live Activities** is enabled (wording or
+2. Ensure **Settings → Apps → Axiom → Live Activities** is enabled (wording or
    location can vary by iOS version).
-3. Open Truth and start a short timer. Confirm its Live Activity appears on the
+3. Open Axiom and start a short timer. Confirm its Live Activity appears on the
    Lock Screen or Dynamic Island. If the extension is missing, do not treat
    the deployment as verified.
 

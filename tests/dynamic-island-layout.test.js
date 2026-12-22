@@ -14,7 +14,7 @@ assert.match(
   /private func compactTimerModeIcon\([\s\S]*?Image\(systemName: state\.timerDurationSeconds == nil \? "stopwatch" : "timer"\)/
 );
 assert.doesNotMatch(source, /TimerModeIcon\(\s*mode: state\.timerDurationSeconds/);
-assert.doesNotMatch(source, /TruthLogo|compactAppIcon/);
+assert.doesNotMatch(source, /AxiomLogo|TruthLogo|compactAppIcon/);
 assert.match(source, /static let compactTimeColumnWidth: CGFloat = 44/);
 
 const project = fs.readFileSync(path.join(__dirname, '..', 'ios', 'project.yml'), 'utf8');

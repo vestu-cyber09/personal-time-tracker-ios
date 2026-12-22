@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Truth</string>
+	<string>Axiom</string>
 	<key>NSAlarmKitUsageDescription</key>
-	<string>Truth schedules alarms for timer estimates you choose.</string>
+	<string>Axiom schedules alarms for timer estimates you choose.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,7 +23,7 @@
 			<string>com.skariyan2.PersonalTimeTracker.timer</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>truth</string>
+				<string>axiom</string>
 			</array>
 		</dict>
 		<dict>

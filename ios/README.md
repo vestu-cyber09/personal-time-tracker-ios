@@ -9,7 +9,7 @@ VESTU website is not part of this project.
 - Run one timer at a time, with paused sessions resumable after tracking another activity
 - See stopwatch hundredths in the Session screen and the Dynamic Island
 - Show a date-driven countdown that continues into overtime in the Live Activity
-- See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and the Truth app logo in compact and minimal Dynamic Island views
+- See the supplied Stopwatch and Timer SVG icons in the Home Screen widget and the Axiom app logo in compact and minimal Dynamic Island views
 - Open the Session tab in Stopwatch or Timer mode from the small, Clock-inspired Home Screen widget
 - Pinch to zoom and pan vertical time charts, with tap details and a reset-to-full-view control
 - Open full-screen Daily time and Sleep charts with pinch-to-zoom; tap a Time
@@ -78,7 +78,7 @@ Sleep history, statistics, and date filters use the wake-up date in
 Asia/Kolkata. The actual sleep start and wake-up timestamps and duration remain
 unchanged.
 
-The compact and minimal Dynamic Island views show the Truth app logo. The
+The compact and minimal Dynamic Island views show the Axiom app logo. The
 separate AlarmKit alarm presentation is controlled by iOS and uses its
 system-provided icon; AlarmKit doesn't provide a custom app-logo slot there.
 The system-rendered elapsed-time text continues to update independently.
@@ -86,7 +86,7 @@ The system-rendered elapsed-time text continues to update independently.
 The Live Activity uses a system-rendered date timer to count down to the
 estimate deadline, then count up from it with a `+` prefix. This display
 transition does not pause or otherwise change the session, so its work segment
-continues uninterrupted while Truth is in the background. The selected alarm
+continues uninterrupted while Axiom is in the background. The selected alarm
 is scheduled independently for the estimate deadline. On iOS 26 and later,
 AlarmKit presents the blue system "Estimate reached" alarm; supported sound
 styles use a notification fallback on earlier versions.

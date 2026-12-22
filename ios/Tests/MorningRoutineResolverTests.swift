@@ -206,7 +206,7 @@ let timerRoute = TimerWidgetRoute.url(for: .timer)
 precondition(TimerWidgetRoute.timerMode(from: stopwatchRoute) == .stopwatch)
 precondition(TimerWidgetRoute.timerMode(from: timerRoute) == .timer)
 precondition(TimerWidgetRoute.timerMode(from: URL(string: "https://timer?mode=timer")!) == nil)
-precondition(TimerWidgetRoute.timerMode(from: URL(string: "truth://timer?mode=unknown")!) == nil)
+precondition(TimerWidgetRoute.timerMode(from: URL(string: "axiom://timer?mode=unknown")!) == nil)
 precondition(ActivityCategory.allCases.map(\.rawValue) == [
     "Business",
     "Studies",

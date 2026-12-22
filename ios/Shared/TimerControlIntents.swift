@@ -344,7 +344,7 @@ enum TimerAlarmNotifications {
             guard #available(iOS 26.0, *) else {
                 return .failed(
                     "Background vibration-style buzz alarms require AlarmKit on iOS 26 or later. " +
-                        "Vibration still works while Truth is open."
+                        "Vibration still works while Axiom is open."
                 )
             }
             do {
@@ -356,8 +356,8 @@ enum TimerAlarmNotifications {
                     return .alarmKitScheduled
                 }
                 return .failed(
-                    "Allow AlarmKit for Truth to use the vibration-style buzz in the background. " +
-                        "Vibration still works while Truth is open."
+                    "Allow AlarmKit for Axiom to use the vibration-style buzz in the background. " +
+                        "Vibration still works while Axiom is open."
                 )
             } catch {
                 return .failed(
@@ -404,7 +404,7 @@ enum TimerAlarmNotifications {
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus != .denied else {
             return .failed(
-                "Enable notifications for Truth to receive the timer alarm in the background."
+                "Enable notifications for Axiom to receive the timer alarm in the background."
             )
         }
 
@@ -427,14 +427,14 @@ enum TimerAlarmNotifications {
                 fallbackReason = error.localizedDescription
             }
         } else {
-            fallbackReason = "Sound notifications are disabled for Truth in iPhone Settings."
+            fallbackReason = "Sound notifications are disabled for Axiom in iPhone Settings."
         }
         let fallbackNotice: String
         if let alarmKitFallbackReason {
             fallbackNotice = alarmKitFallbackReason
         } else if !soundIsAllowed {
             fallbackNotice =
-                "Sound notifications are disabled for Truth. A visible text notification will be used, but its sound may be suppressed."
+                "Sound notifications are disabled for Axiom. A visible text notification will be used, but its sound may be suppressed."
         } else {
             fallbackNotice =
                 "The sound-only alert could not be scheduled. A visible notification with the selected sound will be used."
@@ -592,7 +592,7 @@ enum TimerAlarmNotifications {
                     return .alarmKitScheduled
                 }
                 return .failed(
-                    "Allow AlarmKit for Truth to use the vibration-style buzz in the background."
+                    "Allow AlarmKit for Axiom to use the vibration-style buzz in the background."
                 )
             } catch {
                 return .failed(
@@ -607,12 +607,12 @@ enum TimerAlarmNotifications {
         guard settings.authorizationStatus != .denied,
               settings.authorizationStatus != .notDetermined else {
             return .failed(
-                "Enable notifications for Truth to keep the timer alarm sounding in the background."
+                "Enable notifications for Axiom to keep the timer alarm sounding in the background."
             )
         }
         guard settings.alertSetting == .enabled || settings.soundSetting == .enabled else {
             return .failed(
-                "Enable alerts or sounds for Truth to keep the timer alarm sounding in the background."
+                "Enable alerts or sounds for Axiom to keep the timer alarm sounding in the background."
             )
         }
 
@@ -690,7 +690,7 @@ enum TimerAlarmNotifications {
               (soundError != nil && settings.soundSetting == .enabled) else {
             return .failed(
                 soundError ??
-                    "Enable alerts for Truth to keep the timer notification visible in the background."
+                    "Enable alerts for Axiom to keep the timer notification visible in the background."
             )
         }
 

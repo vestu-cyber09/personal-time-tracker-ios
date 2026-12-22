@@ -2077,7 +2077,7 @@ final class TimerStore: ObservableObject {
             return
         }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            errorMessage = "The timer started, but Live Activities are disabled for Truth. Enable them in iPhone Settings to show the timer on the Lock Screen and Dynamic Island."
+            errorMessage = "The timer started, but Live Activities are disabled for Axiom. Enable them in iPhone Settings to show the timer on the Lock Screen and Dynamic Island."
             return
         }
         guard activeLiveActivity == nil else {

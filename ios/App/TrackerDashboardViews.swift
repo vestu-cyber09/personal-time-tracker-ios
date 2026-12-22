@@ -5740,7 +5740,7 @@ struct TrackerSettingsView: View {
                             VStack(alignment: .leading, spacing: 4 * settingsScale) {
                                 Text("Google Sheets Sync")
                                     .font(.system(size: title3Size, weight: .bold))
-                                Text("Automatically syncs after changes and checks for updates while Truth is open.")
+                                Text("Automatically syncs after changes and checks for updates while Axiom is open.")
                                     .font(.system(size: subheadlineSize))
                                     .foregroundStyle(.secondary)
                             }
@@ -5841,7 +5841,7 @@ struct TrackerSettingsView: View {
                             VStack(alignment: .leading, spacing: 10 * settingsScale) {
                                 Text("How sync works")
                                     .font(.system(size: title3Size, weight: .bold))
-                                Text("Timer actions sync to Google Sheets when saved. While Truth is open, the active duration refreshes about every minute; while it is closed, Apps Script refreshes the saved duration about every 10 minutes. Changes still waiting on your iPhone sync when you next open Truth.")
+                                Text("Timer actions sync to Google Sheets when saved. While Axiom is open, the active duration refreshes about every minute; while it is closed, Apps Script refreshes the saved duration about every 10 minutes. Changes still waiting on your iPhone sync when you next open Axiom.")
                                     .font(.system(size: subheadlineSize))
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)

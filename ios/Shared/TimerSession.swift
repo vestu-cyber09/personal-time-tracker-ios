@@ -43,11 +43,11 @@ enum SessionTimerMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
 enum TimerWidgetRoute {
     static func url(for mode: SessionTimerMode) -> URL {
-        URL(string: "truth://timer?mode=\(mode.rawValue)")!
+        URL(string: "axiom://timer?mode=\(mode.rawValue)")!
     }
 
     static func timerMode(from url: URL) -> SessionTimerMode? {
-        guard url.scheme == "truth",
+        guard url.scheme == "axiom",
               url.host == "timer",
               let modeValue = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "mode" })?.value else {
