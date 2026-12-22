@@ -1379,8 +1379,8 @@ final class TimerStore: ObservableObject {
                 )
             }
 
+            var deferredSessionIDs = Set<String>()
             if let localActive = activeSession {
-                let pendingActions = try TimerPersistence.loadPendingActions()
                 let matchingRemote = cloudData.sessions.first { $0.id == localActive.id }
                 if matchingRemote?.status == "Completed" {
                     guard let matchingCompleted = matchingRemote else {
@@ -1392,8 +1392,16 @@ final class TimerStore: ObservableObject {
                     sessions.insert(completed, at: 0)
                     activeSession = nil
                 } else if matchingRemote == nil && cloudData.activeSession == nil {
-                    let startedSession = try await sendStart(for: localActive, idToken: idToken)
-                    merge(startedSession, into: &cloudData)
+                    do {
+                        let startedSession = try await sendStart(
+                            for: localActive,
+                            idToken: idToken
+                        )
+                        merge(startedSession, into: &cloudData)
+                    } catch {
+                        guard isConcurrentSessionConflict(error) else { throw error }
+                        deferredSessionIDs.insert(localActive.id)
+                    }
                 }
             }
 
@@ -1408,7 +1416,8 @@ final class TimerStore: ObservableObject {
             try discardPendingActionsForCompletedSessions(in: cloudData)
             let pendingActionResult = try await processPendingActions(
                 idToken: idToken,
-                cloudData: cloudData
+                cloudData: cloudData,
+                deferredSessionIDs: deferredSessionIDs
             )
             for updatedSession in pendingActionResult.updatedSessions {
                 merge(updatedSession, into: &cloudData)
@@ -1567,6 +1576,11 @@ final class TimerStore: ObservableObject {
                     "Cleared stale timer changes for \(pendingActionResult.orphanedSessionIDs.count) session(s) because their session data was missing both on this device and in your Google Sheet."
                 )
             }
+            if !pendingActionResult.deferredSessionIDs.isEmpty {
+                syncMessages.append(
+                    "Sync continuing: changes for \(pendingActionResult.deferredSessionIDs.count) session(s) are waiting for their session state to be reconciled."
+                )
+            }
             syncMessage = syncMessages.joined(separator: " ")
         } catch {
             syncMessage = syncFailureMessage(for: error)
@@ -1591,18 +1605,28 @@ final class TimerStore: ObservableObject {
             details.localizedCaseInsensitiveContains("Session.getEffectiveUser") {
             return "One-time setup needed: run authorizeTrackerOwnerEmailAccess in Apps Script, then tap Sync now."
         }
-        if details.localizedCaseInsensitiveContains(
-            "Another session is active in your Google Sheet."
-        ) ||
-            details.localizedCaseInsensitiveContains(
-                "A session is already running."
-            ) ||
-            details.localizedCaseInsensitiveContains(
-                "Pause it before starting another."
-            ) {
+        if isConcurrentSessionConflict(error) {
             return "Sync continuing: other completed changes are synced separately. This running timer will sync when it is stopped."
         }
         return "Sync failed: \(details)"
+    }
+
+    private func isMissingSessionError(_ error: Error) -> Bool {
+        error.localizedDescription.localizedCaseInsensitiveContains(
+            "The requested session was not found."
+        )
+    }
+
+    private func isConcurrentSessionConflict(_ error: Error) -> Bool {
+        let details = error.localizedDescription
+        return details.localizedCaseInsensitiveContains(
+            "Another session is active in your Google Sheet."
+        ) ||
+            details.localizedCaseInsensitiveContains("A session is already running.") ||
+            details.localizedCaseInsensitiveContains("Pause it before starting another.") ||
+            details.localizedCaseInsensitiveContains(
+                "Pause or stop the running activity before resuming this session."
+            )
     }
 
     private func syncActiveSessionDuration() async {
@@ -1688,38 +1712,54 @@ final class TimerStore: ObservableObject {
 
     private func processPendingActions(
         idToken: String,
-        cloudData: CloudTimerData
+        cloudData: CloudTimerData,
+        deferredSessionIDs initialDeferredSessionIDs: Set<String>
     ) async throws -> (
         updatedSessions: [CloudSession],
         deletedSessionIDs: Set<String>,
-        orphanedSessionIDs: Set<String>
+        orphanedSessionIDs: Set<String>,
+        deferredSessionIDs: Set<String>
     ) {
         var updatedSessions: [CloudSession] = []
         var deletedSessionIDs = Set<String>()
         var orphanedSessionIDs = Set<String>()
+        var deferredSessionIDs = initialDeferredSessionIDs
+        var recoveredCompletedSessionIDs = Set<String>()
+        var remoteSessionIDs = Set(cloudData.sessions.map(\.id))
+        if let activeSessionID = cloudData.activeSession?.id {
+            remoteSessionIDs.insert(activeSessionID)
+        }
         var deletedBackupSessionIDs: Set<String>?
         let pendingActions = try TimerPersistence.loadPendingActions()
+        if let remoteActive = cloudData.activeSession {
+            for action in pendingActions
+            where action.type == .start &&
+                action.sessionID != remoteActive.id &&
+                !remoteSessionIDs.contains(action.sessionID) {
+                if let session = findLocalSession(id: action.sessionID),
+                   session.endedAt != nil {
+                    continue
+                }
+                deferredSessionIDs.insert(action.sessionID)
+            }
+        }
+
         for action in pendingActions {
             if deletedSessionIDs.contains(action.sessionID) ||
-                orphanedSessionIDs.contains(action.sessionID) {
+                orphanedSessionIDs.contains(action.sessionID) ||
+                recoveredCompletedSessionIDs.contains(action.sessionID) {
                 try TimerPersistence.removePendingAction(id: action.id)
                 continue
             }
-            switch action.type {
-            case .start:
-                if let remoteActive = cloudData.activeSession,
-                   remoteActive.id != action.sessionID {
-                    continue
-                }
-                if let session = findLocalSession(id: action.sessionID) {
-                    if session.endedAt != nil {
-                        continue
-                    }
-                    updatedSessions.append(try await sendStart(for: session, idToken: idToken))
-                    break
-                }
-                if cloudData.sessions.contains(where: { $0.id == action.sessionID }) ||
-                    cloudData.activeSession?.id == action.sessionID {
+            if deferredSessionIDs.contains(action.sessionID) {
+                continue
+            }
+
+            let localSession = findLocalSession(id: action.sessionID)
+            if !remoteSessionIDs.contains(action.sessionID),
+               action.type != .start || localSession?.endedAt != nil {
+                if cloudData.deletedSessionIDs.contains(action.sessionID) {
+                    deletedSessionIDs.insert(action.sessionID)
                     try TimerPersistence.removePendingAction(id: action.id)
                     continue
                 }
@@ -1735,75 +1775,171 @@ final class TimerStore: ObservableObject {
                     try TimerPersistence.removePendingAction(id: action.id)
                     continue
                 }
-                if let session = action.sessionSnapshot {
-                    guard session.id == action.sessionID else {
-                        throw GoogleAppsScriptClientError.rejected(
-                            "A saved timer start contains a mismatched session record."
-                        )
-                    }
-                    if session.endedAt != nil {
+                if let session = localSession, session.endedAt != nil {
+                    let importedSession = try await importCompletedSession(
+                        session,
+                        idToken: idToken
+                    )
+                    updatedSessions.append(importedSession)
+                    remoteSessionIDs.insert(session.id)
+                    recoveredCompletedSessionIDs.insert(session.id)
+                    try TimerPersistence.removePendingAction(id: action.id)
+                    continue
+                }
+                guard let session = localSession else {
+                    if action.type == .start {
                         continue
                     }
-                    updatedSessions.append(try await sendStart(for: session, idToken: idToken))
-                    break
+                    orphanedSessionIDs.insert(action.sessionID)
+                    try TimerPersistence.removePendingAction(id: action.id)
+                    continue
                 }
-                orphanedSessionIDs.insert(action.sessionID)
-                try TimerPersistence.removePendingAction(id: action.id)
+                guard action.type != .start else { continue }
+                if let remoteActive = cloudData.activeSession,
+                   remoteActive.id != action.sessionID {
+                    deferredSessionIDs.insert(action.sessionID)
+                    continue
+                }
+                let startedSession: CloudSession
+                do {
+                    startedSession = try await sendStart(for: session, idToken: idToken)
+                } catch {
+                    guard isMissingSessionError(error) ||
+                        isConcurrentSessionConflict(error) else {
+                        throw error
+                    }
+                    deferredSessionIDs.insert(action.sessionID)
+                    continue
+                }
+                updatedSessions.append(startedSession)
+                remoteSessionIDs.insert(session.id)
+            }
+
+            do {
+                switch action.type {
+                case .start:
+                    if let remoteActive = cloudData.activeSession,
+                       remoteActive.id != action.sessionID {
+                        if !remoteSessionIDs.contains(action.sessionID) {
+                            deferredSessionIDs.insert(action.sessionID)
+                        }
+                        continue
+                    }
+                    if let session = findLocalSession(id: action.sessionID) {
+                        if session.endedAt != nil {
+                            continue
+                        }
+                        let startedSession = try await sendStart(
+                            for: session,
+                            idToken: idToken
+                        )
+                        updatedSessions.append(startedSession)
+                        remoteSessionIDs.insert(session.id)
+                        break
+                    }
+                    if remoteSessionIDs.contains(action.sessionID) {
+                        try TimerPersistence.removePendingAction(id: action.id)
+                        continue
+                    }
+                    if deletedBackupSessionIDs == nil {
+                        let deletedData: DeletedSessionsData = try await syncClient.request(
+                            action: "getDeletedSessions",
+                            idToken: idToken
+                        )
+                        deletedBackupSessionIDs = Set(deletedData.sessions.map(\.id))
+                    }
+                    if deletedBackupSessionIDs?.contains(action.sessionID) == true {
+                        deletedSessionIDs.insert(action.sessionID)
+                        try TimerPersistence.removePendingAction(id: action.id)
+                        continue
+                    }
+                    if let session = action.sessionSnapshot {
+                        guard session.id == action.sessionID else {
+                            throw GoogleAppsScriptClientError.rejected(
+                                "A saved timer start contains a mismatched session record."
+                            )
+                        }
+                        if session.endedAt != nil {
+                            continue
+                        }
+                        let startedSession = try await sendStart(
+                            for: session,
+                            idToken: idToken
+                        )
+                        updatedSessions.append(startedSession)
+                        remoteSessionIDs.insert(session.id)
+                        break
+                    }
+                    orphanedSessionIDs.insert(action.sessionID)
+                    try TimerPersistence.removePendingAction(id: action.id)
+                    continue
+                case .pause:
+                    updatedSessions.append(
+                        try await syncClient.request(
+                            action: "pauseSession",
+                            parameters: [action.sessionID, iso8601(action.timestamp)],
+                            idToken: idToken
+                        )
+                    )
+                case .resume:
+                    updatedSessions.append(
+                        try await syncClient.request(
+                            action: "resumeSession",
+                            parameters: [action.sessionID, iso8601(action.timestamp)],
+                            idToken: idToken
+                        )
+                    )
+                case .stop:
+                    updatedSessions.append(
+                        try await syncClient.request(
+                            action: "stopSession",
+                            parameters: [action.sessionID, iso8601(action.timestamp)],
+                            idToken: idToken
+                        )
+                    )
+                case .updateEstimate:
+                    guard let estimatedDurationSeconds = action.estimatedDurationSeconds else {
+                        throw GoogleAppsScriptClientError.rejected(
+                            "A saved estimate change is missing its duration."
+                        )
+                    }
+                    updatedSessions.append(
+                        try await syncClient.request(
+                            action: "updateSessionEstimate",
+                            parameters: [action.sessionID, estimatedDurationSeconds],
+                            idToken: idToken
+                        )
+                    )
+                case .updateInterruption:
+                    guard let interruptionSeconds = action.interruptionSeconds else {
+                        throw GoogleAppsScriptClientError.rejected(
+                            "A saved interruption change is missing its duration."
+                        )
+                    }
+                    updatedSessions.append(
+                        try await syncClient.request(
+                            action: "updateSessionInterruption",
+                            parameters: [action.sessionID, interruptionSeconds],
+                            idToken: idToken
+                        )
+                    )
+                }
+            } catch {
+                guard isMissingSessionError(error) ||
+                    isConcurrentSessionConflict(error) else {
+                    throw error
+                }
+                deferredSessionIDs.insert(action.sessionID)
                 continue
-            case .pause:
-                updatedSessions.append(
-                    try await syncClient.request(
-                        action: "pauseSession",
-                        parameters: [action.sessionID, iso8601(action.timestamp)],
-                        idToken: idToken
-                    )
-                )
-            case .resume:
-                updatedSessions.append(
-                    try await syncClient.request(
-                        action: "resumeSession",
-                        parameters: [action.sessionID, iso8601(action.timestamp)],
-                        idToken: idToken
-                    )
-                )
-            case .stop:
-                updatedSessions.append(
-                    try await syncClient.request(
-                        action: "stopSession",
-                        parameters: [action.sessionID, iso8601(action.timestamp)],
-                        idToken: idToken
-                    )
-                )
-            case .updateEstimate:
-                guard let estimatedDurationSeconds = action.estimatedDurationSeconds else {
-                    throw GoogleAppsScriptClientError.rejected(
-                        "A saved estimate change is missing its duration."
-                    )
-                }
-                updatedSessions.append(
-                    try await syncClient.request(
-                        action: "updateSessionEstimate",
-                        parameters: [action.sessionID, estimatedDurationSeconds],
-                        idToken: idToken
-                    )
-                )
-            case .updateInterruption:
-                guard let interruptionSeconds = action.interruptionSeconds else {
-                    throw GoogleAppsScriptClientError.rejected(
-                        "A saved interruption change is missing its duration."
-                    )
-                }
-                updatedSessions.append(
-                    try await syncClient.request(
-                        action: "updateSessionInterruption",
-                        parameters: [action.sessionID, interruptionSeconds],
-                        idToken: idToken
-                    )
-                )
             }
             try TimerPersistence.removePendingAction(id: action.id)
         }
-        return (updatedSessions, deletedSessionIDs, orphanedSessionIDs)
+        return (
+            updatedSessions,
+            deletedSessionIDs,
+            orphanedSessionIDs,
+            deferredSessionIDs
+        )
     }
 
     private func discardPendingActionsForCompletedSessions(in cloudData: CloudTimerData) throws {
@@ -1868,50 +2004,62 @@ final class TimerStore: ObservableObject {
                 continue
             }
 
-            var payload: [String: Any] = [
-                "sessionId": session.id,
-                "taskId": session.taskIdentifier,
-                "activity": session.activity,
-                "details": session.details.map { $0 as Any } ?? NSNull(),
-                "category": session.category,
-                "timerMode": session.timerMode.rawValue,
-                "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
-                "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
-                "initialEstimatedDurationSeconds": session.initialEstimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
-                "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
-                "startTime": iso8601(session.startedAt),
-                "endTime": iso8601(session.endedAt!),
-                "durationMinutes": session.duration / 60,
-                "segmentsDurationMinutes": session.segments.isEmpty
-                    ? session.duration / 60
-                    : session.segments.reduce(0.0) { total, segment in
-                        let end = segment.endedAt ?? session.endedAt!
-                        return total + max(0, end.timeIntervalSince(segment.startedAt)) / 60
-                    }
-            ]
-            if let interruptionOverrideSeconds = session.interruptionOverrideSeconds {
-                payload["interruptionOverrideSeconds"] = interruptionOverrideSeconds
-            }
-            if !session.segments.isEmpty {
-                payload["segments"] = session.segments.map { segment -> [String: Any] in
-                    var value: [String: Any] = ["startTime": iso8601(segment.startedAt)]
-                    if let endedAt = segment.endedAt {
-                        value["endTime"] = iso8601(endedAt)
-                    } else {
-                        value["endTime"] = NSNull()
-                    }
-                    return value
-                }
-            }
             importedSessions.append(
-                try await syncClient.request(
-                    action: "importCompletedSession",
-                    parameters: [payload],
-                    idToken: idToken
-                )
+                try await importCompletedSession(session, idToken: idToken)
             )
         }
         return importedSessions
+    }
+
+    private func importCompletedSession(
+        _ session: TrackedSession,
+        idToken: String
+    ) async throws -> CloudSession {
+        guard let endedAt = session.endedAt else {
+            throw GoogleAppsScriptClientError.rejected(
+                "A completed session is missing its end time."
+            )
+        }
+        var payload: [String: Any] = [
+            "sessionId": session.id,
+            "taskId": session.taskIdentifier,
+            "activity": session.activity,
+            "details": session.details.map { $0 as Any } ?? NSNull(),
+            "category": session.category,
+            "timerMode": session.timerMode.rawValue,
+            "estimatedDurationMinutes": session.estimatedDurationMinutes.map { $0 as Any } ?? NSNull(),
+            "estimatedDurationSeconds": session.estimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
+            "initialEstimatedDurationSeconds": session.initialEstimatedDurationSeconds.map { $0 as Any } ?? NSNull(),
+            "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
+            "startTime": iso8601(session.startedAt),
+            "endTime": iso8601(endedAt),
+            "durationMinutes": session.duration / 60,
+            "segmentsDurationMinutes": session.segments.isEmpty
+                ? session.duration / 60
+                : session.segments.reduce(0.0) { total, segment in
+                    let end = segment.endedAt ?? endedAt
+                    return total + max(0, end.timeIntervalSince(segment.startedAt)) / 60
+                }
+        ]
+        if let interruptionOverrideSeconds = session.interruptionOverrideSeconds {
+            payload["interruptionOverrideSeconds"] = interruptionOverrideSeconds
+        }
+        if !session.segments.isEmpty {
+            payload["segments"] = session.segments.map { segment -> [String: Any] in
+                var value: [String: Any] = ["startTime": iso8601(segment.startedAt)]
+                if let segmentEnd = segment.endedAt {
+                    value["endTime"] = iso8601(segmentEnd)
+                } else {
+                    value["endTime"] = NSNull()
+                }
+                return value
+            }
+        }
+        return try await syncClient.request(
+            action: "importCompletedSession",
+            parameters: [payload],
+            idToken: idToken
+        )
     }
 
     private func reconcilePauseState(

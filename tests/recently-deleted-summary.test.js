@@ -7,11 +7,13 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(source, /deletedRecords: deletedRecords/);
-assert.match(source, /Tap or drag chart bars to see category totals\./);
-assert.match(source, /title: selectedDayKeys\.isEmpty\s*\?\s*"Summary"\s*:\s*"Deleted sessions by category"/);
+assert.match(source, /title: "Deletions by day"/);
+assert.match(source, /TrackerCalendar\.formatDay\(item\.date\)/);
+assert.match(source, /item\.count == 1 \? "deletion" : "deletions"/);
 assert.match(source, /private var categoryCounts: \[DeletedCategoryCount\]/);
-assert.match(source, /ForEach\(categoryCounts\)/);
-assert.match(source, /title: "Deleted sessions by category"/);
+assert.match(source, /Chart\(categoryCounts\)/);
+assert.match(source, /TrackerPalette\.categoryColor\(item\.category\)/);
+assert.match(source, /Tap a day to see deletions by category\./);
+assert.doesNotMatch(source, /summaryRecords|Tap or drag chart bars|RecentlyDeletedSweepOverlay/);
 
-console.log('Recently Deleted summary tests passed.');
+console.log('Recently Deleted daily and category chart tests passed.');

@@ -10,6 +10,7 @@ private struct DeletedDayCount: Identifiable {
 private struct DeletedCategoryCount: Identifiable {
     let category: String
     let count: Int
+
     var id: String { category }
 }
 
@@ -37,7 +38,6 @@ private struct DeletedDayGroup: Identifiable {
 struct RecentlyDeletedView: View {
     @ObservedObject var store: TimerStore
     @State private var selectedTask: DeletedTask?
-    @State private var selectedDeletedDayKeys = Set<String>()
     @State private var selectedSessionIDs = Set<String>()
     @State private var isSelecting = false
     @State private var pendingDeletionIDs = Set<String>()
@@ -78,14 +78,7 @@ struct RecentlyDeletedView: View {
     }
 
     private var taskDayGroups: [DeletedDayGroup] {
-        let visibleRecords = deletedRecords.filter { record in
-            guard !selectedDeletedDayKeys.isEmpty,
-                  let deletedKey = record.deletedAt.map(TrackerCalendar.dateKey) else {
-                return selectedDeletedDayKeys.isEmpty
-            }
-            return selectedDeletedDayKeys.contains(deletedKey)
-        }
-        let groupedTasks = Dictionary(grouping: visibleRecords) { record in
+        let groupedTasks = Dictionary(grouping: deletedRecords) { record in
             DeletedTaskBucketKey(
                 dayKey: record.deletedAt.map(TrackerCalendar.dateKey) ?? "unknown",
                 taskID: record.session.taskIdentifier,
@@ -118,30 +111,14 @@ struct RecentlyDeletedView: View {
         }
     }
 
-    private var selectedCategoryCounts: [DeletedCategoryCount] {
-        let selectedRecords = deletedRecords.filter { record in
-            guard let deletedAt = record.deletedAt else { return false }
-            return selectedDeletedDayKeys.contains(TrackerCalendar.dateKey(deletedAt))
-        }
-        let groupedRecords = Dictionary(grouping: selectedRecords) { record in
-            record.session.category
-        }
-        let counts = groupedRecords.map { entry in
-            DeletedCategoryCount(category: entry.key, count: entry.value.count)
-        }
-        return counts.sorted { first, second in
-            if first.count == second.count {
-                return first.category < second.category
-            }
-            return first.count > second.count
-        }
-    }
-
     var body: some View {
         List {
             if !dayCounts.isEmpty {
                 Section {
-                    TrackerSectionHeader(title: "Deleted sessions")
+                    TrackerSectionHeader(
+                        title: "Deleted sessions",
+                        backgroundColor: TrackerTheme.metricCardSurface
+                    )
                         .listRowSeparator(.hidden)
                     if let deletedChartRange {
                         Button {
@@ -161,23 +138,7 @@ struct RecentlyDeletedView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .listRowBackground(TrackerTheme.surface)
-            }
-
-            if !selectedDeletedDayKeys.isEmpty {
-                Section {
-                    ForEach(selectedCategoryCounts) { item in
-                        HStack {
-                            Text(item.category)
-                            Spacer()
-                            Text("\(item.count)")
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    }
-                } header: {
-                    TrackerSectionHeader(title: "Deleted sessions by category")
-                }
+                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
             }
 
             if let loadError = store.recentlyDeletedLoadError {
@@ -192,8 +153,12 @@ struct RecentlyDeletedView: View {
                         .font(.subheadline.weight(.semibold))
                     }
                 } header: {
-                    TrackerSectionHeader(title: "Tasks")
+                    TrackerSectionHeader(
+                        title: "Tasks",
+                        backgroundColor: TrackerTheme.metricCardSurface
+                    )
                 }
+                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
             } else if taskDayGroups.isEmpty {
                 Section {
                     if store.isLoadingRecentlyDeleted {
@@ -203,8 +168,12 @@ struct RecentlyDeletedView: View {
                             .foregroundStyle(.secondary)
                     }
                 } header: {
-                    TrackerSectionHeader(title: "Tasks")
+                    TrackerSectionHeader(
+                        title: "Tasks",
+                        backgroundColor: TrackerTheme.metricCardSurface
+                    )
                 }
+                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
             } else {
                 ForEach(ProgressiveRowItem.indexed(taskDayGroups)) { dayGroupRow in
                     let dayGroup = dayGroupRow.item
@@ -219,8 +188,12 @@ struct RecentlyDeletedView: View {
                                 .progressiveRowAppearance(index: taskOffset + indexedTask.index)
                         }
                     } header: {
-                        TrackerSectionHeader(title: dayGroup.title)
+                        TrackerSectionHeader(
+                            title: dayGroup.title,
+                            backgroundColor: TrackerTheme.metricCardSurface
+                        )
                     }
+                    .listRowBackground(TrackerTheme.surface)
                 }
             }
 
@@ -238,6 +211,8 @@ struct RecentlyDeletedView: View {
 
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
         .navigationTitle("Recently Deleted")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -255,12 +230,6 @@ struct RecentlyDeletedView: View {
         }
         .onChange(of: store.accountEmail) { _ in
             Task { await store.loadRecentlyDeletedSessions() }
-        }
-        .onChange(of: store.recentlyDeletedSessions.map(\.id)) { sessionIDs in
-            let survivingDates = Set(sessionIDs.compactMap {
-                store.recentlyDeletedAtBySessionID[$0].map(TrackerCalendar.dateKey)
-            })
-            selectedDeletedDayKeys.formIntersection(survivingDates)
         }
         .safeAreaInset(edge: .bottom) {
             if store.isRestoreStatusVisible {
@@ -297,7 +266,6 @@ struct RecentlyDeletedView: View {
                 RecentlyDeletedChartDetailView(
                     dayCounts: dayCounts,
                     fullRange: deletedChartRange,
-                    selectedDayKeys: $selectedDeletedDayKeys,
                     deletedRecords: deletedRecords
                 )
             }
@@ -307,29 +275,34 @@ struct RecentlyDeletedView: View {
     private struct RecentlyDeletedChartDetailView: View {
         let dayCounts: [DeletedDayCount]
         let fullRange: DateInterval
-        @Binding var selectedDayKeys: Set<String>
         let deletedRecords: [DeletedSessionRecord]
         @State private var zoom = ChartZoomState()
+        @State private var selectedDayID: String?
 
-        private var summaryRecords: [DeletedSessionRecord] {
-            guard !selectedDayKeys.isEmpty else { return deletedRecords }
-            return deletedRecords.filter {
-                $0.deletedAt.map(TrackerCalendar.dateKey).map {
-                    selectedDayKeys.contains($0)
-                } ?? false
-            }
+        private var selectedDay: DeletedDayCount? {
+            dayCounts.first { $0.id == selectedDayID }
         }
 
         private var categoryCounts: [DeletedCategoryCount] {
-            Dictionary(grouping: summaryRecords, by: { $0.session.category })
-                .map { category, records in
-                    DeletedCategoryCount(category: category, count: records.count)
-                }
-                .sorted {
-                    $0.count == $1.count
-                        ? $0.category < $1.category
-                        : $0.count > $1.count
-                }
+            guard let selectedDayID else { return [] }
+            return Dictionary(
+                grouping: deletedRecords.filter {
+                    $0.deletedAt.map(TrackerCalendar.dateKey) == selectedDayID
+                },
+                by: { $0.session.category }
+            )
+            .map { category, records in
+                DeletedCategoryCount(category: category, count: records.count)
+            }
+            .sorted {
+                $0.count == $1.count
+                    ? $0.category < $1.category
+                    : $0.count > $1.count
+            }
+        }
+
+        private var categoryCountAxisMaximum: Double {
+            Double(max(1, categoryCounts.map(\.count).max() ?? 0)) * 1.25
         }
 
         private var axisStride: Int {
@@ -345,32 +318,23 @@ struct RecentlyDeletedView: View {
         var body: some View {
             List {
                 Section {
-                    let lowerBound = Date(timeIntervalSinceReferenceDate:
-                        zoom.visibleDomain(
-                            start: fullRange.start.timeIntervalSinceReferenceDate,
-                            end: fullRange.end.timeIntervalSinceReferenceDate,
-                            minimumSpan: 24 * 60 * 60
-                        ).lowerBound
-                    )
-                    let upperBound = Date(timeIntervalSinceReferenceDate:
-                        zoom.visibleDomain(
-                            start: fullRange.start.timeIntervalSinceReferenceDate,
-                            end: fullRange.end.timeIntervalSinceReferenceDate,
-                            minimumSpan: 24 * 60 * 60
-                        ).upperBound
-                    )
                     Chart(dayCounts) { item in
                         BarMark(
                             x: .value("Date", item.date, unit: .day),
                             y: .value("Deleted sessions", item.count)
                         )
                         .foregroundStyle(
-                            selectedDayKeys.isEmpty || selectedDayKeys.contains(item.id)
+                            selectedDayID == nil || selectedDayID == item.id
                                 ? Color.red
-                                : Color.red.opacity(0.38)
+                                : Color.red.opacity(0.35)
                         )
                     }
-                    .chartXScale(domain: lowerBound...upperBound)
+                    .zoomableDateChart(
+                        zoom: $zoom,
+                        fullRange: fullRange,
+                        minimumSpan: 24 * 60 * 60,
+                        onTap: selectDay(at:)
+                    )
                     .frame(height: 220)
                     .chartXAxis {
                         AxisMarks(values: .stride(by: .day, count: axisStride)) { _ in
@@ -378,53 +342,77 @@ struct RecentlyDeletedView: View {
                             AxisValueLabel(format: .dateTime.month(.abbreviated).day())
                         }
                     }
-                    .chartOverlay { proxy in
-                        GeometryReader { geometry in
-                            RecentlyDeletedSweepOverlay(
-                                proxy: proxy,
-                                plotFrame: chartPlotFrame(proxy: proxy, geometry: geometry),
-                                dayCounts: dayCounts,
-                                selectedDayKeys: $selectedDayKeys
-                            )
-                        }
-                    }
                     ChartZoomResetButton(zoom: $zoom)
+                    Text("Tap a day to see deletions by category.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } header: {
-                    TrackerSectionHeader(title: "Deleted sessions")
+                    TrackerSectionHeader(
+                        title: "Deleted sessions",
+                        backgroundColor: TrackerTheme.metricCardSurface
+                    )
+                }
+                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
+
+                if let selectedDay, !categoryCounts.isEmpty {
+                    Section {
+                        Chart(categoryCounts) { item in
+                            BarMark(
+                                x: .value("Deleted sessions", item.count),
+                                y: .value("Category", item.category)
+                            )
+                            .foregroundStyle(TrackerPalette.categoryColor(item.category))
+                            .annotation(position: .trailing) {
+                                Text("\(item.count)")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                        .chartXScale(domain: 0...categoryCountAxisMaximum)
+                        .chartXAxis {
+                            AxisMarks(position: .bottom)
+                        }
+                        .chartYAxis {
+                            AxisMarks(position: .leading)
+                        }
+                        .frame(height: max(160, CGFloat(categoryCounts.count) * 44))
+                    } header: {
+                        TrackerSectionHeader(
+                            title: "Deletions by category — \(TrackerCalendar.formatDay(selectedDay.date))",
+                            backgroundColor: TrackerTheme.metricCardSurface
+                        )
+                    }
+                    .trackerListSectionBackground(TrackerTheme.metricCardSurface)
                 }
 
                 Section {
-                    if selectedDayKeys.isEmpty {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Deleted sessions")
-                                    .foregroundStyle(.secondary)
-                                Text("Tap or drag chart bars to see category totals.")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            Spacer()
-                            Text("\(summaryRecords.count)")
-                                .font(.title3.weight(.semibold).monospacedDigit())
-                        }
-                    } else {
-                        ForEach(categoryCounts) { item in
+                    VStack(spacing: 0) {
+                        ForEach(dayCounts) { item in
                             HStack {
-                                Text(item.category)
+                                Text(TrackerCalendar.formatDay(item.date))
                                 Spacer()
-                                Text("\(item.count)")
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
+                                Text(
+                                    "\(item.count) " +
+                                        (item.count == 1 ? "deletion" : "deletions")
+                                )
+                                .fontWeight(.semibold)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.red)
+                            }
+                            .padding(.vertical, 12)
+                            if item.id != dayCounts.last?.id {
+                                Divider()
                             }
                         }
                     }
+                    .listRowSeparator(.hidden)
                 } header: {
                     TrackerSectionHeader(
-                        title: selectedDayKeys.isEmpty
-                            ? "Summary"
-                            : "Deleted sessions by category"
+                        title: "Deletions by day",
+                        backgroundColor: TrackerTheme.metricCardSurface
                     )
                 }
+                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
             }
             .navigationTitle("Deleted sessions")
             .navigationBarTitleDisplayMode(.inline)
@@ -432,105 +420,15 @@ struct RecentlyDeletedView: View {
             .scrollContentBackground(.hidden)
             .background(TrackerTheme.surface)
         }
-    }
 
-    private struct RecentlyDeletedSweepOverlay: View {
-        let proxy: ChartProxy
-        let plotFrame: CGRect
-        let dayCounts: [DeletedDayCount]
-        @Binding var selectedDayKeys: Set<String>
-        @State private var anchorDayKey: String?
-        @State private var rangeShouldSelect = true
-        @State private var previousDayIndex: Int?
-        @State private var previousDirection: Int?
-
-        var body: some View {
-            Rectangle()
-                .fill(.clear)
-                .contentShape(Rectangle())
-                .gesture(
-                    LongPressGesture(minimumDuration: 0.25)
-                        .sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { sequence in
-                            switch sequence {
-                            case .second(true, let drag):
-                                guard let drag,
-                                      let date = proxy.value(
-                                        atX: drag.location.x - plotFrame.minX,
-                                        as: Date.self
-                                      ),
-                                      let nearest = nearestDay(to: date) else { return }
-                                if anchorDayKey == nil {
-                                    anchorDayKey = nearest.id
-                                    rangeShouldSelect = !selectedDayKeys.contains(nearest.id)
-                                }
-                                selectRange(to: nearest)
-                            default:
-                                break
-                            }
-                        }
-                        .onEnded { _ in
-                            anchorDayKey = nil
-                            previousDayIndex = nil
-                            previousDirection = nil
-                        }
-                )
-                .simultaneousGesture(
-                    SpatialTapGesture()
-                .onEnded { value in
-                    guard let date = proxy.value(
-                        atX: value.location.x - plotFrame.minX,
-                        as: Date.self
-                    ), let nearest = nearestDay(to: date) else { return }
-                    if selectedDayKeys.contains(nearest.id) {
-                        selectedDayKeys.remove(nearest.id)
-                    } else {
-                        selectedDayKeys.insert(nearest.id)
-                    }
-                }
-                )
-        }
-
-        private func nearestDay(to date: Date) -> DeletedDayCount? {
-            dayCounts.min {
+        private func selectDay(at date: Date) {
+            guard let nearestDay = dayCounts.min(by: {
                 abs($0.date.timeIntervalSince(date)) <
                     abs($1.date.timeIntervalSince(date))
-            }
-        }
-
-        private func selectRange(to current: DeletedDayCount) {
-            guard let anchorDayKey,
-                  let anchor = dayCounts.first(where: { $0.id == anchorDayKey }),
-                  let anchorIndex = dayCounts.firstIndex(where: { $0.id == anchor.id }),
-                  let currentIndex = dayCounts.firstIndex(where: { $0.id == current.id }) else {
+            }) else {
                 return
             }
-            if let previousIndex = previousDayIndex,
-               previousIndex != currentIndex {
-                let direction = currentIndex >= previousIndex ? 1 : -1
-                if let previousDirection,
-                   previousDirection != direction {
-                    let lower = min(previousIndex, currentIndex)
-                    let upper = max(previousIndex, currentIndex)
-                    for index in lower...upper {
-                        selectedDayKeys.remove(dayCounts[index].id)
-                    }
-                    previousDayIndex = currentIndex
-                    self.previousDirection = direction
-                    return
-                }
-                previousDirection = direction
-            }
-            previousDayIndex = currentIndex
-            let lower = min(anchorIndex, currentIndex)
-            let upper = max(anchorIndex, currentIndex)
-            for index in lower...upper {
-                if rangeShouldSelect {
-                    selectedDayKeys.insert(dayCounts[index].id)
-                } else {
-                    selectedDayKeys.remove(dayCounts[index].id)
-                }
-            }
+            selectedDayID = selectedDayID == nearestDay.id ? nil : nearestDay.id
         }
     }
 

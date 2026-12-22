@@ -56,12 +56,15 @@ assert.match(viewSource, /Loading deleted sessions/);
 assert.match(viewSource, /loadMoreRecentlyDeletedSessions\(\)/);
 assert.match(storeSource, /func loadMoreRecentlyDeletedSessions\(\) async/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
-assert.match(viewSource, /\.zoomableDateChart\(\s*zoom: \$deletedChartZoom/);
-assert.match(viewSource, /ChartZoomResetButton\(zoom: \$deletedChartZoom\)/);
-assert.match(viewSource, /private func selectDeletedDay\(near date: Date\)/);
-assert.match(viewSource, /Chart\(selectedDayCategoryCounts\)/);
-assert.match(viewSource, /selectedDeletedDayKey/);
-assert.match(viewSource, /TrackerSectionHeader\(title: dayGroup\.title\)/);
+assert.match(viewSource, /\.zoomableDateChart\(\s*zoom: \$zoom/);
+assert.match(viewSource, /ChartZoomResetButton\(zoom: \$zoom\)/);
+assert.match(viewSource, /private func selectDay\(at date: Date\)/);
+assert.match(viewSource, /Chart\(categoryCounts\)/);
+assert.match(viewSource, /selectedDayID/);
+assert.match(
+  viewSource,
+  /TrackerSectionHeader\(\s*title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.metricCardSurface/
+);
 assert.match(viewSource, /TrackerCalendar\.formatDuration\(task\.totalDuration\)/);
 assert.match(viewSource, /TrackerCalendar\.formatClock\(\$0\)/);
 assert.match(storeSource, /recentlyDeletedAtBySessionID/);

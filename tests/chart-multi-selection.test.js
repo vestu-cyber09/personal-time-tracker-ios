@@ -7,17 +7,19 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-assert.match(source, /@State private var selectedDeletedDayKeys = Set<String>\(\)/);
-assert.match(source, /RecentlyDeletedSweepOverlay/);
-assert.match(source, /LongPressGesture\(minimumDuration: 0\.25\)/);
-assert.match(source, /sequenced\(before: DragGesture\(minimumDistance: 0\)\)/);
-assert.match(source, /selectRange\(to: nearest\)/);
-assert.match(source, /SpatialTapGesture/);
+assert.doesNotMatch(
+  source,
+  /selectedDeletedDayKeys|RecentlyDeletedSweepOverlay|selectRange|rangeShouldSelect|LongPressGesture/
+);
+assert.match(source, /\.zoomableDateChart\([\s\S]*?fullRange: fullRange/);
+assert.match(source, /@State private var selectedDayID: String\?/);
+assert.match(source, /onTap: selectDay\(at:\)/);
 const sharedOverlay = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
   'utf8'
 );
 assert.doesNotMatch(sharedOverlay, /onDateSweep|onNumericSweep/);
 assert.doesNotMatch(sharedOverlay, /LongPressGesture\(minimumDuration: 0\.25\)/);
+assert.match(sharedOverlay, /onTap: \(\(Date\) -> Void\)\? = nil/);
 
-console.log('Chart multi-selection tests passed.');
+console.log('Recently Deleted chart selection tests passed.');

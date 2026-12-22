@@ -832,7 +832,7 @@ extension View {
         zoom: Binding<ChartZoomState>,
         fullRange: DateInterval,
         minimumSpan: TimeInterval,
-        onTap: @escaping (Date) -> Void
+        onTap: ((Date) -> Void)? = nil
     ) -> some View {
         let start = fullRange.start.timeIntervalSinceReferenceDate
         let end = fullRange.end.timeIntervalSinceReferenceDate

@@ -47,7 +47,18 @@ assert.match(dashboardSource, /TrackerSectionHeader\(title: "SLEEP HISTORY"\)[\s
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "RECENT SLEEP RECORDS"\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);
-assert.match(deletedSource, /TrackerSectionHeader\(title: "Deleted sessions"\)/);
+assert.match(
+  deletedSource,
+  /TrackerSectionHeader\([\s\S]*?title: "Deleted sessions"[\s\S]*?backgroundColor: TrackerTheme\.metricCardSurface/
+);
+assert.match(
+  deletedSource,
+  /title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.metricCardSurface/
+);
+assert.match(
+  deletedSource,
+  /\.scrollContentBackground\(\.hidden\)\s*\.background\(TrackerTheme\.surface\)/
+);
 for (const source of [timerSource, dashboardSource, deletedSource]) {
   assert.doesNotMatch(source, /\bSection\(\s*(?:"|[A-Za-z])/);
 }
