@@ -85,12 +85,12 @@ final class TimerStore: ObservableObject {
 
     init() {
         refreshFromPersistence()
-        let cachedSleepRecords = TimerPersistence.loadSleepHistoryCache()
+        let cachedSleepRecords = TimerCloudCache.loadSleepHistory()
         if !cachedSleepRecords.isEmpty {
             sleepRecords = cachedSleepRecords
             hasLoadedSleepHistory = true
         }
-        let cachedDeletedSessions = TimerPersistence.loadRecentlyDeletedCache()
+        let cachedDeletedSessions = TimerCloudCache.loadRecentlyDeleted()
         if !cachedDeletedSessions.isEmpty {
             var deletedSessions: [(session: TrackedSession, deletedAt: Date?)] = []
             for cloudSession in cachedDeletedSessions {
@@ -175,7 +175,7 @@ final class TimerStore: ObservableObject {
             recentlyDeletedNextOffset = result.nextOffset
             hasLoadedRecentlyDeletedPage = true
             if offset == 0 {
-                TimerPersistence.saveRecentlyDeletedCache(result.sessions)
+                TimerCloudCache.saveRecentlyDeleted(result.sessions)
             }
         } catch {
             recentlyDeletedLoadError =
@@ -238,7 +238,7 @@ final class TimerStore: ObservableObject {
             }
             sleepHistoryNextOffset = result.nextOffset
             hasLoadedSleepHistory = true
-            TimerPersistence.saveSleepHistoryCache(sleepRecords)
+            TimerCloudCache.saveSleepHistory(sleepRecords)
         } catch {
             sleepHistoryLoadError =
                 "Sleep history could not be loaded: \(error.localizedDescription)"
@@ -1520,7 +1520,7 @@ final class TimerStore: ObservableObject {
                 }
                 hasLoadedSleepHistory = true
                 sleepHistoryNextOffset = cloudData.nextSleepOffset
-                TimerPersistence.saveSleepHistoryCache(cloudData.sleepRecords)
+                TimerCloudCache.saveSleepHistory(cloudData.sleepRecords)
             }
             if !cloudData.recentlyDeletedSessions.isEmpty ||
                 cloudData.recentlyDeletedTotalCount != nil {
@@ -1539,7 +1539,7 @@ final class TimerStore: ObservableObject {
                 recentlyDeletedTotalCount = cloudData.recentlyDeletedTotalCount ?? deletedSessions.count
                 recentlyDeletedNextOffset = cloudData.recentlyDeletedNextOffset
                 hasLoadedRecentlyDeletedPage = true
-                TimerPersistence.saveRecentlyDeletedCache(cloudData.recentlyDeletedSessions)
+                TimerCloudCache.saveRecentlyDeleted(cloudData.recentlyDeletedSessions)
             }
 
             if let activeSession {

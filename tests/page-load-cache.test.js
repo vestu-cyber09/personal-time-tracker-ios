@@ -15,12 +15,14 @@ const client = fs.readFileSync(
   'utf8'
 );
 
-assert.match(persistence, /sleepHistoryCacheKey/);
-assert.match(persistence, /recentlyDeletedCacheKey/);
-assert.match(store, /TimerPersistence\.loadSleepHistoryCache\(\)/);
-assert.match(store, /TimerPersistence\.loadRecentlyDeletedCache\(\)/);
-assert.match(store, /TimerPersistence\.saveSleepHistoryCache/);
-assert.match(store, /TimerPersistence\.saveRecentlyDeletedCache/);
+assert.doesNotMatch(persistence, /CloudSleepRecord|DeletedCloudSession/);
+assert.match(client, /enum TimerCloudCache/);
+assert.match(client, /sleepHistoryCacheKey/);
+assert.match(client, /recentlyDeletedCacheKey/);
+assert.match(store, /TimerCloudCache\.loadSleepHistory\(\)/);
+assert.match(store, /TimerCloudCache\.loadRecentlyDeleted\(\)/);
+assert.match(store, /TimerCloudCache\.saveSleepHistory/);
+assert.match(store, /TimerCloudCache\.saveRecentlyDeleted/);
 assert.match(client, /struct DeletedCloudSession: Codable/);
 assert.match(client, /struct CloudSleepRecord: Codable/);
 

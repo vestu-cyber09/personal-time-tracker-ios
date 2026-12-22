@@ -678,28 +678,6 @@ enum TimerPersistence {
     static let pendingDeletionsKey = "pendingSessionDeletions"
     static let syncRevisionKey = "timerSyncRevision"
     static let sessionHistoryOffsetKey = "timerSessionHistoryOffset"
-    static let sleepHistoryCacheKey = "timerSleepHistoryCache"
-    static let recentlyDeletedCacheKey = "timerRecentlyDeletedCache"
-
-    static func loadSleepHistoryCache() -> [CloudSleepRecord] {
-        guard let data = UserDefaults.standard.data(forKey: sleepHistoryCacheKey) else { return [] }
-        return (try? JSONDecoder().decode([CloudSleepRecord].self, from: data)) ?? []
-    }
-
-    static func saveSleepHistoryCache(_ records: [CloudSleepRecord]) {
-        guard let data = try? JSONEncoder().encode(records) else { return }
-        UserDefaults.standard.set(data, forKey: sleepHistoryCacheKey)
-    }
-
-    static func loadRecentlyDeletedCache() -> [DeletedCloudSession] {
-        guard let data = UserDefaults.standard.data(forKey: recentlyDeletedCacheKey) else { return [] }
-        return (try? JSONDecoder().decode([DeletedCloudSession].self, from: data)) ?? []
-    }
-
-    static func saveRecentlyDeletedCache(_ sessions: [DeletedCloudSession]) {
-        guard let data = try? JSONEncoder().encode(sessions) else { return }
-        UserDefaults.standard.set(data, forKey: recentlyDeletedCacheKey)
-    }
 
     static func loadSyncRevision() -> Int? {
         guard let revision = UserDefaults.standard.object(forKey: syncRevisionKey) as? Int,

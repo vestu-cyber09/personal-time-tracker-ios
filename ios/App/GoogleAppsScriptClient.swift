@@ -257,6 +257,31 @@ struct CloudSleepRecord: Codable, Identifiable, Equatable {
     var id: String { sessionId ?? "\(wakeUpDate)-\(sleepStartTime)-\(wakeUpTime)" }
 }
 
+enum TimerCloudCache {
+    private static let sleepHistoryCacheKey = "timerSleepHistoryCache"
+    private static let recentlyDeletedCacheKey = "timerRecentlyDeletedCache"
+
+    static func loadSleepHistory() -> [CloudSleepRecord] {
+        guard let data = UserDefaults.standard.data(forKey: sleepHistoryCacheKey) else { return [] }
+        return (try? JSONDecoder().decode([CloudSleepRecord].self, from: data)) ?? []
+    }
+
+    static func saveSleepHistory(_ records: [CloudSleepRecord]) {
+        guard let data = try? JSONEncoder().encode(records) else { return }
+        UserDefaults.standard.set(data, forKey: sleepHistoryCacheKey)
+    }
+
+    static func loadRecentlyDeleted() -> [DeletedCloudSession] {
+        guard let data = UserDefaults.standard.data(forKey: recentlyDeletedCacheKey) else { return [] }
+        return (try? JSONDecoder().decode([DeletedCloudSession].self, from: data)) ?? []
+    }
+
+    static func saveRecentlyDeleted(_ sessions: [DeletedCloudSession]) {
+        guard let data = try? JSONEncoder().encode(sessions) else { return }
+        UserDefaults.standard.set(data, forKey: recentlyDeletedCacheKey)
+    }
+}
+
 struct DeletedSessionsResult: Decodable {
     let deletedCount: Int
     let alreadyAbsentCount: Int?
