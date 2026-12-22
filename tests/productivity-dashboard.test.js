@@ -50,6 +50,26 @@ for (const title of [
   assert.ok(source.includes(`TrackerSectionHeader(title: "${title}")`));
 }
 
+for (const title of [
+  'Summary',
+  'Time by category',
+  'Daily time',
+  'Daily activity timeline',
+  'Productivity',
+  'AVERAGE DAILY TIME',
+  'SLEEP OVERVIEW',
+  'SLEEP HISTORY'
+]) {
+  assert.doesNotMatch(
+    source,
+    new RegExp(`\\} header: \\{\\s*TrackerSectionHeader\\(title: "${title}"\\)`)
+  );
+  assert.match(
+    source,
+    new RegExp(`Section \\{\\s*TrackerSectionHeader\\(title: "${title}"\\)[\\s\\S]*?\\.listRowSeparator\\(\\.hidden\\)`)
+  );
+}
+
 function dashboardSection(start, end) {
   const startIndex = dashboard.indexOf(start);
   const endIndex = dashboard.indexOf(end, startIndex);
@@ -64,7 +84,7 @@ function dashboardSectionByHeader(title) {
   const startIndex = dashboard.lastIndexOf('Section {', headerIndex);
   assert.notEqual(headerIndex, -1, `${header} should be defined.`);
   assert.notEqual(startIndex, -1, `Section for ${header} should be defined.`);
-  return dashboard.slice(startIndex, headerIndex);
+  return dashboard.slice(headerIndex, dashboard.indexOf('\n            }', headerIndex));
 }
 
 const calculatorStart = source.indexOf('private enum ProductivityDashboardCalculator {');

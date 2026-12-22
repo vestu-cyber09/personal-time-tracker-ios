@@ -146,6 +146,8 @@ struct RecentlyDeletedView: View {
         List {
             if !dayCounts.isEmpty {
                 Section {
+                    TrackerSectionHeader(title: "Deleted sessions")
+                        .listRowSeparator(.hidden)
                     VStack(alignment: .leading, spacing: 8) {
                         if let deletedChartRange {
                             Chart(dayCounts) { item in
@@ -181,8 +183,6 @@ struct RecentlyDeletedView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                } header: {
-                    TrackerSectionHeader(title: "Deleted sessions")
                 }
             }
 

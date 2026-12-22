@@ -1547,8 +1547,14 @@ final class TimerStore: ObservableObject {
         }
         if details.localizedCaseInsensitiveContains(
             "Another session is active in your Google Sheet."
-        ) {
-            return "Sync paused: \(details)"
+        ) ||
+            details.localizedCaseInsensitiveContains(
+                "A session is already running."
+            ) ||
+            details.localizedCaseInsensitiveContains(
+                "Pause it before starting another."
+            ) {
+            return "Sync paused: another timer is already running in your Google Sheet. Stop or pause that timer, then tap Sync now."
         }
         return "Sync failed: \(details)"
     }

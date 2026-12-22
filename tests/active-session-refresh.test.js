@@ -178,7 +178,19 @@ function makeContext(record) {
   );
   assert.match(
     timerStore,
-    /localizedCaseInsensitiveContains\(\s*"Another session is active in your Google Sheet\."\s*\)\s*\{\s*return "Sync paused:/
+    /"Another session is active in your Google Sheet\."/
+  );
+  assert.match(
+    timerStore,
+    /"A session is already running\."/
+  );
+  assert.match(
+    timerStore,
+    /"Pause it before starting another\."/
+  );
+  assert.match(
+    timerStore,
+    /return "Sync paused: another timer is already running/
   );
 }
 

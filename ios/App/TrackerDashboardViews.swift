@@ -69,6 +69,7 @@ enum TrackerPalette {
 struct CategoryOutlineBadge: View {
     let category: String
     let font: Font
+    var scale: CGFloat = 0.8
 
     private var color: Color {
         TrackerPalette.categoryColor(category)
@@ -85,7 +86,7 @@ struct CategoryOutlineBadge: View {
                     .stroke(color, lineWidth: 1)
             }
             .fixedSize()
-            .scaleEffect(0.8, anchor: .leading)
+            .scaleEffect(scale, anchor: .leading)
     }
 }
 
@@ -1824,6 +1825,8 @@ private struct DailyTimeDetailView: View {
     var body: some View {
         List {
             Section {
+                TrackerSectionHeader(title: "Daily summary")
+                    .listRowSeparator(.hidden)
                 HStack {
                     Text(summaryLabel)
                     Spacer()
@@ -1831,12 +1834,12 @@ private struct DailyTimeDetailView: View {
                         .fontWeight(.semibold)
                         .monospacedDigit()
                 }
-            } header: {
-                TrackerSectionHeader(title: "Daily summary")
             }
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
+                TrackerSectionHeader(title: "Activity by time")
+                    .listRowSeparator(.hidden)
                 if hourlyCategoryTotals.isEmpty {
                     TrackerEmptyState(
                         title: "No activity",
@@ -1925,12 +1928,12 @@ private struct DailyTimeDetailView: View {
                         }
                     }
                 }
-            } header: {
-                TrackerSectionHeader(title: "Activity by time")
             }
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
+                TrackerSectionHeader(title: "All activity")
+                    .listRowSeparator(.hidden)
                 if timelineItems.isEmpty {
                     TrackerEmptyState(
                         title: "No activity",
@@ -1949,8 +1952,6 @@ private struct DailyTimeDetailView: View {
                         .progressiveRowAppearance(index: row.index)
                     }
                 }
-            } header: {
-                TrackerSectionHeader(title: "All activity")
             }
             .trackerListSectionBackground(TrackerTheme.surface)
         }
@@ -3279,6 +3280,8 @@ struct TrackerDashboardView: View {
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
+                    TrackerSectionHeader(title: "Summary")
+                        .listRowSeparator(.hidden)
                     metricRow(
                         "Tracked time",
                         value: dashboardSnapshot == nil
@@ -3301,12 +3304,12 @@ struct TrackerDashboardView: View {
                             ? "Calculating..."
                             : "\(filteredSessions.count)"
                     )
-                } header: {
-                    TrackerSectionHeader(title: "Summary")
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
+                    TrackerSectionHeader(title: "Time by category")
+                        .listRowSeparator(.hidden)
                     if let dashboardSnapshot, !categoryTotals.isEmpty {
                         categoryChart
                         ForEach(ProgressiveRowItem.indexed(categoryTotals)) { row in
@@ -3348,13 +3351,13 @@ struct TrackerDashboardView: View {
                         ProgressView("Calculating time by category…")
                             .frame(maxWidth: .infinity)
                     }
-                } header: {
-                    TrackerSectionHeader(title: "Time by category")
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 if !dailyActivityTotals.isEmpty {
                     Section {
+                        TrackerSectionHeader(title: "Daily time")
+                            .listRowSeparator(.hidden)
                         Button {
                             isDailyChartDetailPresented = true
                         } label: {
@@ -3370,13 +3373,13 @@ struct TrackerDashboardView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                    } header: {
-                        TrackerSectionHeader(title: "Daily time")
                     }
                     .trackerListSectionBackground(TrackerTheme.surface)
                 }
 
                 Section {
+                    TrackerSectionHeader(title: "Daily activity timeline")
+                        .listRowSeparator(.hidden)
                     if filteredTimelineSessions.isEmpty {
                         if dashboardSnapshot?.isComplete == true {
                             TrackerEmptyState(title: "No activity", symbol: "clock", description: "There are no sessions in this date range.")
@@ -3413,8 +3416,6 @@ struct TrackerDashboardView: View {
                             .listRowSeparator(.hidden)
                         }
                     }
-                } header: {
-                    TrackerSectionHeader(title: "Daily activity timeline")
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 
@@ -3903,6 +3904,8 @@ private struct ProductivityDashboardView: View {
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
+                TrackerSectionHeader(title: "Summary")
+                    .listRowSeparator(.hidden)
                 metricRow(
                     "Tracked time",
                     value: snapshot == nil
@@ -3921,12 +3924,12 @@ private struct ProductivityDashboardView: View {
                         ? "Loading..."
                         : TrackerCalendar.formatDuration(periodSeconds)
                 )
-            } header: {
-                TrackerSectionHeader(title: "Summary")
             }
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
+                TrackerSectionHeader(title: "Productivity")
+                    .listRowSeparator(.hidden)
                 VStack(spacing: 8) {
                     if snapshot == nil {
                         ProgressView("Calculating productivity...")
@@ -3987,12 +3990,14 @@ private struct ProductivityDashboardView: View {
                         classificationActivitiesSection(selectedClassificationTotal)
                     }
                 }
-            } header: {
-                TrackerSectionHeader(title: "Productivity")
             }
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
+                TrackerSectionHeader(
+                    title: "Daily \(dailyChartClassification.rawValue.lowercased()) time"
+                )
+                    .listRowSeparator(.hidden)
                 if snapshot == nil || (dailyChartTotals.isEmpty && snapshot?.isComplete != true) {
                     ProgressView("Preparing daily chart...")
                         .frame(maxWidth: .infinity)
@@ -4020,14 +4025,12 @@ private struct ProductivityDashboardView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            } header: {
-                TrackerSectionHeader(
-                    title: "Daily \(dailyChartClassification.rawValue.lowercased()) time"
-                )
             }
             .trackerListSectionBackground(TrackerTheme.surface)
 
             Section {
+                TrackerSectionHeader(title: "AVERAGE DAILY TIME")
+                    .listRowSeparator(.hidden)
                 if snapshot == nil {
                     ProgressView("Calculating averages...")
                 } else if let averageDailyTimeSummary {
@@ -4086,8 +4089,6 @@ private struct ProductivityDashboardView: View {
                     Text("No days in this period.")
                         .foregroundStyle(.secondary)
                 }
-            } header: {
-                TrackerSectionHeader(title: "AVERAGE DAILY TIME")
             }
             .trackerListSectionBackground(TrackerTheme.surface)
 
@@ -4387,6 +4388,8 @@ private struct AverageDailyTimeDetailSheet: View {
         NavigationStack {
             Form {
                 Section {
+                    TrackerSectionHeader(title: "SLEEP OVERVIEW")
+                        .listRowSeparator(.hidden)
                     metricRow(
                         "\(classificationName) time",
                         value: TrackerCalendar.formatDuration(averageSeconds)
@@ -5138,6 +5141,15 @@ struct SleepTrackerView: View {
     @State private var pendingSleepDeletionIDs = Set<String>()
     @State private var isSleepDeleteConfirmationPresented = false
 
+    private var sleepLoadKey: String {
+        [
+            selectedPage.rawValue,
+            period.rawValue,
+            String(customStart.timeIntervalSince1970),
+            String(customEnd.timeIntervalSince1970)
+        ].joined(separator: "|")
+    }
+
     private var selectedDays: [DateInterval] {
         let calendar = TrackerCalendar.calendar
         switch period {
@@ -5346,6 +5358,10 @@ struct SleepTrackerView: View {
             .task(id: store.activeSession?.id) {
                 await updateClockWhileTimerRuns()
             }
+            .task(id: sleepLoadKey) {
+                guard selectedPage == .sleep else { return }
+                await store.loadSleepHistoryIfNeeded()
+            }
             .sheet(item: $activeSleepDetail) { detail in
                 SleepDetailSheet(detail: detail)
                     .presentationDetents([.medium, .large])
@@ -5364,6 +5380,8 @@ struct SleepTrackerView: View {
                 cancelSleepSessionSelection()
                 if page == .productivity {
                     Task { await store.loadTimeHistoryIfNeeded() }
+                } else {
+                    Task { await store.loadSleepHistoryIfNeeded() }
                 }
             }
             .onChange(of: period) { _ in
@@ -5440,12 +5458,12 @@ struct SleepTrackerView: View {
                         }
                         .padding(.top, 4)
                     }
-                } header: {
-                    TrackerSectionHeader(title: "SLEEP OVERVIEW")
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
+                    TrackerSectionHeader(title: "SLEEP HISTORY")
+                        .listRowSeparator(.hidden)
                     if sleepHistoryEntries.isEmpty {
                         if store.isLoadingSleepHistory {
                             ProgressView("Loading sleep history…")
@@ -5473,8 +5491,6 @@ struct SleepTrackerView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                } header: {
-                    TrackerSectionHeader(title: "SLEEP HISTORY")
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 

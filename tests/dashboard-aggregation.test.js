@@ -72,6 +72,19 @@ const sleepDashboard = between(
 );
 assert.match(sleepDashboard, /private var sleepHistoryEntries: \[SleepEntry\]/);
 assert.match(sleepDashboard, /\$0\.wakeUp >= firstDay\.start && \$0\.wakeUp < lastDay\.end/);
+assert.match(sleepDashboard, /private var sleepLoadKey: String/);
+assert.match(
+  sleepDashboard,
+  /\.task\(id: sleepLoadKey\)\s*\{\s*guard selectedPage == \.sleep else \{ return \}\s*await store\.loadSleepHistoryIfNeeded\(\)\s*\}/
+);
+assert.match(
+  sleepDashboard,
+  /if page == \.productivity \{\s*Task \{ await store\.loadTimeHistoryIfNeeded\(\) \}\s*\} else \{\s*Task \{ await store\.loadSleepHistoryIfNeeded\(\) \}\s*\}/
+);
 assert.doesNotMatch(sleepDashboard, /selectedDays\.contains/);
+const sleepLoadTask = sleepDashboard.match(
+  /\.task\(id: sleepLoadKey\)\s*\{[\s\S]*?\n\s*\}/
+)?.[0] ?? '';
+assert.doesNotMatch(sleepLoadTask, /loadTimeHistoryIfNeeded/);
 
 console.log('Dashboard aggregation tests passed.');

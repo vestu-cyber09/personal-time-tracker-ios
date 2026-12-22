@@ -2,6 +2,33 @@ import GoogleSignIn
 import SwiftUI
 import UIKit
 
+private struct StopwatchDisplay: View {
+    let elapsed: TimeInterval
+
+    var body: some View {
+        let formatted = TimerClockFormatter.stopwatch(from: elapsed)
+        let fractionSeparator = formatted.firstIndex(of: ".")
+        let whole = fractionSeparator.map { String(formatted[..<$0]) } ?? formatted
+        let fraction: String
+        if let fractionSeparator {
+            fraction = String(formatted[formatted.index(after: fractionSeparator)...])
+        } else {
+            fraction = ""
+        }
+
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(whole)
+                .font(.system(size: 36, weight: .semibold, design: .rounded))
+            Text(".")
+                .font(.system(size: 36, weight: .semibold, design: .rounded))
+            Text(fraction)
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .foregroundStyle(.primary.opacity(0.92))
+        }
+        .monospacedDigit()
+    }
+}
+
 private struct RecentSessionScrollMetrics: Equatable {
     var thirdSessionBottom: CGFloat? = nil
     var viewportHeight: CGFloat? = nil
@@ -634,11 +661,13 @@ struct TimerView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(activeSession.activity)
-                                    .font(.headline)
+                                    .font(.system(size: 20.4, weight: .semibold))
+                                    .foregroundStyle(.primary)
                                     .lineLimit(2)
                                 CategoryOutlineBadge(
                                     category: activeSession.category,
-                                    font: .headline
+                                    font: .headline,
+                                    scale: 0.72
                                 )
                             }
                             if let sessionDetails = activeSession.details?
@@ -656,7 +685,7 @@ struct TimerView: View {
                             TimelineView(
                                 .periodic(
                                     from: .now,
-                                    by: activeSession.timerMode == .stopwatch ? 0.01 : 1
+                                    by: activeSession.timerMode == .stopwatch ? 1.0 / 60.0 : 1
                                 )
                             ) { context in
                                 let sessionElapsed = activeSession.elapsed(at: context.date)
@@ -684,9 +713,7 @@ struct TimerView: View {
                                     .accessibilityElement(children: .combine)
                                     .accessibilityLabel(remaining >= 0 ? "Time remaining" : "Elapsed time")
                                 } else {
-                                    Text(TimerClockFormatter.stopwatch(from: elapsed))
-                                        .font(.system(size: 36, weight: .semibold, design: .rounded))
-                                        .monospacedDigit()
+                                    StopwatchDisplay(elapsed: elapsed)
                                         .accessibilityLabel("Duration")
                                 }
                             }
