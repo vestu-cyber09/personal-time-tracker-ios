@@ -9,12 +9,9 @@ private struct StopwatchDisplay: View {
         let formatted = TimerClockFormatter.stopwatch(from: elapsed)
         let fractionSeparator = formatted.firstIndex(of: ".")
         let whole = fractionSeparator.map { String(formatted[..<$0]) } ?? formatted
-        let fraction: String
-        if let fractionSeparator {
-            fraction = String(formatted[formatted.index(after: fractionSeparator)...])
-        } else {
-            fraction = ""
-        }
+        let fraction = fractionSeparator.map {
+            String(formatted[formatted.index(after: $0)...])
+        } ?? ""
 
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(whole)
