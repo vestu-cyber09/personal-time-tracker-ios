@@ -49,11 +49,15 @@ assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);
 assert.match(
   deletedSource,
-  /TrackerSectionHeader\([\s\S]*?title: "Deleted sessions"[\s\S]*?backgroundColor: TrackerTheme\.metricCardSurface/
+  /TrackerSectionHeader\([\s\S]*?title: "Deleted sessions"[\s\S]*?backgroundColor: TrackerTheme\.surface/
 );
 assert.match(
   deletedSource,
-  /title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.metricCardSurface/
+  /title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.surface/
+);
+assert.match(
+  deletedSource,
+  /title: "Deletions by day",\s*backgroundColor: TrackerTheme\.surface/
 );
 assert.match(
   deletedSource,

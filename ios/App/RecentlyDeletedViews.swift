@@ -38,6 +38,9 @@ private struct DeletedDayGroup: Identifiable {
 struct RecentlyDeletedView: View {
     @ObservedObject var store: TimerStore
     @State private var selectedTask: DeletedTask?
+    @State private var isDeletedTaskDetailPresented = false
+    @State private var selectedDayGroup: DeletedDayGroup?
+    @State private var isDeletedDayDetailPresented = false
     @State private var selectedSessionIDs = Set<String>()
     @State private var isSelecting = false
     @State private var pendingDeletionIDs = Set<String>()
@@ -117,7 +120,7 @@ struct RecentlyDeletedView: View {
                 Section {
                     TrackerSectionHeader(
                         title: "Deleted sessions",
-                        backgroundColor: TrackerTheme.metricCardSurface
+                        backgroundColor: TrackerTheme.surface
                     )
                         .listRowSeparator(.hidden)
                     if let deletedChartRange {
@@ -138,7 +141,7 @@ struct RecentlyDeletedView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
+                .trackerListSectionBackground(TrackerTheme.surface)
             }
 
             if let loadError = store.recentlyDeletedLoadError {
@@ -155,10 +158,10 @@ struct RecentlyDeletedView: View {
                 } header: {
                     TrackerSectionHeader(
                         title: "Tasks",
-                        backgroundColor: TrackerTheme.metricCardSurface
+                        backgroundColor: TrackerTheme.surface
                     )
                 }
-                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
+                .trackerListSectionBackground(TrackerTheme.surface)
             } else if taskDayGroups.isEmpty {
                 Section {
                     if store.isLoadingRecentlyDeleted {
@@ -170,10 +173,10 @@ struct RecentlyDeletedView: View {
                 } header: {
                     TrackerSectionHeader(
                         title: "Tasks",
-                        backgroundColor: TrackerTheme.metricCardSurface
+                        backgroundColor: TrackerTheme.surface
                     )
                 }
-                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
+                .trackerListSectionBackground(TrackerTheme.surface)
             } else {
                 ForEach(ProgressiveRowItem.indexed(taskDayGroups)) { dayGroupRow in
                     let dayGroup = dayGroupRow.item
@@ -188,12 +191,31 @@ struct RecentlyDeletedView: View {
                                 .progressiveRowAppearance(index: taskOffset + indexedTask.index)
                         }
                     } header: {
-                        TrackerSectionHeader(
-                            title: dayGroup.title,
-                            backgroundColor: TrackerTheme.metricCardSurface
-                        )
+                        if dayGroup.date != nil {
+                            Button {
+                                openDayDetail(dayGroup)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(dayGroup.title)
+                                        .font(.headline)
+                                        .foregroundStyle(.secondary)
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(TrackerTheme.surface)
+                        } else {
+                            TrackerSectionHeader(
+                                title: dayGroup.title,
+                                backgroundColor: TrackerTheme.surface
+                            )
+                        }
                     }
-                    .listRowBackground(TrackerTheme.surface)
+                    .trackerListSectionBackground(TrackerTheme.surface)
                 }
             }
 
@@ -257,53 +279,41 @@ struct RecentlyDeletedView: View {
         } message: {
             Text("These sessions will be removed from the Deleted Backup sheet permanently.")
         }
-        .sheet(item: $selectedTask) { task in
-            RecentlyDeletedTaskSheet(store: store, task: task)
-                .presentationDetents([.medium, .large])
-        }
         .navigationDestination(isPresented: $isDeletedChartPresented) {
             if let deletedChartRange {
                 RecentlyDeletedChartDetailView(
+                    store: store,
                     dayCounts: dayCounts,
                     fullRange: deletedChartRange,
-                    deletedRecords: deletedRecords
+                    dayGroups: taskDayGroups
                 )
+            }
+        }
+        .navigationDestination(isPresented: $isDeletedDayDetailPresented) {
+            if let selectedDayGroup {
+                RecentlyDeletedDayDetailView(store: store, dayGroup: selectedDayGroup)
+            }
+        }
+        .navigationDestination(isPresented: $isDeletedTaskDetailPresented) {
+            if let selectedTask {
+                RecentlyDeletedTaskDetailView(store: store, task: selectedTask)
             }
         }
     }
 
+    private func openDayDetail(_ dayGroup: DeletedDayGroup) {
+        selectedDayGroup = dayGroup
+        isDeletedDayDetailPresented = true
+    }
+
     private struct RecentlyDeletedChartDetailView: View {
+        @ObservedObject var store: TimerStore
         let dayCounts: [DeletedDayCount]
         let fullRange: DateInterval
-        let deletedRecords: [DeletedSessionRecord]
+        let dayGroups: [DeletedDayGroup]
         @State private var zoom = ChartZoomState()
-        @State private var selectedDayID: String?
-
-        private var selectedDay: DeletedDayCount? {
-            dayCounts.first { $0.id == selectedDayID }
-        }
-
-        private var categoryCounts: [DeletedCategoryCount] {
-            guard let selectedDayID else { return [] }
-            return Dictionary(
-                grouping: deletedRecords.filter {
-                    $0.deletedAt.map(TrackerCalendar.dateKey) == selectedDayID
-                },
-                by: { $0.session.category }
-            )
-            .map { category, records in
-                DeletedCategoryCount(category: category, count: records.count)
-            }
-            .sorted {
-                $0.count == $1.count
-                    ? $0.category < $1.category
-                    : $0.count > $1.count
-            }
-        }
-
-        private var categoryCountAxisMaximum: Double {
-            Double(max(1, categoryCounts.map(\.count).max() ?? 0)) * 1.25
-        }
+        @State private var selectedDayGroup: DeletedDayGroup?
+        @State private var isDayDetailPresented = false
 
         private var axisStride: Int {
             let visible = zoom.visibleDomain(
@@ -323,17 +333,13 @@ struct RecentlyDeletedView: View {
                             x: .value("Date", item.date, unit: .day),
                             y: .value("Deleted sessions", item.count)
                         )
-                        .foregroundStyle(
-                            selectedDayID == nil || selectedDayID == item.id
-                                ? Color.red
-                                : Color.red.opacity(0.35)
-                        )
+                        .foregroundStyle(Color.red)
                     }
                     .zoomableDateChart(
                         zoom: $zoom,
                         fullRange: fullRange,
                         minimumSpan: 24 * 60 * 60,
-                        onTap: selectDay(at:)
+                        onTap: openDayDetail(at:)
                     )
                     .frame(height: 220)
                     .chartXAxis {
@@ -343,64 +349,43 @@ struct RecentlyDeletedView: View {
                         }
                     }
                     ChartZoomResetButton(zoom: $zoom)
-                    Text("Tap a day to see deletions by category.")
+                    Text("Tap a day to view its deleted sessions.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } header: {
                     TrackerSectionHeader(
                         title: "Deleted sessions",
-                        backgroundColor: TrackerTheme.metricCardSurface
+                        backgroundColor: TrackerTheme.surface
                     )
                 }
-                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
-
-                if let selectedDay, !categoryCounts.isEmpty {
-                    Section {
-                        Chart(categoryCounts) { item in
-                            BarMark(
-                                x: .value("Deleted sessions", item.count),
-                                y: .value("Category", item.category)
-                            )
-                            .foregroundStyle(TrackerPalette.categoryColor(item.category))
-                            .annotation(position: .trailing) {
-                                Text("\(item.count)")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.primary)
-                            }
-                        }
-                        .chartXScale(domain: 0...categoryCountAxisMaximum)
-                        .chartXAxis {
-                            AxisMarks(position: .bottom)
-                        }
-                        .chartYAxis {
-                            AxisMarks(position: .leading)
-                        }
-                        .frame(height: max(160, CGFloat(categoryCounts.count) * 44))
-                    } header: {
-                        TrackerSectionHeader(
-                            title: "Deletions by category — \(TrackerCalendar.formatDay(selectedDay.date))",
-                            backgroundColor: TrackerTheme.metricCardSurface
-                        )
-                    }
-                    .trackerListSectionBackground(TrackerTheme.metricCardSurface)
-                }
+                .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
                     VStack(spacing: 0) {
-                        ForEach(dayCounts) { item in
-                            HStack {
-                                Text(TrackerCalendar.formatDay(item.date))
-                                Spacer()
-                                Text(
-                                    "\(item.count) " +
-                                        (item.count == 1 ? "deletion" : "deletions")
-                                )
-                                .fontWeight(.semibold)
-                                .monospacedDigit()
-                                .foregroundStyle(Color.red)
+                        ForEach(Array(dayCounts.reversed())) { item in
+                            Button {
+                                openDayDetail(for: item)
+                            } label: {
+                                HStack {
+                                    Text(TrackerCalendar.formatDay(item.date))
+                                    Spacer()
+                                    Text(
+                                        "\(item.count) " +
+                                            (item.count == 1 ? "deletion" : "deletions")
+                                    )
+                                    .fontWeight(.semibold)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.red)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.leading, 4)
+                                }
+                                .contentShape(Rectangle())
+                                .padding(.vertical, 12)
                             }
-                            .padding(.vertical, 12)
-                            if item.id != dayCounts.last?.id {
+                            .buttonStyle(.plain)
+                            if item.id != dayCounts.first?.id {
                                 Divider()
                             }
                         }
@@ -409,26 +394,42 @@ struct RecentlyDeletedView: View {
                 } header: {
                     TrackerSectionHeader(
                         title: "Deletions by day",
-                        backgroundColor: TrackerTheme.metricCardSurface
+                        backgroundColor: TrackerTheme.surface
                     )
                 }
-                .trackerListSectionBackground(TrackerTheme.metricCardSurface)
+                .trackerListSectionBackground(TrackerTheme.surface)
             }
             .navigationTitle("Deleted sessions")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(TrackerTheme.surface)
+            .navigationDestination(isPresented: $isDayDetailPresented) {
+                if let selectedDayGroup {
+                    RecentlyDeletedDayDetailView(store: store, dayGroup: selectedDayGroup)
+                }
+            }
         }
 
-        private func selectDay(at date: Date) {
+        private func openDayDetail(at date: Date) {
             guard let nearestDay = dayCounts.min(by: {
                 abs($0.date.timeIntervalSince(date)) <
                     abs($1.date.timeIntervalSince(date))
-            }) else {
+            }),
+            let dayGroup = dayGroups.first(where: { $0.id == nearestDay.id }) else {
                 return
             }
-            selectedDayID = selectedDayID == nearestDay.id ? nil : nearestDay.id
+            selectedDayGroup = dayGroup
+            isDayDetailPresented = true
+        }
+
+        private func openDayDetail(for day: DeletedDayCount) {
+            guard let dayGroup = dayGroups.first(where: { $0.id == day.id }) else {
+                return
+            }
+            selectedDayGroup = dayGroup
+            isDayDetailPresented = true
         }
     }
 
@@ -494,6 +495,7 @@ struct RecentlyDeletedView: View {
                         toggleTaskSelection(task)
                     } else {
                         selectedTask = task
+                        isDeletedTaskDetailPresented = true
                     }
                 },
                 onLongPress: {
@@ -513,6 +515,148 @@ struct RecentlyDeletedView: View {
         }
         if selectedSessionIDs.isEmpty {
             isSelecting = false
+        }
+    }
+}
+
+private struct RecentlyDeletedDayDetailView: View {
+    @ObservedObject var store: TimerStore
+    let dayGroup: DeletedDayGroup
+    @State private var selectedTask: DeletedTask?
+    @State private var isTaskDetailPresented = false
+
+    private var sessions: [TrackedSession] {
+        dayGroup.tasks.flatMap { $0.sessions }
+    }
+
+    private var categoryCounts: [DeletedCategoryCount] {
+        Dictionary(grouping: sessions, by: { $0.category })
+            .map { category, sessions in
+                DeletedCategoryCount(category: category, count: sessions.count)
+            }
+            .sorted {
+                $0.count == $1.count
+                    ? $0.category < $1.category
+                    : $0.count > $1.count
+            }
+    }
+
+    private var categoryCountAxisMaximum: Double {
+        Double(max(1, categoryCounts.map(\.count).max() ?? 0)) * 1.25
+    }
+
+    private var totalDuration: TimeInterval {
+        dayGroup.tasks.reduce(0) { $0 + $1.totalDuration }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                TrackerSectionHeader(title: "Daily summary")
+                    .listRowSeparator(.hidden)
+                HStack {
+                    Text(sessions.count == 1 ? "Deleted session" : "Deleted sessions")
+                    Spacer()
+                    Text("\(sessions.count)")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+                HStack {
+                    Text("Total tracked time")
+                    Spacer()
+                    Text(TrackerCalendar.formatDuration(totalDuration))
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+            }
+            .trackerListSectionBackground(TrackerTheme.surface)
+
+            if !categoryCounts.isEmpty {
+                Section {
+                    Chart(categoryCounts) { item in
+                        BarMark(
+                            x: .value("Deleted sessions", item.count),
+                            y: .value("Category", item.category)
+                        )
+                        .foregroundStyle(TrackerPalette.categoryColor(item.category))
+                        .annotation(position: .trailing) {
+                            Text("\(item.count)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .chartXScale(domain: 0...categoryCountAxisMaximum)
+                    .chartXAxis {
+                        AxisMarks(position: .bottom)
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .leading)
+                    }
+                    .frame(height: max(150, CGFloat(categoryCounts.count) * 44))
+                    .listRowSeparator(.hidden)
+                }
+                .trackerListSectionBackground(TrackerTheme.surface)
+            }
+
+            Section {
+                ForEach(dayGroup.tasks) { task in
+                    Button {
+                        selectedTask = task
+                        isTaskDetailPresented = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(task.title)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text(task.sessions.count == 1
+                                    ? "1 session"
+                                    : "\(task.sessions.count) sessions")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(TrackerCalendar.formatDuration(task.totalDuration))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Text(task.deletedAt.map {
+                                    "Deleted \(TrackerCalendar.formatClock($0))"
+                                } ?? "Deletion time unavailable")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                TrackerSectionHeader(
+                    title: "Deleted items",
+                    backgroundColor: TrackerTheme.surface
+                )
+            }
+            .trackerListSectionBackground(TrackerTheme.surface)
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
+        .navigationTitle(dayGroup.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom) {
+            if store.isRestoreStatusVisible {
+                RestoreStatusBar(store: store)
+            }
+        }
+        .navigationDestination(isPresented: $isTaskDetailPresented) {
+            if let selectedTask {
+                RecentlyDeletedTaskDetailView(store: store, task: selectedTask)
+            }
         }
     }
 }
@@ -585,7 +729,7 @@ private struct DeletedTask: Identifiable {
     }
 }
 
-private struct RecentlyDeletedTaskSheet: View {
+private struct RecentlyDeletedTaskDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: TimerStore
     let task: DeletedTask
@@ -597,90 +741,186 @@ private struct RecentlyDeletedTaskSheet: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(task.title)
-                        .font(.title2.weight(.bold))
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        if let estimate = TimerTaskEstimate.latest(from: task.sessions) {
-                            SessionMetricCard(
-                                title: "Total Estimated Work",
-                                value: duration(estimate)
-                            )
-                        }
-                        SessionMetricCard(
-                            title: "Actual work",
-                            value: duration(taskSessionsActualWork)
-                        )
-                        SessionMetricCard(
-                            title: "Interruption",
-                            value: duration(taskSessionsInterruption)
-                        )
-                        SessionMetricCard(
-                            title: "Total duration",
-                            value: duration(taskSessionsTotalDuration)
-                        )
-                    }
-                    HStack(spacing: 12) {
-                        Button {
-                            Task {
-                                let didRestore = await store.restoreRecentlyDeletedSessions(
-                                    Set(task.sessions.map(\.id))
-                                )
-                                if didRestore {
-                                    dismiss()
-                                }
-                            }
-                        } label: {
-                            Label("Restore", systemImage: "arrow.uturn.backward")
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.isRestoringRecentlyDeleted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(task.title)
+                    .font(.title2.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(task.deletedAt.map {
+                    "Deleted \(TrackerCalendar.formatDay($0)) at " +
+                        TrackerCalendar.formatClock($0)
+                } ?? "Deletion time unavailable")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
 
-                        Button(role: .destructive) {
-                            isDeleteConfirmationPresented = true
-                        } label: {
-                            Label {
-                                Text("Delete")
-                            } icon: {
-                                Image("Trash")
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                        .disabled(store.isRestoringRecentlyDeleted)
-                    }
-                }
-                .padding()
-            }
-            .navigationTitle("Task")
-            .safeAreaInset(edge: .bottom) {
-                if store.isRestoreStatusVisible {
-                    RestoreStatusBar(store: store)
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .alert("Permanently delete?", isPresented: $isDeleteConfirmationPresented) {
-                Button("Delete", role: .destructive) {
-                    Task {
-                        await store.permanentlyDeleteRecentlyDeletedSessions(
-                            Set(task.sessions.map(\.id))
+                LazyVGrid(columns: columns, spacing: 10) {
+                    if let estimate = TimerTaskEstimate.latest(from: task.sessions) {
+                        SessionMetricCard(
+                            title: "Total Estimated Work",
+                            value: duration(estimate)
                         )
-                        dismiss()
                     }
+                    SessionMetricCard(
+                        title: "Actual work",
+                        value: duration(taskSessionsActualWork)
+                    )
+                    SessionMetricCard(
+                        title: "Interruption",
+                        value: duration(taskSessionsInterruption)
+                    )
+                    SessionMetricCard(
+                        title: "Total duration",
+                        value: duration(taskSessionsTotalDuration)
+                    )
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("This task's deleted sessions will be removed permanently.")
+
+                Text("Session details")
+                    .font(.headline)
+
+                ForEach(task.sessions) { session in
+                    sessionDetailCard(session)
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        Task {
+                            let didRestore = await store.restoreRecentlyDeletedSessions(
+                                Set(task.sessions.map(\.id))
+                            )
+                            if didRestore {
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        Label("Restore", systemImage: "arrow.uturn.backward")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isRestoringRecentlyDeleted)
+
+                    Button(role: .destructive) {
+                        isDeleteConfirmationPresented = true
+                    } label: {
+                        Label {
+                            Text("Delete")
+                        } icon: {
+                            Image("Trash")
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                    .disabled(store.isRestoringRecentlyDeleted)
+                }
+            }
+            .padding()
+        }
+        .scrollContentBackground(.hidden)
+        .background(TrackerTheme.surface)
+        .navigationTitle("Deleted task")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom) {
+            if store.isRestoreStatusVisible {
+                RestoreStatusBar(store: store)
             }
         }
+        .alert("Permanently delete?", isPresented: $isDeleteConfirmationPresented) {
+            Button("Delete", role: .destructive) {
+                Task {
+                    await store.permanentlyDeleteRecentlyDeletedSessions(
+                        Set(task.sessions.map(\.id))
+                    )
+                    dismiss()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This task's deleted sessions will be removed permanently.")
+        }
+    }
+
+    private func sessionDetailCard(_ session: TrackedSession) -> some View {
+        let metricDate = session.endedAt ?? session.pausedAt ?? Date()
+        let actualWork = session.elapsed(at: metricDate)
+        let interruption = session.interruption(at: metricDate, excluding: task.sessions)
+        let totalDuration = session.totalElapsed(at: metricDate)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(session.activityListTitle)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Text(duration(session.duration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Text(session.category)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(TrackerPalette.categoryColor(session.category))
+
+            if let details = session.details?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ),
+               !details.isEmpty {
+                Text(details)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if session.sessionEstimateChangeCount > 0 {
+                Text("Estimate changed \(session.sessionEstimateChangeCount) " +
+                    (session.sessionEstimateChangeCount == 1 ? "time" : "times"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(
+                "Started \(TrackerCalendar.formatDay(session.startedAt)) at " +
+                    TrackerCalendar.formatClock(session.startedAt)
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            if let endedAt = session.endedAt {
+                Text("Ended \(TrackerCalendar.formatDay(endedAt)) at " +
+                    TrackerCalendar.formatClock(endedAt))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if let pausedAt = session.pausedAt {
+                Text("Paused \(TrackerCalendar.formatDay(pausedAt)) at " +
+                    TrackerCalendar.formatClock(pausedAt))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            LazyVGrid(columns: columns, spacing: 10) {
+                if let initialEstimate = session.initialEstimatedDurationSeconds,
+                   initialEstimate != session.estimatedDurationSeconds {
+                    SessionMetricCard(
+                        title: "Initial estimate",
+                        value: duration(TimeInterval(initialEstimate))
+                    )
+                }
+                if let estimate = session.estimatedDurationSeconds {
+                    SessionMetricCard(
+                        title: "Estimated work",
+                        value: duration(TimeInterval(estimate))
+                    )
+                }
+                SessionMetricCard(title: "Actual work", value: duration(actualWork))
+                SessionMetricCard(title: "Interruption", value: duration(interruption))
+                SessionMetricCard(title: "Total duration", value: duration(totalDuration))
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            TrackerTheme.metricCardSurface,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
     }
 
     private func duration(_ seconds: TimeInterval) -> String {

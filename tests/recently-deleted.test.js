@@ -58,12 +58,19 @@ assert.match(storeSource, /func loadMoreRecentlyDeletedSessions\(\) async/);
 assert.match(viewSource, /Chart\(dayCounts\)/);
 assert.match(viewSource, /\.zoomableDateChart\(\s*zoom: \$zoom/);
 assert.match(viewSource, /ChartZoomResetButton\(zoom: \$zoom\)/);
-assert.match(viewSource, /private func selectDay\(at date: Date\)/);
+assert.match(viewSource, /private func openDayDetail\(at date: Date\)/);
 assert.match(viewSource, /Chart\(categoryCounts\)/);
-assert.match(viewSource, /selectedDayID/);
+assert.match(viewSource, /selectedDayGroup/);
+assert.match(viewSource, /Text\("Tap a day to view its deleted sessions\."\)/);
+assert.match(viewSource, /private var sessions: \[TrackedSession\]/);
+assert.match(viewSource, /Text\("Total tracked time"\)/);
+assert.match(viewSource, /navigationTitle\(dayGroup\.title\)/);
+assert.match(viewSource, /Text\("Session details"\)/);
+assert.match(viewSource, /TrackerCalendar\.formatDay\(session\.startedAt\)/);
+assert.match(viewSource, /session\.details\?\.trimmingCharacters/);
 assert.match(
   viewSource,
-  /TrackerSectionHeader\(\s*title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.metricCardSurface/
+  /TrackerSectionHeader\(\s*title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.surface/
 );
 assert.match(viewSource, /TrackerCalendar\.formatDuration\(task\.totalDuration\)/);
 assert.match(viewSource, /TrackerCalendar\.formatClock\(\$0\)/);
@@ -80,24 +87,24 @@ assert.match(viewSource, /let didRestore = await store\.restoreRecentlyDeletedSe
 assert.match(viewSource, /if didRestore \{\s*dismiss\(\)/);
 assert.match(viewSource, /if value\.translation\.height > 40 \{\s*store\.dismissRestoreStatus\(\)/);
 assert.match(viewSource, /ProgressView\(\)/);
-const taskSheetSource = viewSource.slice(
-  viewSource.indexOf('private struct RecentlyDeletedTaskSheet')
+const taskDetailSource = viewSource.slice(
+  viewSource.indexOf('private struct RecentlyDeletedTaskDetailView')
 );
-assert.doesNotMatch(taskSheetSource, /title: "Sessions"/);
+assert.doesNotMatch(taskDetailSource, /title: "Sessions"/);
 assert.match(
-  taskSheetSource,
+  taskDetailSource,
   /safeAreaInset\(edge: \.bottom\)[\s\S]*store\.isRestoreStatusVisible[\s\S]*RestoreStatusBar\(store: store\)/
 );
-assert.match(taskSheetSource, /\.disabled\(store\.isRestoringRecentlyDeleted\)/);
-const deleteButtonStart = taskSheetSource.indexOf('Button(role: .destructive)');
-const deleteButtonEnd = taskSheetSource.indexOf(
+assert.match(taskDetailSource, /\.disabled\(store\.isRestoringRecentlyDeleted\)/);
+const deleteButtonStart = taskDetailSource.indexOf('Button(role: .destructive)');
+const deleteButtonEnd = taskDetailSource.indexOf(
   '.disabled(store.isRestoringRecentlyDeleted)',
   deleteButtonStart
 );
 assert.ok(deleteButtonStart >= 0);
 assert.ok(deleteButtonEnd > deleteButtonStart);
 assert.match(
-  taskSheetSource.slice(deleteButtonStart, deleteButtonEnd),
+  taskDetailSource.slice(deleteButtonStart, deleteButtonEnd),
   /\.tint\(\.red\)/
 );
 assert.match(dashboardSource, /continueLabel: String = "Continue"/);
