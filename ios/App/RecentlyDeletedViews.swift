@@ -118,6 +118,25 @@ struct RecentlyDeletedView: View {
         }
     }
 
+    private var selectedCategoryCounts: [DeletedCategoryCount] {
+        let selectedRecords = deletedRecords.filter { record in
+            guard let deletedAt = record.deletedAt else { return false }
+            return selectedDeletedDayKeys.contains(TrackerCalendar.dateKey(deletedAt))
+        }
+        let groupedRecords = Dictionary(grouping: selectedRecords) { record in
+            record.session.category
+        }
+        let counts = groupedRecords.map { entry in
+            DeletedCategoryCount(category: entry.key, count: entry.value.count)
+        }
+        return counts.sorted { first, second in
+            if first.count == second.count {
+                return first.category < second.category
+            }
+            return first.count > second.count
+        }
+    }
+
     var body: some View {
         List {
             if !dayCounts.isEmpty {
@@ -147,21 +166,7 @@ struct RecentlyDeletedView: View {
 
             if !selectedDeletedDayKeys.isEmpty {
                 Section {
-                    let selectedRecords = deletedRecords.filter {
-                        $0.deletedAt.map(TrackerCalendar.dateKey).map {
-                            selectedDeletedDayKeys.contains($0)
-                        } ?? false
-                    }
-                    let grouped = Dictionary(grouping: selectedRecords, by: { $0.session.category })
-                        .map { category, records in
-                            DeletedCategoryCount(category: category, count: records.count)
-                        }
-                        .sorted {
-                            $0.count == $1.count
-                                ? $0.category < $1.category
-                                : $0.count > $1.count
-                        }
-                    ForEach(grouped) { item in
+                    ForEach(selectedCategoryCounts) { item in
                         HStack {
                             Text(item.category)
                             Spacer()
@@ -511,7 +516,7 @@ struct RecentlyDeletedView: View {
                         selectedDayKeys.remove(dayCounts[index].id)
                     }
                     previousDayIndex = currentIndex
-                    previousDirection = direction
+                    self.previousDirection = direction
                     return
                 }
                 previousDirection = direction
