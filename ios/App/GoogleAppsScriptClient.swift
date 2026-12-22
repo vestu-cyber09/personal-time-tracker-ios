@@ -21,7 +21,7 @@ struct CloudSession: Decodable {
     let segments: [CloudSessionSegment]
 }
 
-struct DeletedCloudSession: Decodable, Identifiable {
+struct DeletedCloudSession: Codable, Identifiable {
     let id: String
     let taskId: String?
     let activity: String
@@ -167,7 +167,7 @@ struct DeletedSessionsMutationResult: Decodable {
     let changedCount: Int
 }
 
-struct CloudSessionSegment: Decodable {
+struct CloudSessionSegment: Codable {
     let startTime: String
     let endTime: String?
 }
@@ -245,7 +245,7 @@ struct CloudTimerData: Decodable {
     }
 }
 
-struct CloudSleepRecord: Decodable, Identifiable, Equatable {
+struct CloudSleepRecord: Codable, Identifiable, Equatable {
     let wakeUpDate: String
     let sleepStartTime: String
     let wakeUpTime: String

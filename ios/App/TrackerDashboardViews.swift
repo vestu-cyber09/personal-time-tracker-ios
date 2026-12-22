@@ -5532,9 +5532,12 @@ struct SleepTrackerView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .listRowBackground(TrackerTheme.surface)
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
+                    TrackerSectionHeader(title: "RECENT SLEEP RECORDS")
+                        .listRowSeparator(.hidden)
                     if sleepHistoryEntries.isEmpty {
                         if store.isLoadingSleepHistory {
                             ProgressView("Loading sleep history…")
@@ -5549,9 +5552,8 @@ struct SleepTrackerView: View {
                                 .progressiveRowAppearance(index: row.index)
                         }
                     }
-                } header: {
-                    TrackerSectionHeader(title: "RECENT SLEEP RECORDS")
                 }
+                .listRowBackground(TrackerTheme.surface)
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 if let sleepHistoryLoadError = store.sleepHistoryLoadError,

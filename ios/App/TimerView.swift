@@ -1695,7 +1695,7 @@ struct TimerView: View {
         }
 
         private static func unitPositionProportions(for width: CGFloat) -> [CGFloat] {
-            width < 360 ? [0.16, 0.50, 0.82] : [0.18, 0.50, 0.82]
+            width < 360 ? [0.16, 0.50, 0.84] : [0.18, 0.51, 0.84]
         }
 
         private static func unitWidthProportions(for width: CGFloat) -> [CGFloat] {
@@ -1921,7 +1921,7 @@ struct TimerView: View {
             ) -> UIView {
                 let rowView = (view as? WheelRowView) ?? WheelRowView()
                 let isCompact = pickerView.bounds.width < 360
-                let units = ["hours", "min", "sec"]
+                let units = ["hr", "min", "sec"]
                 let selected = pickerView.selectedRow(inComponent: component) == row
                 let width = pickerView.bounds.width
                 rowView.configure(

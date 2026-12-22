@@ -190,7 +190,7 @@ function makeContext(record) {
   );
   assert.match(
     timerStore,
-    /return "Sync paused: another timer is already running/
+    /return "Sync continuing: other completed changes are synced separately/
   );
 }
 

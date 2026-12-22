@@ -13,7 +13,8 @@ assert.match(
 );
 assert.match(
   timerView,
-  /unitPositionProportions\(for width: CGFloat\)[\s\S]*width < 360 \? \[0\.16, 0\.50, 0\.82\] : \[0\.18, 0\.50, 0\.82\]/
+  /unitPositionProportions\(for width: CGFloat\)[\s\S]*width < 360 \? \[0\.16, 0\.50, 0\.84\] : \[0\.18, 0\.51, 0\.84\]/
 );
+assert.match(timerView, /let units = \["hr", "min", "sec"\]/);
 
 console.log('Duration wheel spacing tests passed.');

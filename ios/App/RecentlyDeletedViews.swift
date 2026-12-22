@@ -36,6 +36,7 @@ struct RecentlyDeletedView: View {
     @State private var isSelecting = false
     @State private var pendingDeletionIDs = Set<String>()
     @State private var isDeleteConfirmationPresented = false
+    @State private var isDeletedChartPresented = false
 
     private var deletedRecords: [DeletedSessionRecord] {
         store.recentlyDeletedSessions.map { session in
@@ -118,12 +119,8 @@ struct RecentlyDeletedView: View {
                     TrackerSectionHeader(title: "Deleted sessions")
                         .listRowSeparator(.hidden)
                     if let deletedChartRange {
-                        NavigationLink {
-                            RecentlyDeletedChartDetailView(
-                                dayCounts: dayCounts,
-                                fullRange: deletedChartRange,
-                                selectedDayKeys: $selectedDeletedDayKeys
-                            )
+                        Button {
+                            isDeletedChartPresented = true
                         } label: {
                             HStack {
                                 Text("View detailed chart")
@@ -139,6 +136,7 @@ struct RecentlyDeletedView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .listRowBackground(TrackerTheme.surface)
             }
 
             if !selectedDeletedDayKeys.isEmpty {
@@ -265,6 +263,15 @@ struct RecentlyDeletedView: View {
         .sheet(item: $selectedTask) { task in
             RecentlyDeletedTaskSheet(store: store, task: task)
                 .presentationDetents([.medium, .large])
+        }
+        .navigationDestination(isPresented: $isDeletedChartPresented) {
+            if let deletedChartRange {
+                RecentlyDeletedChartDetailView(
+                    dayCounts: dayCounts,
+                    fullRange: deletedChartRange,
+                    selectedDayKeys: $selectedDeletedDayKeys
+                )
+            }
         }
     }
 

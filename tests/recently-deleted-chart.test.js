@@ -9,7 +9,7 @@ const source = fs.readFileSync(
 
 assert.match(
   source,
-  /NavigationLink \{[\s\S]*RecentlyDeletedChartDetailView/
+  /\.navigationDestination\(isPresented: \$isDeletedChartPresented\)[\s\S]*RecentlyDeletedChartDetailView/
 );
 assert.match(source, /Text\("View detailed chart"\)/);
 assert.match(
@@ -23,5 +23,6 @@ assert.doesNotMatch(
   mainView,
   /VStack\(alignment: \.leading, spacing: 8\)[\s\S]*Chart\(dayCounts\)/
 );
+assert.match(mainView, /\.listRowBackground\(TrackerTheme\.surface\)/);
 
 console.log('Recently Deleted chart tests passed.');

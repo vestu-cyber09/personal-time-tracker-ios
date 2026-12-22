@@ -85,6 +85,30 @@ final class TimerStore: ObservableObject {
 
     init() {
         refreshFromPersistence()
+        let cachedSleepRecords = TimerPersistence.loadSleepHistoryCache()
+        if !cachedSleepRecords.isEmpty {
+            sleepRecords = cachedSleepRecords
+            hasLoadedSleepHistory = true
+        }
+        let cachedDeletedSessions = TimerPersistence.loadRecentlyDeletedCache()
+        if !cachedDeletedSessions.isEmpty {
+            var deletedSessions: [(session: TrackedSession, deletedAt: Date?)] = []
+            for cloudSession in cachedDeletedSessions {
+                guard let session = try? makeTrackedSession(from: cloudSession) else { continue }
+                deletedSessions.append((
+                    session: session,
+                    deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
+                ))
+            }
+            recentlyDeletedSessions = deletedSessions.map(\.session)
+            recentlyDeletedAtBySessionID = Dictionary(
+                uniqueKeysWithValues: deletedSessions.compactMap { record in
+                    record.deletedAt.map { (record.session.id, $0) }
+                }
+            )
+            recentlyDeletedTotalCount = deletedSessions.count
+            hasLoadedRecentlyDeletedPage = true
+        }
         restorePendingDeletions()
         restoreGoogleSignIn()
     }
@@ -150,6 +174,9 @@ final class TimerStore: ObservableObject {
             }
             recentlyDeletedNextOffset = result.nextOffset
             hasLoadedRecentlyDeletedPage = true
+            if offset == 0 {
+                TimerPersistence.saveRecentlyDeletedCache(result.sessions)
+            }
         } catch {
             recentlyDeletedLoadError =
                 "Recently deleted sessions could not be loaded: \(error.localizedDescription)"
@@ -211,6 +238,7 @@ final class TimerStore: ObservableObject {
             }
             sleepHistoryNextOffset = result.nextOffset
             hasLoadedSleepHistory = true
+            TimerPersistence.saveSleepHistoryCache(sleepRecords)
         } catch {
             sleepHistoryLoadError =
                 "Sleep history could not be loaded: \(error.localizedDescription)"
@@ -1353,15 +1381,6 @@ final class TimerStore: ObservableObject {
 
             if let localActive = activeSession {
                 let pendingActions = try TimerPersistence.loadPendingActions()
-                if let remoteActive = cloudData.activeSession,
-                   remoteActive.id != localActive.id,
-                   !pendingActions.contains(where: {
-                       $0.type == .pause && $0.sessionID == remoteActive.id
-                   }) {
-                    throw GoogleAppsScriptClientError.rejected(
-                        "Another session is active in your Google Sheet. Stop or sync that timer before continuing."
-                    )
-                }
                 let matchingRemote = cloudData.sessions.first { $0.id == localActive.id }
                 if matchingRemote?.status == "Completed" {
                     guard let matchingCompleted = matchingRemote else {
@@ -1405,17 +1424,15 @@ final class TimerStore: ObservableObject {
                 merge(reconciledSession, into: &cloudData)
             }
 
-            if let localActive = activeSession,
-               let remoteActive = cloudData.activeSession,
-               remoteActive.id != localActive.id {
-                throw GoogleAppsScriptClientError.rejected(
-                    "Another session is active in your Google Sheet. Stop or sync that timer before continuing."
-                )
-            }
-
             let cloudSessions: [TrackedSession]
             if cloudData.isFullSnapshot {
-                cloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
+                var loadedCloudSessions = try cloudData.sessions.map { try makeTrackedSession(from: $0) }
+                if let localActive = activeSession,
+                   let remoteActive = cloudData.activeSession,
+                   remoteActive.id != localActive.id {
+                    loadedCloudSessions.removeAll { $0.id == remoteActive.id }
+                }
+                cloudSessions = loadedCloudSessions
             } else {
                 var sessionsByID: [String: TrackedSession] = [:]
                 for session in sessions {
@@ -1426,6 +1443,11 @@ final class TimerStore: ObservableObject {
                 }
                 for cloudSession in cloudData.sessions {
                     sessionsByID[cloudSession.id] = try makeTrackedSession(from: cloudSession)
+                }
+                if let localActive = activeSession,
+                   let remoteActive = cloudData.activeSession,
+                   remoteActive.id != localActive.id {
+                    sessionsByID.removeValue(forKey: remoteActive.id)
                 }
                 cloudSessions = sessionsByID.values.sorted {
                     if $0.startedAt != $1.startedAt {
@@ -1445,6 +1467,10 @@ final class TimerStore: ObservableObject {
             let updatedActiveSession: TrackedSession?
             if let remotePausedSession {
                 updatedActiveSession = try makeTrackedSession(from: remotePausedSession)
+            } else if let localActive = activeSession,
+                      let remoteActive = cloudData.activeSession,
+                      remoteActive.id != localActive.id {
+                updatedActiveSession = localActive
             } else {
                 updatedActiveSession = try cloudData.activeSession.map {
                     try makeTrackedSession(from: $0)
@@ -1494,6 +1520,7 @@ final class TimerStore: ObservableObject {
                 }
                 hasLoadedSleepHistory = true
                 sleepHistoryNextOffset = cloudData.nextSleepOffset
+                TimerPersistence.saveSleepHistoryCache(cloudData.sleepRecords)
             }
             if !cloudData.recentlyDeletedSessions.isEmpty ||
                 cloudData.recentlyDeletedTotalCount != nil {
@@ -1512,6 +1539,7 @@ final class TimerStore: ObservableObject {
                 recentlyDeletedTotalCount = cloudData.recentlyDeletedTotalCount ?? deletedSessions.count
                 recentlyDeletedNextOffset = cloudData.recentlyDeletedNextOffset
                 hasLoadedRecentlyDeletedPage = true
+                TimerPersistence.saveRecentlyDeletedCache(cloudData.recentlyDeletedSessions)
             }
 
             if let activeSession {
@@ -1572,7 +1600,7 @@ final class TimerStore: ObservableObject {
             details.localizedCaseInsensitiveContains(
                 "Pause it before starting another."
             ) {
-            return "Sync paused: another timer is already running in your Google Sheet. Stop or pause that timer, then tap Sync now."
+            return "Sync continuing: other completed changes are synced separately. This running timer will sync when it is stopped."
         }
         return "Sync failed: \(details)"
     }
@@ -1679,7 +1707,14 @@ final class TimerStore: ObservableObject {
             }
             switch action.type {
             case .start:
+                if let remoteActive = cloudData.activeSession,
+                   remoteActive.id != action.sessionID {
+                    continue
+                }
                 if let session = findLocalSession(id: action.sessionID) {
+                    if session.endedAt != nil {
+                        continue
+                    }
                     updatedSessions.append(try await sendStart(for: session, idToken: idToken))
                     break
                 }
@@ -1705,6 +1740,9 @@ final class TimerStore: ObservableObject {
                         throw GoogleAppsScriptClientError.rejected(
                             "A saved timer start contains a mismatched session record."
                         )
+                    }
+                    if session.endedAt != nil {
+                        continue
                     }
                     updatedSessions.append(try await sendStart(for: session, idToken: idToken))
                     break

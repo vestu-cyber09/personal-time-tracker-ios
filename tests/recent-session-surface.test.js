@@ -43,6 +43,8 @@ assert.match(
   dashboardSource,
   /func trackerListSectionBackground\(_ color: Color\) -> some View \{\s*listRowBackground\(color\)\s*\.background\(color\)/
 );
+assert.match(dashboardSource, /TrackerSectionHeader\(title: "SLEEP HISTORY"\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/);
+assert.match(dashboardSource, /TrackerSectionHeader\(title: "RECENT SLEEP RECORDS"\)[\s\S]*?\.listRowBackground\(TrackerTheme\.surface\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Daily summary"\)/);
 assert.match(dashboardSource, /TrackerSectionHeader\(title: "Sleep summary"\)/);
 assert.match(deletedSource, /TrackerSectionHeader\(title: "Deleted sessions"\)/);
