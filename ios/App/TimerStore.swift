@@ -1493,7 +1493,25 @@ final class TimerStore: ObservableObject {
                     sleepRecords = cloudData.sleepRecords
                 }
                 hasLoadedSleepHistory = true
-                sleepHistoryNextOffset = nil
+                sleepHistoryNextOffset = cloudData.nextSleepOffset
+            }
+            if !cloudData.recentlyDeletedSessions.isEmpty ||
+                cloudData.recentlyDeletedTotalCount != nil {
+                let deletedSessions = try cloudData.recentlyDeletedSessions.map { cloudSession in
+                    (
+                        session: try makeTrackedSession(from: cloudSession),
+                        deletedAt: cloudSession.backedUpAt.flatMap { parseISO8601($0) }
+                    )
+                }
+                recentlyDeletedSessions = deletedSessions.map(\.session)
+                recentlyDeletedAtBySessionID = Dictionary(
+                    uniqueKeysWithValues: deletedSessions.compactMap { record in
+                        record.deletedAt.map { (record.session.id, $0) }
+                    }
+                )
+                recentlyDeletedTotalCount = cloudData.recentlyDeletedTotalCount ?? deletedSessions.count
+                recentlyDeletedNextOffset = cloudData.recentlyDeletedNextOffset
+                hasLoadedRecentlyDeletedPage = true
             }
 
             if let activeSession {

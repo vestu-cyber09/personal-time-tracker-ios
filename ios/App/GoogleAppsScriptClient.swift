@@ -186,6 +186,10 @@ struct CloudTimerData: Decodable {
     let syncRevision: Int?
     let includesSleepRecords: Bool
     let nextSessionOffset: Int?
+    let nextSleepOffset: Int?
+    let recentlyDeletedSessions: [DeletedCloudSession]
+    let recentlyDeletedNextOffset: Int?
+    let recentlyDeletedTotalCount: Int?
     let sessionHistoryTotalCount: Int?
 
     private enum CodingKeys: String, CodingKey {
@@ -202,6 +206,10 @@ struct CloudTimerData: Decodable {
         case syncRevision
         case includesSleepRecords
         case nextSessionOffset
+        case nextSleepOffset
+        case recentlyDeletedSessions
+        case recentlyDeletedNextOffset
+        case recentlyDeletedTotalCount
         case sessionHistoryTotalCount
     }
 
@@ -223,6 +231,13 @@ struct CloudTimerData: Decodable {
             forKey: .includesSleepRecords
         ) ?? true
         nextSessionOffset = try values.decodeIfPresent(Int.self, forKey: .nextSessionOffset)
+        nextSleepOffset = try values.decodeIfPresent(Int.self, forKey: .nextSleepOffset)
+        recentlyDeletedSessions = try values.decodeIfPresent(
+            [DeletedCloudSession].self,
+            forKey: .recentlyDeletedSessions
+        ) ?? []
+        recentlyDeletedNextOffset = try values.decodeIfPresent(Int.self, forKey: .recentlyDeletedNextOffset)
+        recentlyDeletedTotalCount = try values.decodeIfPresent(Int.self, forKey: .recentlyDeletedTotalCount)
         sessionHistoryTotalCount = try values.decodeIfPresent(
             Int.self,
             forKey: .sessionHistoryTotalCount

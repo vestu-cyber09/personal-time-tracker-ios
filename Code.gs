@@ -897,10 +897,25 @@ function getDeletedSessions_(requestedOffset) {
   const sessionRowsById = latestDeletedSessionBackups_(rows);
   const segmentRowsById = new Map();
   const segmentSignaturesById = new Map();
+  const entriesToBuild = Array.from(sessionRowsById.entries()).sort(function (a, b) {
+    const aBackup = deletedBackupTimestamp_(a[1].row[0]);
+    const bBackup = deletedBackupTimestamp_(b[1].row[0]);
+    return String(bBackup).localeCompare(String(aBackup)) ||
+      String(a[0]).localeCompare(String(b[0]));
+  });
+  const pageEntries = offset === null
+    ? entriesToBuild
+    : entriesToBuild.slice(offset, offset + pageSize);
+  const pageSessionIDs = new Set(pageEntries.map(function (entry) {
+    return String(entry[0]);
+  }));
   rows.filter(function (row) {
     return row[2] === 'Session Segments';
   }).forEach(function (row) {
     const sessionId = String(row[3]);
+    if (!pageSessionIDs.has(sessionId)) {
+      return;
+    }
     const sessionBackup = sessionRowsById.get(sessionId);
     if (!sessionBackup ||
         deletedBackupTimestamp_(row[0]) !== sessionBackup.backedUpAt) {
@@ -917,7 +932,7 @@ function getDeletedSessions_(requestedOffset) {
       signatures.add(spreadsheetRowSignature_(segment));
     }
   });
-  const sessions = Array.from(sessionRowsById.entries()).map(function (entry) {
+  const sessions = pageEntries.map(function (entry) {
     const sessionId = entry[0];
     const backup = entry[1];
     const row = backup.row;
@@ -987,8 +1002,6 @@ function getDeletedSessions_(requestedOffset) {
       expiresAt: row[1]
     };
     return record;
-  }).sort(function (a, b) {
-    return b.backedUpAt.localeCompare(a.backedUpAt) || a.id.localeCompare(b.id);
   });
   if (offset === null) {
     return {
@@ -997,8 +1010,8 @@ function getDeletedSessions_(requestedOffset) {
       serverTime: new Date().toISOString()
     };
   }
-  const page = sessions.slice(offset, offset + pageSize);
-  const nextOffset = offset + page.length < sessions.length
+  const page = sessions;
+  const nextOffset = offset + page.length < entriesToBuild.length
     ? offset + page.length
     : null;
   return {

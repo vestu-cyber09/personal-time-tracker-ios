@@ -19,7 +19,7 @@ private struct StopwatchDisplay: View {
             Text(".")
                 .font(.system(size: 36, weight: .semibold, design: .rounded))
             Text(fraction)
-                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .font(.system(size: 36, weight: .semibold, design: .rounded))
                 .foregroundStyle(.primary.opacity(0.92))
         }
         .monospacedDigit()
@@ -430,6 +430,7 @@ struct TimerView: View {
     @State private var continuationTaskID: String?
     @State private var isEstimateSheetPresented = false
     @State private var isActiveEstimateDetailsPresented = false
+    @State private var isActiveEstimateEditorPresented = false
     @AppStorage(TimerAlarmNotifications.alarmStyleKey)
     private var alarmStyleRawValue = TimerAlarmStyle.vibration.rawValue
     @State private var visibleRecentSessionCount = 10
@@ -664,7 +665,7 @@ struct TimerView: View {
                                 CategoryOutlineBadge(
                                     category: activeSession.category,
                                     font: .headline,
-                                    scale: 0.72
+                                    scale: 0.64
                                 )
                             }
                             if let sessionDetails = activeSession.details?
@@ -716,7 +717,12 @@ struct TimerView: View {
                             }
                             if activeSession.isPaused {
                                 Button {
-                                    isActiveEstimateDetailsPresented = true
+                                    if (activeSession.estimatedDurationSeconds ?? 0) > 0 {
+                                        isActiveEstimateDetailsPresented = true
+                                    } else {
+                                        prepareActiveEstimateEditor(for: activeSession)
+                                        isActiveEstimateEditorPresented = true
+                                    }
                                 } label: {
                                     EstimateProgressPreview(session: activeSession)
                                 }
@@ -730,6 +736,13 @@ struct TimerView: View {
                                         )
                                     }
                                     .presentationDetents([.medium, .large])
+                                    .presentationDragIndicator(.visible)
+                                }
+                                .sheet(isPresented: $isActiveEstimateEditorPresented) {
+                                    NavigationStack {
+                                        activeEstimateEditor(for: activeSession)
+                                    }
+                                    .presentationDetents([.height(460)])
                                     .presentationDragIndicator(.visible)
                                 }
                             }
@@ -1618,6 +1631,7 @@ struct TimerView: View {
             )
             Button {
                 finishActiveEstimateSelection()
+                isActiveEstimateEditorPresented = false
             } label: {
                 Text("Set Estimate")
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -1673,7 +1687,7 @@ struct TimerView: View {
         var maximumDurationSeconds: Int? = nil
 
         private static func componentProportions(for width: CGFloat) -> [CGFloat] {
-            width < 360 ? [0.37, 0.28, 0.35] : [0.37, 0.27, 0.36]
+            width < 360 ? [0.35, 0.26, 0.35] : [0.35, 0.26, 0.35]
         }
 
         private static func numberProportions(for width: CGFloat) -> [CGFloat] {
@@ -1681,7 +1695,7 @@ struct TimerView: View {
         }
 
         private static func unitPositionProportions(for width: CGFloat) -> [CGFloat] {
-            width < 360 ? [0.17, 0.50, 0.78] : [0.20, 0.49, 0.76]
+            width < 360 ? [0.16, 0.50, 0.82] : [0.18, 0.50, 0.82]
         }
 
         private static func unitWidthProportions(for width: CGFloat) -> [CGFloat] {

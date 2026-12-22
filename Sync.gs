@@ -656,12 +656,25 @@ function getTimerAppBootstrap_(requestedSessionIDs) {
       includedIDs.add(session.id);
     }
   });
+  const sleepRecords = readSleepRecords_().sort(function (a, b) {
+    return String(b.wakeUpDate).localeCompare(String(a.wakeUpDate)) ||
+      String(b.wakeUpTime).localeCompare(String(a.wakeUpTime));
+  });
+  const sleepPage = sleepRecords.slice(0, TIMER_HISTORY_PAGE_SIZE);
+  const deletedPage = getDeletedSessions_(0);
 
   return Object.assign({}, snapshot, {
     isFullSnapshot: false,
     sessions: sessions,
-    sleepRecords: [],
-    includesSleepRecords: false,
+    sleepRecords: sleepPage,
+    includesSleepRecords: true,
+    nextSleepOffset: Math.min(TIMER_HISTORY_PAGE_SIZE, sleepRecords.length) <
+      sleepRecords.length
+      ? TIMER_HISTORY_PAGE_SIZE
+      : null,
+    recentlyDeletedSessions: deletedPage.sessions,
+    recentlyDeletedNextOffset: deletedPage.nextOffset,
+    recentlyDeletedTotalCount: deletedPage.totalCount,
     sessionHistoryTotalCount: snapshot.sessions.length,
     nextSessionOffset: Math.min(TIMER_HISTORY_PAGE_SIZE, snapshot.sessions.length) <
       snapshot.sessions.length
@@ -692,8 +705,7 @@ function getSleepHistoryPage_(requestedOffset) {
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new Error('The sleep history page offset is invalid.');
   }
-  const snapshot = getTimerAppData_(null, [], true);
-  const records = snapshot.sleepRecords.slice().sort(function (a, b) {
+  const records = readSleepRecords_().sort(function (a, b) {
     return String(b.wakeUpDate).localeCompare(String(a.wakeUpDate)) ||
       String(b.wakeUpTime).localeCompare(String(a.wakeUpTime));
   });

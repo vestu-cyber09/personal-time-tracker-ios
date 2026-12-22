@@ -17,7 +17,7 @@ assert.match(
 );
 assert.match(
   timerView,
-  /CategoryOutlineBadge\([\s\S]*category: activeSession\.category,[\s\S]*font: \.headline,[\s\S]*scale: 0\.72/
+  /CategoryOutlineBadge\([\s\S]*category: activeSession\.category,[\s\S]*font: \.headline,[\s\S]*scale: 0\.64/
 );
 assert.match(dashboardViews, /var scale: CGFloat = 0\.8/);
 assert.match(dashboardViews, /\.scaleEffect\(scale, anchor: \.leading\)/);

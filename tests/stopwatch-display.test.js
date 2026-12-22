@@ -13,7 +13,7 @@ assert.match(
 );
 assert.match(
   timerView,
-  /Text\("\."\)[\s\S]*Text\(fraction\)[\s\S]*font\(\.system\(size: 22, weight: \.semibold, design: \.rounded\)\)/
+  /Text\("\."\)[\s\S]*Text\(fraction\)[\s\S]*font\(\.system\(size: 36, weight: \.semibold, design: \.rounded\)\)/
 );
 assert.match(timerView, /StopwatchDisplay\(elapsed: elapsed\)/);
 assert.match(
