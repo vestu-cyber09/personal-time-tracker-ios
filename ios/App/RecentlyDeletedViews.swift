@@ -7,6 +7,12 @@ private struct DeletedDayCount: Identifiable {
     let count: Int
 }
 
+private struct DeletedCategoryCount: Identifiable {
+    let category: String
+    let count: Int
+    var id: String { category }
+}
+
 private struct DeletedSessionRecord {
     let session: TrackedSession
     let deletedAt: Date?
@@ -141,12 +147,29 @@ struct RecentlyDeletedView: View {
 
             if !selectedDeletedDayKeys.isEmpty {
                 Section {
-                    Text(
-                        selectedDeletedDayKeys.count == 1
-                            ? "Selected 1 day"
-                            : "Selected \(selectedDeletedDayKeys.count) days"
-                    )
-                    .foregroundStyle(.secondary)
+                    let selectedRecords = deletedRecords.filter {
+                        $0.deletedAt.map(TrackerCalendar.dateKey).map {
+                            selectedDeletedDayKeys.contains($0)
+                        } ?? false
+                    }
+                    let grouped = Dictionary(grouping: selectedRecords, by: { $0.session.category })
+                        .map { category, records in
+                            DeletedCategoryCount(category: category, count: records.count)
+                        }
+                        .sorted {
+                            $0.count == $1.count
+                                ? $0.category < $1.category
+                                : $0.count > $1.count
+                        }
+                    ForEach(grouped) { item in
+                        HStack {
+                            Text(item.category)
+                            Spacer()
+                            Text("\(item.count)")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    }
                 } header: {
                     TrackerSectionHeader(title: "Deleted sessions by category")
                 }
@@ -269,7 +292,8 @@ struct RecentlyDeletedView: View {
                 RecentlyDeletedChartDetailView(
                     dayCounts: dayCounts,
                     fullRange: deletedChartRange,
-                    selectedDayKeys: $selectedDeletedDayKeys
+                    selectedDayKeys: $selectedDeletedDayKeys,
+                    deletedRecords: deletedRecords
                 )
             }
         }
@@ -279,7 +303,29 @@ struct RecentlyDeletedView: View {
         let dayCounts: [DeletedDayCount]
         let fullRange: DateInterval
         @Binding var selectedDayKeys: Set<String>
+        let deletedRecords: [DeletedSessionRecord]
         @State private var zoom = ChartZoomState()
+
+        private var summaryRecords: [DeletedSessionRecord] {
+            guard !selectedDayKeys.isEmpty else { return deletedRecords }
+            return deletedRecords.filter {
+                $0.deletedAt.map(TrackerCalendar.dateKey).map {
+                    selectedDayKeys.contains($0)
+                } ?? false
+            }
+        }
+
+        private var categoryCounts: [DeletedCategoryCount] {
+            Dictionary(grouping: summaryRecords, by: { $0.session.category })
+                .map { category, records in
+                    DeletedCategoryCount(category: category, count: records.count)
+                }
+                .sorted {
+                    $0.count == $1.count
+                        ? $0.category < $1.category
+                        : $0.count > $1.count
+                }
+        }
 
         private var axisStride: Int {
             let visible = zoom.visibleDomain(
@@ -341,6 +387,39 @@ struct RecentlyDeletedView: View {
                 } header: {
                     TrackerSectionHeader(title: "Deleted sessions")
                 }
+
+                Section {
+                    if selectedDayKeys.isEmpty {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Deleted sessions")
+                                    .foregroundStyle(.secondary)
+                                Text("Tap or drag chart bars to see category totals.")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Spacer()
+                            Text("\(summaryRecords.count)")
+                                .font(.title3.weight(.semibold).monospacedDigit())
+                        }
+                    } else {
+                        ForEach(categoryCounts) { item in
+                            HStack {
+                                Text(item.category)
+                                Spacer()
+                                Text("\(item.count)")
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                } header: {
+                    TrackerSectionHeader(
+                        title: selectedDayKeys.isEmpty
+                            ? "Summary"
+                            : "Deleted sessions by category"
+                    )
+                }
             }
             .navigationTitle("Deleted sessions")
             .navigationBarTitleDisplayMode(.inline)
@@ -356,6 +435,9 @@ struct RecentlyDeletedView: View {
         let dayCounts: [DeletedDayCount]
         @Binding var selectedDayKeys: Set<String>
         @State private var anchorDayKey: String?
+        @State private var rangeShouldSelect = true
+        @State private var previousDayIndex: Int?
+        @State private var previousDirection: Int?
 
         var body: some View {
             Rectangle()
@@ -375,7 +457,7 @@ struct RecentlyDeletedView: View {
                                       let nearest = nearestDay(to: date) else { return }
                                 if anchorDayKey == nil {
                                     anchorDayKey = nearest.id
-                                    selectedDayKeys.insert(nearest.id)
+                                    rangeShouldSelect = !selectedDayKeys.contains(nearest.id)
                                 }
                                 selectRange(to: nearest)
                             default:
@@ -384,6 +466,8 @@ struct RecentlyDeletedView: View {
                         }
                         .onEnded { _ in
                             anchorDayKey = nil
+                            previousDayIndex = nil
+                            previousDirection = nil
                         }
                 )
                 .simultaneousGesture(
@@ -416,10 +500,31 @@ struct RecentlyDeletedView: View {
                   let currentIndex = dayCounts.firstIndex(where: { $0.id == current.id }) else {
                 return
             }
+            if let previousIndex = previousDayIndex,
+               previousIndex != currentIndex {
+                let direction = currentIndex >= previousIndex ? 1 : -1
+                if let previousDirection,
+                   previousDirection != direction {
+                    let lower = min(previousIndex, currentIndex)
+                    let upper = max(previousIndex, currentIndex)
+                    for index in lower...upper {
+                        selectedDayKeys.remove(dayCounts[index].id)
+                    }
+                    previousDayIndex = currentIndex
+                    previousDirection = direction
+                    return
+                }
+                previousDirection = direction
+            }
+            previousDayIndex = currentIndex
             let lower = min(anchorIndex, currentIndex)
             let upper = max(anchorIndex, currentIndex)
             for index in lower...upper {
-                selectedDayKeys.insert(dayCounts[index].id)
+                if rangeShouldSelect {
+                    selectedDayKeys.insert(dayCounts[index].id)
+                } else {
+                    selectedDayKeys.remove(dayCounts[index].id)
+                }
             }
         }
     }

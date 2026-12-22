@@ -17,8 +17,7 @@ const sharedOverlay = fs.readFileSync(
   path.join(__dirname, '..', 'ios', 'App', 'TrackerDashboardViews.swift'),
   'utf8'
 );
-assert.match(sharedOverlay, /onDateSweep/);
-assert.match(sharedOverlay, /onNumericSweep/);
-assert.match(sharedOverlay, /LongPressGesture\(minimumDuration: 0\.25\)/);
+assert.doesNotMatch(sharedOverlay, /onDateSweep|onNumericSweep/);
+assert.doesNotMatch(sharedOverlay, /LongPressGesture\(minimumDuration: 0\.25\)/);
 
 console.log('Chart multi-selection tests passed.');

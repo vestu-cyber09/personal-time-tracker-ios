@@ -704,12 +704,8 @@ struct ChartInteractionOverlay: View {
     let minimumSpan: Double
     let onDateTap: ((Date) -> Void)?
     let onNumericTap: ((Double) -> Void)?
-    let onDateSweep: ((ClosedRange<Date>) -> Void)? = nil
-    let onNumericSweep: ((ClosedRange<Double>) -> Void)? = nil
     @State private var lastMagnification: CGFloat = 1
     @State private var panOriginOffset: Double?
-    @State private var sweepStartDate: Date?
-    @State private var sweepStartNumeric: Double?
 
     var body: some View {
         Rectangle()
@@ -767,42 +763,6 @@ struct ChartInteractionOverlay: View {
                     }
                     .onEnded { _ in
                         panOriginOffset = nil
-                    }
-            )
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.25)
-                    .sequenced(before: DragGesture(minimumDistance: 0))
-                    .onChanged { sequence in
-                        guard plotFrame.width > 0 else { return }
-                        switch sequence {
-                        case .second(true, let drag):
-                            guard let drag else { return }
-                            let plotX = drag.location.x - plotFrame.minX
-                            guard plotX >= 0, plotX <= plotFrame.width else { return }
-                            if let onDateSweep,
-                               let date = proxy.value(atX: plotX, as: Date.self) {
-                                if sweepStartDate == nil {
-                                    sweepStartDate = date
-                                }
-                                if let start = sweepStartDate {
-                                    onDateSweep(min(start, date)...max(start, date))
-                                }
-                            } else if let onNumericSweep,
-                                      let value = proxy.value(atX: plotX, as: Double.self) {
-                                if sweepStartNumeric == nil {
-                                    sweepStartNumeric = value
-                                }
-                                if let start = sweepStartNumeric {
-                                    onNumericSweep(min(start, value)...max(start, value))
-                                }
-                            }
-                        default:
-                            break
-                        }
-                    }
-                    .onEnded { _ in
-                        sweepStartDate = nil
-                        sweepStartNumeric = nil
                     }
             )
     }
