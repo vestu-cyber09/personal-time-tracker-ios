@@ -184,21 +184,13 @@ struct RecentlyDeletedView: View {
                         $0 + $1.tasks.count
                     }
                     Section {
-                        ForEach(ProgressiveRowItem.indexed(dayGroup.tasks)) { indexedTask in
-                            let task = indexedTask.item
-                            taskRow(task)
-                                .disabled(store.isLoadingRecentlyDeleted)
-                                .progressiveRowAppearance(index: taskOffset + indexedTask.index)
-                        }
-                    } header: {
                         if dayGroup.date != nil {
                             Button {
                                 openDayDetail(dayGroup)
                             } label: {
                                 HStack(spacing: 8) {
                                     Text(dayGroup.title)
-                                        .font(.headline)
-                                        .foregroundStyle(.secondary)
+                                        .font(.subheadline.weight(.semibold))
                                     Spacer(minLength: 4)
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.semibold))
@@ -207,12 +199,18 @@ struct RecentlyDeletedView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .listRowBackground(TrackerTheme.surface)
+                            .foregroundStyle(.secondary)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                         } else {
-                            TrackerSectionHeader(
-                                title: dayGroup.title,
-                                backgroundColor: TrackerTheme.surface
-                            )
+                            TrackerSectionHeader(title: dayGroup.title)
+                                .listRowSeparator(.hidden)
+                        }
+                        ForEach(ProgressiveRowItem.indexed(dayGroup.tasks)) { indexedTask in
+                            let task = indexedTask.item
+                            taskRow(task)
+                                .disabled(store.isLoadingRecentlyDeleted)
+                                .progressiveRowAppearance(index: taskOffset + indexedTask.index)
                         }
                     }
                     .trackerListSectionBackground(TrackerTheme.surface)
@@ -328,6 +326,11 @@ struct RecentlyDeletedView: View {
         var body: some View {
             List {
                 Section {
+                    TrackerSectionHeader(
+                        title: "Deleted sessions",
+                        backgroundColor: TrackerTheme.surface
+                    )
+                    .listRowSeparator(.hidden)
                     Chart(dayCounts) { item in
                         BarMark(
                             x: .value("Date", item.date, unit: .day),
@@ -352,15 +355,15 @@ struct RecentlyDeletedView: View {
                     Text("Tap a day to view its deleted sessions.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } header: {
-                    TrackerSectionHeader(
-                        title: "Deleted sessions",
-                        backgroundColor: TrackerTheme.surface
-                    )
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
 
                 Section {
+                    TrackerSectionHeader(
+                        title: "Deletions by day",
+                        backgroundColor: TrackerTheme.surface
+                    )
+                    .listRowSeparator(.hidden)
                     VStack(spacing: 0) {
                         ForEach(Array(dayCounts.reversed())) { item in
                             Button {
@@ -391,11 +394,6 @@ struct RecentlyDeletedView: View {
                         }
                     }
                     .listRowSeparator(.hidden)
-                } header: {
-                    TrackerSectionHeader(
-                        title: "Deletions by day",
-                        backgroundColor: TrackerTheme.surface
-                    )
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
             }
