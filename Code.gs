@@ -11,6 +11,22 @@ const DELETED_BACKUP_HEADERS = [
   'Session ID',
   'Original Row JSON'
 ];
+const TRACKER_BACKUP_FOLDER_NAME = 'Personal Time Tracker Backups';
+const TRACKER_BACKUP_FOLDER_ID_KEY = 'trackerBackupFolderId';
+const TRACKER_BACKUP_MUTATION_ACTIONS = [
+  'startSession',
+  'updateSessionEstimate',
+  'updateSessionInterruption',
+  'stopSession',
+  'deleteCompletedSessions',
+  'restoreDeletedSessions',
+  'permanentlyDeleteDeletedSessions',
+  'deleteCompletedSessionInterval',
+  'pauseSession',
+  'resumeSession',
+  'importCompletedSession',
+  'saveSleepRecord'
+];
 const CATEGORY_START_ROW = 12;
 const CATEGORY_CAPACITY = 32;
 const SLEEP_HEADERS = [
@@ -74,12 +90,79 @@ function dashboardCategoryColor_(category) {
 const PRODUCTIVE_CATEGORIES = ['Business', 'Studies'];
 const UNPRODUCTIVE_CATEGORIES = ['Entertainment'];
 
-function doGet() {
-  const template = HtmlService.createTemplateFromFile('PersonalTimeTrackerLegacyWeb');
-  template.webClientId = GOOGLE_WEB_CLIENT_ID;
-  return template.evaluate()
-    .setTitle('Personal Time Tracker (Legacy Web)')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+function shouldBackupTrackerAfterAction_(action) {
+  return TRACKER_BACKUP_MUTATION_ACTIONS.indexOf(action) !== -1;
+}
+
+function getTrackerBackupSourceFile_() {
+  const sourceFile = DriveApp.getFileById(SPREADSHEET_ID);
+  const sourceOwner = sourceFile.getOwner();
+  const sourceOwnerEmail = sourceOwner && sourceOwner.getEmail();
+  const deployingEmail = String(Session.getEffectiveUser().getEmail() || '').trim();
+  if (!sourceOwnerEmail ||
+      !deployingEmail ||
+      sourceOwnerEmail.toLowerCase() !== deployingEmail.toLowerCase()) {
+    throw new Error(
+      'Deploy and authorize the tracker from the Google account that owns its spreadsheet.'
+    );
+  }
+  return sourceFile;
+}
+
+function createTrackerBackup_(action) {
+  const sourceFile = getTrackerBackupSourceFile_();
+  const properties = PropertiesService.getScriptProperties();
+  let folderId = properties.getProperty(TRACKER_BACKUP_FOLDER_ID_KEY);
+  let folder;
+  if (folderId) {
+    folder = DriveApp.getFolderById(folderId);
+  } else {
+    folder = DriveApp.createFolder(TRACKER_BACKUP_FOLDER_NAME);
+    folderId = folder.getId();
+    properties.setProperty(TRACKER_BACKUP_FOLDER_ID_KEY, folderId);
+  }
+
+  const timestamp = new Date();
+  const timestampLabel = Utilities.formatDate(
+    timestamp,
+    TIME_ZONE,
+    'yyyy-MM-dd HH-mm-ss-SSS'
+  );
+  const actionLabel = action === 'manual' ? 'manual' : action;
+  const file = sourceFile.makeCopy(
+    'Personal Time Tracker Backup - ' + timestampLabel + ' - ' + actionLabel,
+    folder
+  );
+  return {
+    success: true,
+    fileName: file.getName(),
+    url: file.getUrl(),
+    backedUpAt: timestamp.toISOString()
+  };
+}
+
+function attemptTrackerBackup_(action) {
+  try {
+    return createTrackerBackup_(action);
+  } catch (error) {
+    const message = error && error.message
+      ? error.message
+      : 'Google Drive could not create the backup.';
+    console.error('Tracker backup failed: ' + message);
+    return {
+      success: false,
+      fileName: '',
+      url: '',
+      backedUpAt: '',
+      error: message
+    };
+  }
+}
+
+function authorizeTrackerDriveBackup() {
+  getTrackerBackupSourceFile_();
+  DriveApp.getRootFolder().getName();
+  return 'Google Drive backup access is ready.';
 }
 
 function installCategoryEditTrigger_() {

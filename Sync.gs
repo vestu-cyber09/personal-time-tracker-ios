@@ -134,6 +134,7 @@ function doPost(event) {
     assertGoogleIdentity_(request.idToken);
     const parameters = Array.isArray(request.parameters) ? request.parameters : [];
     let result;
+    let backup = null;
     switch (request.action) {
     case 'getTimerAppData':
     case 'getSessionData':
@@ -200,10 +201,21 @@ function doPost(event) {
     case 'saveSleepRecord':
       result = saveSleepRecord_(parameters[0]);
       break;
+    case 'createTrackerBackup':
+      backup = attemptTrackerBackup_('manual');
+      result = backup;
+      break;
     default:
       throw new Error('The requested sync action is not supported.');
     }
-    return jsonResponse_({ ok: true, result: result });
+    if (shouldBackupTrackerAfterAction_(request.action)) {
+      backup = attemptTrackerBackup_(request.action);
+    }
+    const response = { ok: true, result: result };
+    if (backup) {
+      response.backup = backup;
+    }
+    return jsonResponse_(response);
   } catch (error) {
     const message = error && error.message
       ? error.message

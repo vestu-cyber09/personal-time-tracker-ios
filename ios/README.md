@@ -1,8 +1,9 @@
 # Personal Time Tracker for iPhone
 
 The iPhone app is the tracker interface. Google Apps Script remains its
-authenticated API, and Google Sheets remains the data store. The separate
-VESTU website is not part of this project.
+authenticated API, and Google Sheets remains the data store. This project has
+no browser-based tracker interface; the old Apps Script HTML page and its
+web-page route have been removed. The separate VESTU website is unrelated.
 
 ## App features
 
@@ -43,6 +44,17 @@ first full sync, the app requests only changed sessions and deletions. Categorie
 and sleep records are refreshed with each sync. Google Sheets edits are detected
 by the installed change triggers; if the change journal is missing or incomplete,
 the app safely falls back to a full refresh.
+
+After successful data-changing requests, Apps Script saves a timestamped full
+copy of the spreadsheet in the private **Personal Time Tracker Backups** Drive
+folder. Routine syncs and active-duration refreshes do not create copies. The
+iPhone Settings screen also has **Back Up Now**. Copies are kept until manually
+deleted from Google Drive (which moves them to Drive Trash, separate from the
+app's Recently Deleted list). If a change or backup cannot reach Google Drive,
+the phone marks the backup pending and retries after a successful sync; no
+Drive copy can be uploaded while offline. These backups share the spreadsheet
+owner's Google account and do not protect against losing access to that entire
+account.
 
 Recently Deleted loads its sessions in pages and shows each batch as it arrives,
 so the list can appear before the full backup has finished loading.
@@ -134,9 +146,14 @@ an error if that build fails or times out, and downloads the IPA into a unique
 `TimeTrackerLiveActivity.appex` in the IPA for Lock Screen and Dynamic Island
 timers.
 
-Before using Google sync, configure the iOS and web OAuth client IDs and the
-Apps Script web app URL in the app configuration, and configure the matching
-OAuth client IDs in `Sync.gs`. Do not publish a build with placeholder values.
+Before using Google sync, configure the iOS OAuth client ID, the OAuth web
+client ID used to validate iPhone sign-in, and the Apps Script API URL in the
+app configuration; configure the matching client IDs in `Sync.gs`. The OAuth
+web client ID is for authentication, not a browser-based tracker website. Do
+not publish a build with placeholder values.
+Deploy the Apps Script project as the Google account that owns the spreadsheet.
+Run `authorizeTrackerDriveBackup` once from that account's Apps Script editor
+and approve the Google Drive permission.
 After deploying the Apps Script project, run `authorizeTrackerOwnerEmailAccess`
 once from the Apps Script editor as the owner and approve its requested scopes.
 Run `installActiveSessionRefreshTrigger` once from the Apps Script editor to

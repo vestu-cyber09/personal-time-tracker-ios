@@ -597,6 +597,8 @@ private struct RecentlyDeletedDayDetailView: View {
             }
 
             Section {
+                TrackerSectionHeader(title: "Deleted items")
+                    .listRowSeparator(.hidden)
                 ForEach(dayGroup.tasks) { task in
                     Button {
                         selectedTask = task
@@ -632,11 +634,6 @@ private struct RecentlyDeletedDayDetailView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            } header: {
-                TrackerSectionHeader(
-                    title: "Deleted items",
-                    backgroundColor: TrackerTheme.surface
-                )
             }
             .trackerListSectionBackground(TrackerTheme.surface)
         }

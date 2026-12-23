@@ -1,0 +1,176 @@
+AFTER SWIFT CODING: BUILD, SIGN, AND USB DEPLOYMENT
+===================================================
+
+Purpose
+-------
+Use this checklist after a Swift/iOS code change is complete. It explains how
+to validate the change, handle usage or billing limits, build the iPhone app,
+and install it over USB on one or two iPhones.
+
+Current project setup
+---------------------
+- The iOS source is under ios/.
+- The GitHub Actions workflow is .github/workflows/ios-build.yml.
+- The workflow runs on macOS with Xcode 26.2, runs focused Swift logic tests,
+  builds an unsigned iPhone app, and packages an unsigned IPA.
+- The IPA includes the TimeTrackerLiveActivity.appex extension. Keep this
+  extension when signing; it is required for Lock Screen and Dynamic Island
+  timer activities.
+- This Windows computer does not build/sign the iPhone app locally with Xcode.
+  GitHub Actions provides the unsigned IPA; a sideloading app signs and
+  installs it to each iPhone over USB.
+- The latest deployment used iPASide. The repository README also documents
+  Sideloadly as an installation option. Use the selected tool's current
+  interface and confirm it preserves the Live Activity extension.
+
+1. Finish and validate the Swift change
+---------------------------------------
+1. Make only the requested change and inspect the resulting diff.
+2. Run the smallest relevant checks available. For Swift/iOS changes, the
+   GitHub Actions workflow runs the project's focused Swift tests and device
+   build.
+3. Check that the intended source files are the only files being committed.
+   Do not include unrelated deletions, build artifacts, credentials, or
+   generated files.
+4. Report any validation that could not be run locally. A clean diff check is
+   not the same as a successful iOS build.
+
+2. If a usage or billing limit is reached
+-----------------------------------------
+
+GitHub Actions or GitHub billing limit:
+- If the project genuinely needs to move to a different GitHub account or
+  organization, the owner must authorize the move. Prefer GitHub's repository
+  transfer or an organization-approved migration; do not create or switch to
+  another account just to evade a billing or usage limit.
+- For an authorized move, the new owner must ensure the repository contains
+  the reviewed source, the main branch, and
+  .github/workflows/ios-build.yml; enable GitHub Actions; arrange appropriate
+  repository access and billing; and configure any required repository
+  settings. The current iOS workflow builds an unsigned IPA and does not need
+  Apple signing credentials in GitHub.
+- On the development computer, authenticate GitHub CLI as the authorized
+  account with gh auth login, then verify gh auth status and git remote -v
+  point to the intended account/repository. Never paste an access token into
+  chat or commit it to the project.
+- Push the reviewed commit to main only when authorized. Verify the workflow
+  runs successfully in the intended repository, then use
+  .\get-ios-ipa.ps1 from that repository to download the IPA for that exact
+  commit. Do not continue to USB installation until this new run succeeds.
+- The previous deployment did not switch accounts: it used the existing
+  a27-cyber/personal-time-tracker-ios repository. Its successful Actions run
+  was 51285388288; the resulting IPA was downloaded and installed with
+  iPASide. This is the known previous procedure, not a billing-limit workaround.
+
+Apple signing or provisioning limit:
+- This is separate from Copilot and GitHub billing. iPASide/Sideloadly may
+  report a certificate, App ID, or provisioning limit.
+- Stop and report the exact error. Do not revoke a certificate, remove an app,
+  or alter other signing assets without the user's explicit approval; these
+  changes can stop other sideloaded apps from opening.
+- Enter Apple account credentials only in the trusted signing app or on the
+  user's device. Never put passwords, certificates, or private keys in source
+  files or this repository.
+
+3. Build and download the unsigned IPA
+--------------------------------------
+1. When the change is ready and the user has authorized it, commit and push the
+   iOS change to the main branch. The workflow runs for changes under ios/ and
+   for changes to its workflow file.
+2. Wait for the matching GitHub Actions run to finish. Continue only if it is
+   successful; inspect the run logs if it fails.
+3. From the repository root, the helper script can wait for the successful
+   build and download its IPA:
+
+       .\get-ios-ipa.ps1
+
+   The script requires GitHub CLI (gh), an authenticated GitHub session, and
+   the current branch to be main. It selects the Actions run for the current
+   commit and places the IPA in a unique BuildArtifacts folder.
+4. Use the IPA produced by that exact successful run. Confirm its commit/run
+   before installation if multiple builds exist.
+
+4. Install over USB with iPASide
+--------------------------------
+Repeat these steps separately for each iPhone:
+
+1. Connect the iPhone to the Windows computer with a data-capable USB cable.
+2. Unlock the iPhone. If iOS asks whether to trust the computer, approve it on
+   the phone. Confirm that iPASide detects the intended device before
+   installing.
+3. In iPASide, choose the unsigned IPA from the matching BuildArtifacts folder.
+   Confirm the app is Axiom / Personal Time Tracker and that the bundle ID is
+   the expected project ID.
+4. Sign in through iPASide with the Apple account the user intends to use.
+   Do not share the password in chat or save it in project files.
+5. Review the extension options. Keep TimeTrackerLiveActivity.appex; do not
+   select an option that removes all extensions.
+6. Start the sideload once and wait for Provision, Sign, and Install to finish.
+   Do not start a duplicate installation while one is already running.
+7. Treat installation as complete only when iPASide reports success/Installed.
+   If it reports an error, record the exact message and stop before changing
+   certificates or retrying with a different signing identity.
+8. If iOS requires developer trust, on the iPhone open:
+   Settings > General > VPN & Device Management
+   and trust the developer profile. If iOS asks to enable Developer Mode,
+   follow its on-device instructions and restart if requested.
+9. Open Axiom and check the changed screen. If the change concerns a Live
+   Activity, confirm the extension is present and test the activity on the
+   Lock Screen or Dynamic Island where supported.
+
+5. Install on a second iPhone
+-----------------------------
+- The same IPA can be used, but signing and installation must be performed for
+  each device separately.
+- Disconnect the first device only after its install finishes. Connect and
+  unlock the second iPhone, verify its name in iPASide, then repeat the USB
+  installation steps.
+- Confirm each device opens the app and has the intended version. Do not claim
+  both phones are updated unless installation has succeeded on both.
+- If the second phone is not connected or detected, stop and ask for it to be
+  connected; do not report a successful install on that phone.
+
+6. Signing and refresh reminders
+--------------------------------
+- Free Apple-account signing can have time-limited app provisioning (often
+  about seven days) and other Apple-imposed limits. Follow the current
+  on-screen Apple/signer instructions; do not assume every account has the
+  same available App IDs or certificates.
+- Refreshing a signed app and installing a new build are different actions.
+  Use the user's installed refresh workflow for routine renewals; use the USB
+  installation steps above for a newly built IPA.
+- Revoking a certificate can invalidate apps signed with it. Never revoke one
+  merely to retry; first explain the impact and obtain explicit approval.
+- If SideStore or another app stops opening after a certificate change, report
+  it and handle that app's re-signing separately.
+
+7. Google Drive spreadsheet backups
+-----------------------------------
+- Successful data-changing app requests create a timestamped full copy of the
+  Google Sheets workbook in the private "Personal Time Tracker Backups" folder.
+  Routine syncs and active-duration refreshes do not create copies.
+- The signed-in app also provides Settings > Back Up Now.
+- Backups are retained until they are manually deleted from Google Drive. They
+  are stored in the same Google account as the spreadsheet; Drive's Trash is
+  separate from the app's Recently Deleted list. They protect against
+  spreadsheet-level loss but not loss of the entire Google account.
+- If an app change or backup cannot reach Drive, the phone keeps the backup
+  pending and retries after a successful sync. No copy can be uploaded while
+  offline or while the spreadsheet/Drive service is unavailable.
+- Deploy the Apps Script as the account that owns the spreadsheet. Run
+  authorizeTrackerDriveBackup once in that account's Apps Script editor and
+  approve the Drive permission before relying on backups.
+
+8. Completion report
+--------------------
+After the work, report:
+- What Swift files changed and what the behavior change is.
+- Which local and GitHub Actions checks passed or failed.
+- The successful commit/build run and where the IPA was saved.
+- Whether the Live Activity extension was kept.
+- For each iPhone, whether it was detected, installed successfully, and opened.
+- Any trust prompt, billing limit, signing error, or remaining user action.
+
+Do not claim a build or installation succeeded until the relevant tool reports
+success. Do not deploy or make signing-account changes unless the user has
+authorized them.

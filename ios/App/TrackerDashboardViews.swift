@@ -5736,6 +5736,10 @@ private struct ProgressiveCountLabel: View {
 
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
+    @AppStorage(TrackerBackupPersistence.pendingKey) private var backupPending = false
+    @AppStorage(TrackerBackupPersistence.pendingMessageKey) private var backupPendingMessage = ""
+    @AppStorage(TrackerBackupPersistence.latestFileNameKey) private var latestBackupFileName = ""
+    @AppStorage(TrackerBackupPersistence.latestURLKey) private var latestBackupURL = ""
     @ScaledMetric(relativeTo: .title3) private var title3Size: CGFloat = 16
     @ScaledMetric(relativeTo: .headline) private var headlineSize: CGFloat = 13.6
     @ScaledMetric(relativeTo: .subheadline) private var subheadlineSize: CGFloat = 12
@@ -5792,6 +5796,29 @@ struct TrackerSettingsView: View {
                                 foreground: .green
                             ) {
                                 Task { await store.synchronize() }
+                            }
+
+                            Divider()
+
+                            settingsAction(
+                                title: store.isCreatingBackup ? "Creating backup…" : "Back Up Now",
+                                systemImage: "externaldrive",
+                                foreground: .blue
+                            ) {
+                                Task { await store.createBackupNow() }
+                            }
+                            .disabled(!store.canCreateBackup)
+
+                            VStack(alignment: .leading, spacing: 4 * settingsScale) {
+                                Text(backupStatusText)
+                                    .font(.system(size: subheadlineSize))
+                                    .foregroundStyle(backupPending ? Color.orange : Color.gray)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let backupURL = URL(string: latestBackupURL),
+                                   !latestBackupURL.isEmpty {
+                                    Link("Open latest Drive backup", destination: backupURL)
+                                        .font(.system(size: subheadlineSize, weight: .semibold))
+                                }
                             }
 
                             Divider()
@@ -5878,6 +5905,19 @@ struct TrackerSettingsView: View {
                 Task { await store.loadRecentlyDeletedSessions() }
             }
         }
+    }
+
+    private var backupStatusText: String {
+        if backupPending {
+            let detail = backupPendingMessage.isEmpty
+                ? "It will retry after the next successful sync."
+                : backupPendingMessage
+            return "Drive backup pending: \(detail)"
+        }
+        guard !latestBackupFileName.isEmpty else {
+            return "No Google Drive backup has been created yet."
+        }
+        return "Latest backup: \(latestBackupFileName)"
     }
 
     @ViewBuilder
