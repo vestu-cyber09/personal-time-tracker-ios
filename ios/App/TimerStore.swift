@@ -137,12 +137,13 @@ final class TimerStore: ObservableObject {
             let idToken = try await freshIDToken()
             let result: TrackerBackupResult = try await syncClient.request(
                 action: "createTrackerBackup",
-                idToken: idToken
+                idToken: idToken,
+                backupSource: .manual
             )
-            syncMessage = result.success
-                ? "Google Drive backup saved: \(result.fileName)"
-                : "Google Drive backup is pending: " +
+            if !result.success {
+                syncMessage = "Google Drive backup is pending: " +
                     (result.error ?? "Drive did not confirm the copy.")
+            }
         } catch {
             TrackerBackupPersistence.markPending(
                 "A Drive backup is queued until the connection is restored."
@@ -1613,13 +1614,10 @@ final class TimerStore: ObservableObject {
                 do {
                     let backup: TrackerBackupResult = try await syncClient.request(
                         action: "createTrackerBackup",
-                        idToken: idToken
+                        idToken: idToken,
+                        backupSource: .automatic
                     )
-                    if backup.success {
-                        syncMessages.append(
-                            "Pending Google Drive backup saved: \(backup.fileName)"
-                        )
-                    } else {
+                    if !backup.success {
                         syncMessages.append(
                             "Google Drive backup is still pending: " +
                                 (backup.error ?? "Drive did not confirm the copy.")

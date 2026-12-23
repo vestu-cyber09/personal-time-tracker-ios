@@ -11,8 +11,11 @@ const DELETED_BACKUP_HEADERS = [
   'Session ID',
   'Original Row JSON'
 ];
-const TRACKER_BACKUP_FOLDER_NAME = 'Personal Time Tracker Backups';
-const TRACKER_BACKUP_FOLDER_ID_KEY = 'trackerBackupFolderId';
+const TRACKER_BACKUP_FOLDER_NAME = 'Main';
+const TRACKER_BACKUP_FILE_NAME = 'Personal Time Tracker Backup';
+const TRACKER_BACKUP_SOURCE_FILE_NAME = 'Personal Time Tracker';
+const TRACKER_BACKUP_FILE_NAME_PATTERN =
+  /^Personal Time Tracker Backup(?: \(\d+\)| - .*)?$/;
 const TRACKER_BACKUP_MUTATION_ACTIONS = [
   'startSession',
   'updateSessionEstimate',
@@ -109,41 +112,95 @@ function getTrackerBackupSourceFile_() {
   return sourceFile;
 }
 
-function createTrackerBackup_(action) {
-  const sourceFile = getTrackerBackupSourceFile_();
-  const properties = PropertiesService.getScriptProperties();
-  let folderId = properties.getProperty(TRACKER_BACKUP_FOLDER_ID_KEY);
-  let folder;
-  if (folderId) {
-    folder = DriveApp.getFolderById(folderId);
-  } else {
-    folder = DriveApp.createFolder(TRACKER_BACKUP_FOLDER_NAME);
-    folderId = folder.getId();
-    properties.setProperty(TRACKER_BACKUP_FOLDER_ID_KEY, folderId);
+function getTrackerBackupFolder_(sourceFile) {
+  const folders = DriveApp.getFoldersByName(TRACKER_BACKUP_FOLDER_NAME);
+  const matchingFolders = [];
+  let folderCount = 0;
+  while (folders.hasNext()) {
+    const folder = folders.next();
+    folderCount += 1;
+    if (folderContainsTrackerSpreadsheet_(folder, sourceFile)) {
+      matchingFolders.push(folder);
+    }
   }
 
-  const timestamp = new Date();
-  const timestampLabel = Utilities.formatDate(
-    timestamp,
-    TIME_ZONE,
-    'yyyy-MM-dd HH-mm-ss-SSS'
-  );
-  const actionLabel = action === 'manual' ? 'manual' : action;
-  const file = sourceFile.makeCopy(
-    'Personal Time Tracker Backup - ' + timestampLabel + ' - ' + actionLabel,
-    folder
-  );
-  return {
-    success: true,
-    fileName: file.getName(),
-    url: file.getUrl(),
-    backedUpAt: timestamp.toISOString()
-  };
+  if (folderCount === 0) {
+    throw new Error('No folder named Main found in Google Drive.');
+  }
+  if (matchingFolders.length === 0) {
+    throw new Error('Personal Time Tracker not found inside Main.');
+  }
+  if (matchingFolders.length > 1) {
+    throw new Error(
+      'Multiple Main folders contain the Personal Time Tracker spreadsheet.'
+    );
+  }
+  return matchingFolders[0];
 }
 
-function attemptTrackerBackup_(action) {
+function folderContainsTrackerSpreadsheet_(rootFolder, sourceFile) {
+  const folders = [rootFolder];
+  const visited = new Set();
+  for (let index = 0; index < folders.length; index += 1) {
+    const folder = folders[index];
+    const folderId = folder.getId();
+    if (visited.has(folderId)) {
+      continue;
+    }
+    visited.add(folderId);
+
+    const files = folder.getFilesByName(TRACKER_BACKUP_SOURCE_FILE_NAME);
+    while (files.hasNext()) {
+      if (files.next().getId() === sourceFile.getId()) {
+        return true;
+      }
+    }
+
+    const childFolders = folder.getFolders();
+    while (childFolders.hasNext()) {
+      folders.push(childFolders.next());
+    }
+  }
+  return false;
+}
+
+function createTrackerBackup_() {
+  const sourceFile = getTrackerBackupSourceFile_();
+  const folder = getTrackerBackupFolder_(sourceFile);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
   try {
-    return createTrackerBackup_(action);
+    const timestamp = new Date();
+    const file = sourceFile.makeCopy(TRACKER_BACKUP_FILE_NAME, folder);
+    file.setName(TRACKER_BACKUP_FILE_NAME);
+
+    const existingFiles = folder.getFiles();
+    const backupsToTrash = [];
+    while (existingFiles.hasNext()) {
+      const existingFile = existingFiles.next();
+      if (existingFile.getId() !== file.getId() &&
+          TRACKER_BACKUP_FILE_NAME_PATTERN.test(existingFile.getName())) {
+        backupsToTrash.push(existingFile);
+      }
+    }
+    backupsToTrash.forEach(function (existingFile) {
+      existingFile.setTrashed(true);
+    });
+
+    return {
+      success: true,
+      fileName: TRACKER_BACKUP_FILE_NAME,
+      url: file.getUrl(),
+      backedUpAt: timestamp.toISOString()
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function attemptTrackerBackup_() {
+  try {
+    return createTrackerBackup_();
   } catch (error) {
     const message = error && error.message
       ? error.message

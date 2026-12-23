@@ -300,12 +300,18 @@ struct TrackerBackupResult: Decodable {
     let error: String?
 }
 
+enum TrackerBackupSource: String {
+    case manual = "Manual"
+    case automatic = "Auto"
+}
+
 enum TrackerBackupPersistence {
     static let pendingKey = "trackerBackupPending"
     static let pendingMessageKey = "trackerBackupPendingMessage"
     static let latestFileNameKey = "trackerBackupLatestFileName"
     static let latestURLKey = "trackerBackupLatestURL"
     static let latestDateKey = "trackerBackupLatestDate"
+    static let latestSourceKey = "trackerBackupLatestSource"
 
     private static let mutationActions: Set<String> = [
         "startSession",
@@ -335,7 +341,7 @@ enum TrackerBackupPersistence {
         UserDefaults.standard.set(message, forKey: pendingMessageKey)
     }
 
-    static func record(_ result: TrackerBackupResult) {
+    static func record(_ result: TrackerBackupResult, source: TrackerBackupSource) {
         guard result.success else {
             markPending(result.error ?? "Google Drive did not confirm the backup.")
             return
@@ -345,6 +351,7 @@ enum TrackerBackupPersistence {
         UserDefaults.standard.set(result.fileName, forKey: latestFileNameKey)
         UserDefaults.standard.set(result.url, forKey: latestURLKey)
         UserDefaults.standard.set(result.backedUpAt, forKey: latestDateKey)
+        UserDefaults.standard.set(source.rawValue, forKey: latestSourceKey)
     }
 }
 
@@ -387,7 +394,8 @@ struct GoogleAppsScriptClient {
     func request<Value: Decodable>(
         action: String,
         parameters: [Any] = [],
-        idToken: String
+        idToken: String,
+        backupSource: TrackerBackupSource? = nil
     ) async throws -> Value {
         guard let url = URL(string: endpointURLString),
               url.scheme == "https",
@@ -461,7 +469,10 @@ struct GoogleAppsScriptClient {
             )
         }
         if let backup = envelope.backup {
-            TrackerBackupPersistence.record(backup)
+            let source = backupSource ?? (
+                action == "createTrackerBackup" ? .manual : .automatic
+            )
+            TrackerBackupPersistence.record(backup, source: source)
         } else if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
             TrackerBackupPersistence.markPending(
                 "The server did not confirm a Google Drive backup."

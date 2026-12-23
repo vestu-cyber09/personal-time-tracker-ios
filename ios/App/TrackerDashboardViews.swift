@@ -5739,7 +5739,8 @@ struct TrackerSettingsView: View {
     @AppStorage(TrackerBackupPersistence.pendingKey) private var backupPending = false
     @AppStorage(TrackerBackupPersistence.pendingMessageKey) private var backupPendingMessage = ""
     @AppStorage(TrackerBackupPersistence.latestFileNameKey) private var latestBackupFileName = ""
-    @AppStorage(TrackerBackupPersistence.latestURLKey) private var latestBackupURL = ""
+    @AppStorage(TrackerBackupPersistence.latestDateKey) private var latestBackupTimestamp = ""
+    @AppStorage(TrackerBackupPersistence.latestSourceKey) private var latestBackupSource = ""
     @ScaledMetric(relativeTo: .title3) private var title3Size: CGFloat = 16
     @ScaledMetric(relativeTo: .headline) private var headlineSize: CGFloat = 13.6
     @ScaledMetric(relativeTo: .subheadline) private var subheadlineSize: CGFloat = 12
@@ -5801,29 +5802,6 @@ struct TrackerSettingsView: View {
                             Divider()
 
                             settingsAction(
-                                title: store.isCreatingBackup ? "Creating backup…" : "Back Up Now",
-                                systemImage: "externaldrive",
-                                foreground: .blue
-                            ) {
-                                Task { await store.createBackupNow() }
-                            }
-                            .disabled(!store.canCreateBackup)
-
-                            VStack(alignment: .leading, spacing: 4 * settingsScale) {
-                                Text(backupStatusText)
-                                    .font(.system(size: subheadlineSize))
-                                    .foregroundStyle(backupPending ? Color.orange : Color.gray)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                if let backupURL = URL(string: latestBackupURL),
-                                   !latestBackupURL.isEmpty {
-                                    Link("Open latest Drive backup", destination: backupURL)
-                                        .font(.system(size: subheadlineSize, weight: .semibold))
-                                }
-                            }
-
-                            Divider()
-
-                            settingsAction(
                                 title: "Sign out",
                                 systemImage: "rectangle.portrait.and.arrow.right",
                                 foreground: .red
@@ -5875,6 +5853,43 @@ struct TrackerSettingsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+
+                        if store.isSignedIn {
+                            Divider()
+
+                            Button {
+                                Task { await store.createBackupNow() }
+                            } label: {
+                                HStack(alignment: .top, spacing: 14 * settingsScale) {
+                                    Image(systemName: "externaldrive")
+                                        .font(.system(size: title2Size))
+                                        .foregroundStyle(.blue)
+                                        .frame(
+                                            width: 48 * settingsScale,
+                                            height: 48 * settingsScale
+                                        )
+
+                                    VStack(alignment: .leading, spacing: 4 * settingsScale) {
+                                        Text(
+                                            store.isCreatingBackup
+                                                ? "Creating backup…"
+                                                : "Back Up Now"
+                                        )
+                                            .font(.system(size: headlineSize, weight: .semibold))
+                                            .foregroundStyle(.blue)
+                                        Text(backupStatusText)
+                                            .font(.system(size: subheadlineSize))
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8 * settingsScale)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!store.canCreateBackup)
+                        }
                     }
 
                     settingsCard {
@@ -5908,16 +5923,35 @@ struct TrackerSettingsView: View {
     }
 
     private var backupStatusText: String {
-        if backupPending {
-            let detail = backupPendingMessage.isEmpty
-                ? "It will retry after the next successful sync."
-                : backupPendingMessage
-            return "Drive backup pending: \(detail)"
+        if backupPendingMessage.localizedCaseInsensitiveContains(
+            "No folder named Main found"
+        ) {
+            return "No folder named Main found"
         }
-        guard !latestBackupFileName.isEmpty else {
-            return "No Google Drive backup has been created yet."
+        if backupPendingMessage.localizedCaseInsensitiveContains(
+            "Personal Time Tracker not found inside Main"
+        ) {
+            return "Personal Time Tracker not found inside Main"
         }
-        return "Latest backup: \(latestBackupFileName)"
+        if backupPendingMessage.localizedCaseInsensitiveContains(
+            "Multiple Main folders contain"
+        ) {
+            return "Multiple Main folders found"
+        }
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = formatter.date(from: latestBackupTimestamp) ??
+                ISO8601DateFormatter().date(from: latestBackupTimestamp) else {
+            return backupPending ? "Backup pending" : "No backup yet"
+        }
+
+        let source = TrackerBackupSource(rawValue: latestBackupSource) ??
+            (latestBackupFileName.localizedCaseInsensitiveContains(" - manual")
+                ? .manual
+                : .automatic)
+        let latest = "Latest: \(date.formatted(date: .abbreviated, time: .shortened)) - \(source.rawValue)"
+        return backupPending ? "\(latest) · Backup pending" : latest
     }
 
     @ViewBuilder

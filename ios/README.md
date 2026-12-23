@@ -45,16 +45,20 @@ and sleep records are refreshed with each sync. Google Sheets edits are detected
 by the installed change triggers; if the change journal is missing or incomplete,
 the app safely falls back to a full refresh.
 
-After successful data-changing requests, Apps Script saves a timestamped full
-copy of the spreadsheet in the private **Personal Time Tracker Backups** Drive
-folder. Routine syncs and active-duration refreshes do not create copies. The
-iPhone Settings screen also has **Back Up Now**. Copies are kept until manually
-deleted from Google Drive (which moves them to Drive Trash, separate from the
-app's Recently Deleted list). If a change or backup cannot reach Google Drive,
-the phone marks the backup pending and retries after a successful sync; no
-Drive copy can be uploaded while offline. These backups share the spreadsheet
-owner's Google account and do not protect against losing access to that entire
-account.
+After successful data-changing requests, Apps Script saves a full copy of the
+spreadsheet in the existing **Main** Drive folder containing the tracker,
+including when the spreadsheet is in a nested folder. The copy is always named
+**Personal Time Tracker Backup**; each successful backup replaces the previous
+copy, keeping only the latest one. Routine syncs and active-duration refreshes
+do not create copies. The iPhone Settings screen also has **Back Up Now**. If
+Main or the tracker spreadsheet inside it cannot be found, no backup is made
+and the app reports what is missing. Replaced copies go to Drive Trash,
+separate from the app's Recently Deleted list. Existing copies in the former
+**Personal Time Tracker Backups** folder are left untouched. If a change or
+backup cannot reach Google Drive, the phone marks the backup pending and
+retries after a successful sync; no Drive copy can be uploaded while offline.
+These backups share the spreadsheet owner's Google account and do not protect
+against losing access to that entire account.
 
 Recently Deleted loads its sessions in pages and shows each batch as it arrives,
 so the list can appear before the full backup has finished loading.

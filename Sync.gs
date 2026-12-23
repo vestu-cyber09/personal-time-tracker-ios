@@ -202,14 +202,14 @@ function doPost(event) {
       result = saveSleepRecord_(parameters[0]);
       break;
     case 'createTrackerBackup':
-      backup = attemptTrackerBackup_('manual');
+      backup = attemptTrackerBackup_();
       result = backup;
       break;
     default:
       throw new Error('The requested sync action is not supported.');
     }
     if (shouldBackupTrackerAfterAction_(request.action)) {
-      backup = attemptTrackerBackup_(request.action);
+      backup = attemptTrackerBackup_();
     }
     const response = { ok: true, result: result };
     if (backup) {
