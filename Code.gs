@@ -11,23 +11,6 @@ const DELETED_BACKUP_HEADERS = [
   'Session ID',
   'Original Row JSON'
 ];
-const TRACKER_BACKUP_FILE_NAME = 'Personal Time Tracker Backup';
-const TRACKER_BACKUP_FILE_NAME_PATTERN =
-  /^Personal Time Tracker Backup(?: \(\d+\)| - .*)?$/;
-const TRACKER_BACKUP_MUTATION_ACTIONS = [
-  'startSession',
-  'updateSessionEstimate',
-  'updateSessionInterruption',
-  'stopSession',
-  'deleteCompletedSessions',
-  'restoreDeletedSessions',
-  'permanentlyDeleteDeletedSessions',
-  'deleteCompletedSessionInterval',
-  'pauseSession',
-  'resumeSession',
-  'importCompletedSession',
-  'saveSleepRecord'
-];
 const CATEGORY_START_ROW = 12;
 const CATEGORY_CAPACITY = 32;
 const SLEEP_HEADERS = [
@@ -90,83 +73,6 @@ function dashboardCategoryColor_(category) {
 }
 const PRODUCTIVE_CATEGORIES = ['Business', 'Studies'];
 const UNPRODUCTIVE_CATEGORIES = ['Entertainment'];
-
-function shouldBackupTrackerAfterAction_(action) {
-  return TRACKER_BACKUP_MUTATION_ACTIONS.indexOf(action) !== -1;
-}
-
-function getTrackerBackupSourceFile_() {
-  const sourceFile = DriveApp.getFileById(SPREADSHEET_ID);
-  const sourceOwner = sourceFile.getOwner();
-  const sourceOwnerEmail = sourceOwner && sourceOwner.getEmail();
-  const deployingEmail = String(Session.getEffectiveUser().getEmail() || '').trim();
-  if (!sourceOwnerEmail ||
-      !deployingEmail ||
-      sourceOwnerEmail.toLowerCase() !== deployingEmail.toLowerCase()) {
-    throw new Error(
-      'Deploy and authorize the tracker from the Google account that owns its spreadsheet.'
-    );
-  }
-  return sourceFile;
-}
-
-function createTrackerBackup_() {
-  const sourceFile = getTrackerBackupSourceFile_();
-  const rootFolder = DriveApp.getRootFolder();
-  const lock = LockService.getScriptLock();
-  lock.waitLock(30000);
-  try {
-    const timestamp = new Date();
-    const file = sourceFile.makeCopy(TRACKER_BACKUP_FILE_NAME, rootFolder);
-    file.setName(TRACKER_BACKUP_FILE_NAME);
-
-    const existingFiles = rootFolder.getFiles();
-    const backupsToTrash = [];
-    while (existingFiles.hasNext()) {
-      const existingFile = existingFiles.next();
-      if (existingFile.getId() !== file.getId() &&
-          TRACKER_BACKUP_FILE_NAME_PATTERN.test(existingFile.getName())) {
-        backupsToTrash.push(existingFile);
-      }
-    }
-    backupsToTrash.forEach(function (existingFile) {
-      existingFile.setTrashed(true);
-    });
-
-    return {
-      success: true,
-      fileName: TRACKER_BACKUP_FILE_NAME,
-      url: file.getUrl(),
-      backedUpAt: timestamp.toISOString()
-    };
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function attemptTrackerBackup_() {
-  try {
-    return createTrackerBackup_();
-  } catch (error) {
-    const message = error && error.message
-      ? error.message
-      : 'Google Drive could not create the backup.';
-    console.error('Tracker backup failed: ' + message);
-    return {
-      success: false,
-      fileName: '',
-      url: '',
-      backedUpAt: '',
-      error: message
-    };
-  }
-}
-
-function authorizeTrackerDriveBackup() {
-  getTrackerBackupSourceFile_();
-  DriveApp.getRootFolder().getName();
-  return 'Google Drive backup access is ready.';
-}
 
 function installCategoryEditTrigger_() {
   const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);

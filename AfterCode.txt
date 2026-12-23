@@ -144,27 +144,7 @@ Repeat these steps separately for each iPhone:
 - If SideStore or another app stops opening after a certificate change, report
   it and handle that app's re-signing separately.
 
-7. Google Drive spreadsheet backups
------------------------------------
-- Successful data-changing app requests create a full copy of the
-  Google Sheets workbook in the root of the same Google Drive account that owns
-  the tracker spreadsheet. The file is always named "Personal Time Tracker
-  Backup"; a successful backup replaces the previous root-level copy, so only
-  the latest is kept. Routine syncs and active-duration refreshes do not create
-  copies.
-- The signed-in app also provides Settings > Back Up Now.
-- Replaced root-level copies are moved to Google Drive Trash. Existing copies
-  in older backup folders are left untouched. The backup is stored in the same
-  Google account as the spreadsheet; it protects against spreadsheet-level
-  loss but not loss of the entire Google account.
-- If an app change or backup cannot reach Drive, the phone keeps the backup
-  pending and retries after a successful sync. No copy can be uploaded while
-  offline or while the spreadsheet/Drive service is unavailable.
-- Deploy the Apps Script as the account that owns the spreadsheet. Run
-  authorizeTrackerDriveBackup once in that account's Apps Script editor and
-  approve the Drive permission before relying on backups.
-
-8. Completion report
+7. Completion report
 --------------------
 After the work, report:
 - What Swift files changed and what the behavior change is.

@@ -5736,10 +5736,6 @@ private struct ProgressiveCountLabel: View {
 
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
-    @AppStorage(TrackerBackupPersistence.pendingKey) private var backupPending = false
-    @AppStorage(TrackerBackupPersistence.latestFileNameKey) private var latestBackupFileName = ""
-    @AppStorage(TrackerBackupPersistence.latestDateKey) private var latestBackupTimestamp = ""
-    @AppStorage(TrackerBackupPersistence.latestSourceKey) private var latestBackupSource = ""
     @ScaledMetric(relativeTo: .title3) private var title3Size: CGFloat = 16
     @ScaledMetric(relativeTo: .headline) private var headlineSize: CGFloat = 13.6
     @ScaledMetric(relativeTo: .subheadline) private var subheadlineSize: CGFloat = 12
@@ -5852,43 +5848,6 @@ struct TrackerSettingsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-
-                        if store.isSignedIn {
-                            Divider()
-
-                            Button {
-                                Task { await store.createBackupNow() }
-                            } label: {
-                                HStack(alignment: .top, spacing: 14 * settingsScale) {
-                                    Image(systemName: "externaldrive")
-                                        .font(.system(size: title2Size))
-                                        .foregroundStyle(.blue)
-                                        .frame(
-                                            width: 48 * settingsScale,
-                                            height: 48 * settingsScale
-                                        )
-
-                                    VStack(alignment: .leading, spacing: 4 * settingsScale) {
-                                        Text(
-                                            store.isCreatingBackup
-                                                ? "Creating backup…"
-                                                : "Back Up Now"
-                                        )
-                                            .font(.system(size: headlineSize, weight: .semibold))
-                                            .foregroundStyle(.blue)
-                                        Text(backupStatusText)
-                                            .font(.system(size: subheadlineSize))
-                                            .foregroundStyle(.secondary)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    Spacer(minLength: 8 * settingsScale)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!store.canCreateBackup)
-                        }
                     }
 
                     settingsCard {
@@ -5919,22 +5878,6 @@ struct TrackerSettingsView: View {
                 Task { await store.loadRecentlyDeletedSessions() }
             }
         }
-    }
-
-    private var backupStatusText: String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = formatter.date(from: latestBackupTimestamp) ??
-                ISO8601DateFormatter().date(from: latestBackupTimestamp) else {
-            return backupPending ? "Backup pending" : "No backup yet"
-        }
-
-        let source = TrackerBackupSource(rawValue: latestBackupSource) ??
-            (latestBackupFileName.localizedCaseInsensitiveContains(" - manual")
-                ? .manual
-                : .automatic)
-        let latest = "Latest: \(date.formatted(date: .abbreviated, time: .shortened)) - \(source.rawValue)"
-        return backupPending ? "\(latest) · Backup pending" : latest
     }
 
     @ViewBuilder

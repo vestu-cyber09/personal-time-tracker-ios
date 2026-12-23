@@ -292,74 +292,10 @@ struct DeletedSessionIntervalResult: Decodable {
     let session: CloudSession?
 }
 
-struct TrackerBackupResult: Decodable {
-    let success: Bool
-    let fileName: String
-    let url: String
-    let backedUpAt: String
-    let error: String?
-}
-
-enum TrackerBackupSource: String {
-    case manual = "Manual"
-    case automatic = "Auto"
-}
-
-enum TrackerBackupPersistence {
-    static let pendingKey = "trackerBackupPending"
-    static let pendingMessageKey = "trackerBackupPendingMessage"
-    static let latestFileNameKey = "trackerBackupLatestFileName"
-    static let latestURLKey = "trackerBackupLatestURL"
-    static let latestDateKey = "trackerBackupLatestDate"
-    static let latestSourceKey = "trackerBackupLatestSource"
-
-    private static let mutationActions: Set<String> = [
-        "startSession",
-        "updateSessionEstimate",
-        "updateSessionInterruption",
-        "stopSession",
-        "deleteCompletedSessions",
-        "restoreDeletedSessions",
-        "permanentlyDeleteDeletedSessions",
-        "deleteCompletedSessionInterval",
-        "pauseSession",
-        "resumeSession",
-        "importCompletedSession",
-        "saveSleepRecord"
-    ]
-
-    static var needsRetry: Bool {
-        UserDefaults.standard.bool(forKey: pendingKey)
-    }
-
-    static func shouldQueueAfterFailure(action: String) -> Bool {
-        mutationActions.contains(action) || action == "createTrackerBackup"
-    }
-
-    static func markPending(_ message: String) {
-        UserDefaults.standard.set(true, forKey: pendingKey)
-        UserDefaults.standard.set(message, forKey: pendingMessageKey)
-    }
-
-    static func record(_ result: TrackerBackupResult, source: TrackerBackupSource) {
-        guard result.success else {
-            markPending(result.error ?? "Google Drive did not confirm the backup.")
-            return
-        }
-        UserDefaults.standard.set(false, forKey: pendingKey)
-        UserDefaults.standard.removeObject(forKey: pendingMessageKey)
-        UserDefaults.standard.set(result.fileName, forKey: latestFileNameKey)
-        UserDefaults.standard.set(result.url, forKey: latestURLKey)
-        UserDefaults.standard.set(result.backedUpAt, forKey: latestDateKey)
-        UserDefaults.standard.set(source.rawValue, forKey: latestSourceKey)
-    }
-}
-
 private struct APIEnvelope<Value: Decodable>: Decodable {
     let ok: Bool
     let result: Value?
     let error: String?
-    let backup: TrackerBackupResult?
 }
 
 enum GoogleAppsScriptClientError: LocalizedError {
@@ -394,17 +330,11 @@ struct GoogleAppsScriptClient {
     func request<Value: Decodable>(
         action: String,
         parameters: [Any] = [],
-        idToken: String,
-        backupSource: TrackerBackupSource? = nil
+        idToken: String
     ) async throws -> Value {
         guard let url = URL(string: endpointURLString),
               url.scheme == "https",
               !endpointURLString.contains("SET_APPS_SCRIPT_WEB_APP_URL") else {
-            if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
-                TrackerBackupPersistence.markPending(
-                    "A Drive backup is queued until the tracker URL is configured."
-                )
-            }
             throw GoogleAppsScriptClientError.endpointNotConfigured
         }
 
@@ -420,26 +350,12 @@ struct GoogleAppsScriptClient {
 
         let data: Data
         let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
-                TrackerBackupPersistence.markPending(
-                    "A Drive backup is queued until the connection is restored."
-                )
-            }
-            throw error
-        }
+        (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {
             let status = (response as? HTTPURLResponse).map {
                 "HTTP \($0.statusCode)"
             } ?? "no HTTP response"
-            if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
-                TrackerBackupPersistence.markPending(
-                    "A Drive backup is queued after \(status)."
-                )
-            }
             throw GoogleAppsScriptClientError.unreadableResponse(
                 "\(action) returned \(status)."
             )
@@ -449,33 +365,13 @@ struct GoogleAppsScriptClient {
         do {
             envelope = try JSONDecoder().decode(APIEnvelope<Value>.self, from: data)
         } catch {
-            if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
-                TrackerBackupPersistence.markPending(
-                    "The server response could not confirm the Drive backup."
-                )
-            }
             throw GoogleAppsScriptClientError.unreadableResponse(
                 "\(action) JSON decoding failed at \(decodingPath(for: error))."
             )
         }
         guard envelope.ok else {
-            if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
-                TrackerBackupPersistence.markPending(
-                    envelope.error ?? "A Drive backup is queued after the request failed."
-                )
-            }
             throw GoogleAppsScriptClientError.rejected(
                 envelope.error ?? "The shared tracker rejected the request."
-            )
-        }
-        if let backup = envelope.backup {
-            let source = backupSource ?? (
-                action == "createTrackerBackup" ? .manual : .automatic
-            )
-            TrackerBackupPersistence.record(backup, source: source)
-        } else if TrackerBackupPersistence.shouldQueueAfterFailure(action: action) {
-            TrackerBackupPersistence.markPending(
-                "The server did not confirm a Google Drive backup."
             )
         }
         guard let result = envelope.result else {

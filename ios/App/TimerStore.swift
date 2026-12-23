@@ -56,7 +56,6 @@ final class TimerStore: ObservableObject {
     @Published private(set) var personalCategories = ["Personal", "Family", "Other"]
     @Published private(set) var accountEmail: String?
     @Published private(set) var syncMessage = "Sign in with Google to sync your sessions."
-    @Published private(set) var isCreatingBackup = false
     @Published var errorMessage: String?
 
     private let syncClient = GoogleAppsScriptClient(
@@ -115,9 +114,6 @@ final class TimerStore: ObservableObject {
     }
 
     var isSignedIn: Bool { googleUser != nil }
-    var canCreateBackup: Bool {
-        isSignedIn && !isSyncing && !isCreatingBackup
-    }
 
     var hasMoreSessionHistory: Bool { sessionHistoryNextOffset != nil }
     var hasMoreSleepHistory: Bool { hasLoadedSleepHistory && sleepHistoryNextOffset != nil }
@@ -126,31 +122,6 @@ final class TimerStore: ObservableObject {
     func loadRecentlyDeletedSessions() async {
         guard !hasLoadedRecentlyDeletedPage else { return }
         await requestRecentlyDeletedPage(at: 0, replacingLoadedSessions: true)
-    }
-
-    func createBackupNow() async {
-        guard canCreateBackup else { return }
-        isCreatingBackup = true
-        defer { isCreatingBackup = false }
-
-        do {
-            let idToken = try await freshIDToken()
-            let result: TrackerBackupResult = try await syncClient.request(
-                action: "createTrackerBackup",
-                idToken: idToken,
-                backupSource: .manual
-            )
-            if !result.success {
-                syncMessage = "Google Drive backup is pending: " +
-                    (result.error ?? "Drive did not confirm the copy.")
-            }
-        } catch {
-            TrackerBackupPersistence.markPending(
-                "A Drive backup is queued until the connection is restored."
-            )
-            syncMessage =
-                "Google Drive backup failed and is queued for retry: \(error.localizedDescription)"
-        }
     }
 
     func loadMoreRecentlyDeletedSessions() async {
@@ -1609,25 +1580,6 @@ final class TimerStore: ObservableObject {
                 syncMessages.append(
                     "Sync continuing: changes for \(pendingActionResult.deferredSessionIDs.count) session(s) are waiting for their session state to be reconciled."
                 )
-            }
-            if TrackerBackupPersistence.needsRetry {
-                do {
-                    let backup: TrackerBackupResult = try await syncClient.request(
-                        action: "createTrackerBackup",
-                        idToken: idToken,
-                        backupSource: .automatic
-                    )
-                    if !backup.success {
-                        syncMessages.append(
-                            "Google Drive backup is still pending: " +
-                                (backup.error ?? "Drive did not confirm the copy.")
-                        )
-                    }
-                } catch {
-                    syncMessages.append(
-                        "Google Drive backup is still pending: \(error.localizedDescription)"
-                    )
-                }
             }
             syncMessage = syncMessages.joined(separator: " ")
         } catch {

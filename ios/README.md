@@ -45,21 +45,8 @@ and sleep records are refreshed with each sync. Google Sheets edits are detected
 by the installed change triggers; if the change journal is missing or incomplete,
 the app safely falls back to a full refresh.
 
-After successful data-changing requests, Apps Script saves a full copy of the
-spreadsheet in the root of the same Google Drive account that owns the tracker.
-The copy is always named **Personal Time Tracker Backup**; each successful
-backup replaces the previous root-level copy, keeping only the latest one.
-Routine syncs and active-duration refreshes do not create copies. The iPhone
-Settings screen also has **Back Up Now**. Replaced copies go to Drive Trash,
-separate from the app's Recently Deleted list. Existing copies in older backup
-folders are left untouched. If a change or backup cannot reach Google Drive,
-the phone marks the backup pending and retries after a successful sync; no
-Drive copy can be uploaded while offline. These backups share the spreadsheet
-owner's Google account and do not protect against losing access to that entire
-account.
-
 Recently Deleted loads its sessions in pages and shows each batch as it arrives,
-so the list can appear before the full backup has finished loading.
+so the list can appear before all pages have finished loading.
 
 Deletion requests are saved on the phone before the Undo window starts and are
 retried when the app returns to the foreground or launches again. iOS may allow
@@ -154,8 +141,6 @@ app configuration; configure the matching client IDs in `Sync.gs`. The OAuth
 web client ID is for authentication, not a browser-based tracker website. Do
 not publish a build with placeholder values.
 Deploy the Apps Script project as the Google account that owns the spreadsheet.
-Run `authorizeTrackerDriveBackup` once from that account's Apps Script editor
-and approve the Google Drive permission.
 After deploying the Apps Script project, run `authorizeTrackerOwnerEmailAccess`
 once from the Apps Script editor as the owner and approve its requested scopes.
 Run `installActiveSessionRefreshTrigger` once from the Apps Script editor to
