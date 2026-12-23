@@ -147,18 +147,16 @@ Repeat these steps separately for each iPhone:
 7. Google Drive spreadsheet backups
 -----------------------------------
 - Successful data-changing app requests create a full copy of the
-  Google Sheets workbook in the existing "Main" Drive folder that contains the
-  tracker spreadsheet, including when the spreadsheet is in a nested folder.
-  The file is always named "Personal Time Tracker Backup"; a successful backup
-  replaces the previous copy, so only the latest is kept. Routine syncs and
-  active-duration refreshes do not create copies.
+  Google Sheets workbook in the root of the same Google Drive account that owns
+  the tracker spreadsheet. The file is always named "Personal Time Tracker
+  Backup"; a successful backup replaces the previous root-level copy, so only
+  the latest is kept. Routine syncs and active-duration refreshes do not create
+  copies.
 - The signed-in app also provides Settings > Back Up Now.
-- If Main or the tracker spreadsheet inside Main cannot be found, no backup is
-  made and the app reports the missing item.
-- Replaced copies are moved to Google Drive Trash. Older copies in the previous
-  "Personal Time Tracker Backups" folder are not automatically removed. The
-  backup is stored in the same Google account as the spreadsheet; it protects
-  against spreadsheet-level loss but not loss of the entire Google account.
+- Replaced root-level copies are moved to Google Drive Trash. Existing copies
+  in older backup folders are left untouched. The backup is stored in the same
+  Google account as the spreadsheet; it protects against spreadsheet-level
+  loss but not loss of the entire Google account.
 - If an app change or backup cannot reach Drive, the phone keeps the backup
   pending and retries after a successful sync. No copy can be uploaded while
   offline or while the spreadsheet/Drive service is unavailable.

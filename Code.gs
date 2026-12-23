@@ -11,9 +11,7 @@ const DELETED_BACKUP_HEADERS = [
   'Session ID',
   'Original Row JSON'
 ];
-const TRACKER_BACKUP_FOLDER_NAME = 'Main';
 const TRACKER_BACKUP_FILE_NAME = 'Personal Time Tracker Backup';
-const TRACKER_BACKUP_SOURCE_FILE_NAME = 'Personal Time Tracker';
 const TRACKER_BACKUP_FILE_NAME_PATTERN =
   /^Personal Time Tracker Backup(?: \(\d+\)| - .*)?$/;
 const TRACKER_BACKUP_MUTATION_ACTIONS = [
@@ -112,69 +110,17 @@ function getTrackerBackupSourceFile_() {
   return sourceFile;
 }
 
-function getTrackerBackupFolder_(sourceFile) {
-  const folders = DriveApp.getFoldersByName(TRACKER_BACKUP_FOLDER_NAME);
-  const matchingFolders = [];
-  let folderCount = 0;
-  while (folders.hasNext()) {
-    const folder = folders.next();
-    folderCount += 1;
-    if (folderContainsTrackerSpreadsheet_(folder, sourceFile)) {
-      matchingFolders.push(folder);
-    }
-  }
-
-  if (folderCount === 0) {
-    throw new Error('No folder named Main found in Google Drive.');
-  }
-  if (matchingFolders.length === 0) {
-    throw new Error('Personal Time Tracker not found inside Main.');
-  }
-  if (matchingFolders.length > 1) {
-    throw new Error(
-      'Multiple Main folders contain the Personal Time Tracker spreadsheet.'
-    );
-  }
-  return matchingFolders[0];
-}
-
-function folderContainsTrackerSpreadsheet_(rootFolder, sourceFile) {
-  const folders = [rootFolder];
-  const visited = new Set();
-  for (let index = 0; index < folders.length; index += 1) {
-    const folder = folders[index];
-    const folderId = folder.getId();
-    if (visited.has(folderId)) {
-      continue;
-    }
-    visited.add(folderId);
-
-    const files = folder.getFilesByName(TRACKER_BACKUP_SOURCE_FILE_NAME);
-    while (files.hasNext()) {
-      if (files.next().getId() === sourceFile.getId()) {
-        return true;
-      }
-    }
-
-    const childFolders = folder.getFolders();
-    while (childFolders.hasNext()) {
-      folders.push(childFolders.next());
-    }
-  }
-  return false;
-}
-
 function createTrackerBackup_() {
   const sourceFile = getTrackerBackupSourceFile_();
-  const folder = getTrackerBackupFolder_(sourceFile);
+  const rootFolder = DriveApp.getRootFolder();
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     const timestamp = new Date();
-    const file = sourceFile.makeCopy(TRACKER_BACKUP_FILE_NAME, folder);
+    const file = sourceFile.makeCopy(TRACKER_BACKUP_FILE_NAME, rootFolder);
     file.setName(TRACKER_BACKUP_FILE_NAME);
 
-    const existingFiles = folder.getFiles();
+    const existingFiles = rootFolder.getFiles();
     const backupsToTrash = [];
     while (existingFiles.hasNext()) {
       const existingFile = existingFiles.next();

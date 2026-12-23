@@ -5737,7 +5737,6 @@ private struct ProgressiveCountLabel: View {
 struct TrackerSettingsView: View {
     @ObservedObject var store: TimerStore
     @AppStorage(TrackerBackupPersistence.pendingKey) private var backupPending = false
-    @AppStorage(TrackerBackupPersistence.pendingMessageKey) private var backupPendingMessage = ""
     @AppStorage(TrackerBackupPersistence.latestFileNameKey) private var latestBackupFileName = ""
     @AppStorage(TrackerBackupPersistence.latestDateKey) private var latestBackupTimestamp = ""
     @AppStorage(TrackerBackupPersistence.latestSourceKey) private var latestBackupSource = ""
@@ -5923,22 +5922,6 @@ struct TrackerSettingsView: View {
     }
 
     private var backupStatusText: String {
-        if backupPendingMessage.localizedCaseInsensitiveContains(
-            "No folder named Main found"
-        ) {
-            return "No folder named Main found"
-        }
-        if backupPendingMessage.localizedCaseInsensitiveContains(
-            "Personal Time Tracker not found inside Main"
-        ) {
-            return "Personal Time Tracker not found inside Main"
-        }
-        if backupPendingMessage.localizedCaseInsensitiveContains(
-            "Multiple Main folders contain"
-        ) {
-            return "Multiple Main folders found"
-        }
-
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let date = formatter.date(from: latestBackupTimestamp) ??

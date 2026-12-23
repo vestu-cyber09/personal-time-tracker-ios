@@ -12,9 +12,6 @@ const scripts = [
 function createHarness({
   failDrive = false,
   sourceOwnerEmail = 'owner@example.com',
-  mainFolderName = 'Main',
-  trackerInMain = true,
-  trackerNested = false,
   existingBackupNames = []
 } = {}) {
   function makeIterator(items) {
@@ -50,41 +47,21 @@ function createHarness({
   }
 
   const copies = [];
-  const folderFiles = existingBackupNames.map((name, index) =>
+  const rootFiles = existingBackupNames.map((name, index) =>
     makeFile(`existing-${index}`, name, `https://drive.google.com/file/d/existing-${index}`)
   );
+  const rootFolder = {
+    getFiles: () => makeIterator(rootFiles)
+  };
   let sourceFile;
-  const nestedFolder = {
-    getId: () => 'nested-folder-id',
-    getName: () => 'Tracker',
-    getFilesByName(name) {
-      return makeIterator(
-        trackerInMain && name === 'Personal Time Tracker' ? [sourceFile] : []
-      );
-    },
-    getFolders: () => makeIterator([])
-  };
-  const folder = {
-    getId: () => 'main-folder-id',
-    getName: () => mainFolderName,
-    getFilesByName(name) {
-      return makeIterator(
-        trackerInMain && !trackerNested && name === 'Personal Time Tracker'
-          ? [sourceFile]
-          : []
-      );
-    },
-    getFolders: () => makeIterator(trackerNested ? [nestedFolder] : []),
-    getFiles: () => makeIterator(folderFiles)
-  };
   sourceFile = {
     getId: () => '1bW9O3WJMCha7Wj39Mg_pC4RRi04_RHBFTVRpvXr4jwA',
     getName: () => 'Personal Time Tracker',
     getOwner: () => ({ getEmail: () => sourceOwnerEmail }),
     makeCopy(name, destination) {
       if (failDrive) throw new Error('Drive unavailable');
-      assert.equal(destination, folder);
-      const duplicateName = folderFiles.some(file =>
+      assert.equal(destination, rootFolder);
+      const duplicateName = rootFiles.some(file =>
         !file.trashed && file.name === name
       ) ? `${name} (1)` : name;
       const copy = makeFile(
@@ -93,7 +70,7 @@ function createHarness({
         'https://drive.google.com/file/d/backup-id'
       );
       copies.push(copy);
-      folderFiles.push(copy);
+      rootFiles.push(copy);
       return copy;
     }
   };
@@ -108,15 +85,11 @@ function createHarness({
       })
     },
     DriveApp: {
-      getFoldersByName(name) {
-        assert.equal(name, 'Main');
-        return makeIterator(folder.getName() === name ? [folder] : []);
-      },
       getFileById(id) {
         assert.equal(id, '1bW9O3WJMCha7Wj39Mg_pC4RRi04_RHBFTVRpvXr4jwA');
         return sourceFile;
       },
-      getRootFolder: () => ({ getName: () => 'Drive' })
+      getRootFolder: () => rootFolder
     },
     ContentService: {
       MimeType: { JSON: 'application/json' },
@@ -144,7 +117,7 @@ function createHarness({
   context.resumeSession_ = () => ({ status: 'Resumed' });
   context.getTimerAppData_ = () => ({ sessions: [] });
   context.refreshActiveSessionDuration_ = () => ({ status: 'Active' });
-  return { context, copies, folderFiles };
+  return { context, copies, rootFiles };
 }
 
 function post(context, action) {
@@ -222,7 +195,7 @@ function post(context, action) {
 }
 
 {
-  const { context, copies, folderFiles } = createHarness({
+  const { context, copies, rootFiles } = createHarness({
     existingBackupNames: [
       'Personal Time Tracker Backup',
       'Personal Time Tracker Backup (1)',
@@ -236,46 +209,17 @@ function post(context, action) {
   assert.equal(response.backup.success, true);
   assert.equal(response.backup.fileName, 'Personal Time Tracker Backup');
   assert.equal(copies.length, 1);
-  const remainingBackups = folderFiles.filter(file =>
+  const remainingBackups = rootFiles.filter(file =>
     !file.trashed &&
     /^Personal Time Tracker Backup(?: \(\d+\)| - .*)?$/.test(file.name)
   );
   assert.equal(remainingBackups.length, 1);
   assert.equal(remainingBackups[0], copies[0]);
-  assert.equal(folderFiles.find(file => file.name === 'Notes').trashed, false);
+  assert.equal(rootFiles.find(file => file.name === 'Notes').trashed, false);
 }
 
 {
-  const { context, copies } = createHarness({ mainFolderName: 'Other' });
-  const response = post(context, 'createTrackerBackup');
-
-  assert.equal(response.ok, true);
-  assert.equal(response.backup.success, false);
-  assert.match(response.backup.error, /folder named Main/);
-  assert.equal(copies.length, 0);
-}
-
-{
-  const { context, copies } = createHarness({ trackerInMain: false });
-  const response = post(context, 'createTrackerBackup');
-
-  assert.equal(response.ok, true);
-  assert.equal(response.backup.success, false);
-  assert.match(response.backup.error, /Personal Time Tracker not found inside Main/);
-  assert.equal(copies.length, 0);
-}
-
-{
-  const { context, copies } = createHarness({ trackerNested: true });
-  const response = post(context, 'createTrackerBackup');
-
-  assert.equal(response.ok, true);
-  assert.equal(response.backup.success, true);
-  assert.equal(copies.length, 1);
-}
-
-{
-  const { context, copies, folderFiles } = createHarness({
+  const { context, copies, rootFiles } = createHarness({
     failDrive: true,
     existingBackupNames: ['Personal Time Tracker Backup']
   });
@@ -286,7 +230,7 @@ function post(context, action) {
   assert.equal(response.backup.success, false);
   assert.match(response.backup.error, /Drive unavailable/);
   assert.equal(copies.length, 0);
-  assert.equal(folderFiles[0].trashed, false);
+  assert.equal(rootFiles[0].trashed, false);
 }
 
 {
