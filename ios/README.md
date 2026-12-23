@@ -102,7 +102,7 @@ Apple credentials. Sideloadly can sign and install the unsigned IPA from a
 Windows PC over USB. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the GitHub Actions
 and Sideloadly procedure, including the required Live Activity extension
 checks.
-The workflow currently uses the `macos-15` runner. A previous workflow in
+The workflow currently uses the `macos-15-intel` runner. A previous workflow in
 this repository successfully used Xcode 16.4 and the iOS 18.5 SDK. It prints
 the versions actually used. This CI build does not by itself certify
 compatibility with iOS 27.
