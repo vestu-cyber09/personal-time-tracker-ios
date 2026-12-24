@@ -1159,6 +1159,7 @@ final class TimerStore: ObservableObject {
             } else {
                 syncMessage = "Session\(sessionIDs.count == 1 ? "" : "s") deleted from your Google Sheet."
             }
+            await reloadRecentlyDeletedSessions()
             return true
         } catch {
             if didDeleteRemotely {
