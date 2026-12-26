@@ -186,7 +186,6 @@ final class TimerStore: ObservableObject {
     private func reloadRecentlyDeletedSessions() async {
         recentlyDeletedSessions = []
         recentlyDeletedAtBySessionID = [:]
-        recentlyDeletedTotalCount = 0
         recentlyDeletedNextOffset = nil
         hasLoadedRecentlyDeletedPage = false
         await loadRecentlyDeletedSessions()
