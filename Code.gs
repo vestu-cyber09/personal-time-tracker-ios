@@ -3,6 +3,7 @@ const SESSIONS_SHEET_NAME = 'Sessions';
 const TIME_ZONE = 'Asia/Kolkata';
 const DASHBOARD_SHEET_NAME = 'Dashboard';
 const SLEEP_SHEET_NAME = 'Sleep Log';
+const TASK_SUMMARY_SHEET_NAME = 'Task Summary';
 const DELETED_BACKUP_SHEET_NAME = 'Deleted Backup';
 const DELETED_BACKUP_HEADERS = [
   'Backed Up At',
@@ -26,6 +27,14 @@ const SLEEP_HEADERS = [
   'Morning Entertainment in Minutes',
   'Productive Time on Wake-up Date in Minutes'
 ];
+const TASK_SUMMARY_HEADERS = [
+  'Task ID',
+  'Total Estimated Work (Minutes)',
+  'Actual Work (Minutes)',
+  'Interruption (Minutes)',
+  'Total Duration (Minutes)',
+  'Over/Under Estimate (Minutes)'
+];
 const SESSION_HEADERS = [
   'Session ID',
   'Activity',
@@ -47,7 +56,8 @@ const SESSION_HEADERS = [
   'Estimate Changes for Task',
   'Initial Estimated Duration in Seconds',
   'Details',
-  'Interruption Override in Seconds'
+  'Interruption Override in Seconds',
+  'Status'
 ];
 const SESSION_CATEGORIES = ['Business', 'Studies', 'Entertainment', 'Personal', 'Sleep', 'Family'];
 
@@ -121,6 +131,19 @@ function setupSleepTracking_() {
   createDashboardSheet_();
   installCategoryEditTrigger_();
   return 'Sleep Log is ready. Family is available for new sessions; existing Other sessions were preserved.';
+}
+
+function setupTaskSummaryAndStatus() {
+  const spreadsheet = SpreadsheetApp.openById(SPREADSHEET_ID);
+  getSessionSegmentsSheet_();
+  const sessionsSheet = getSessionsSheet_();
+  const taskSummarySheet = ensureTaskSummarySheet_(spreadsheet);
+  SpreadsheetApp.flush();
+  return {
+    statusColumn: SESSION_HEADERS[SESSION_HEADERS.length - 1],
+    taskSummarySheet: taskSummarySheet.getName(),
+    sessionRows: Math.max(0, sessionsSheet.getLastRow() - 1)
+  };
 }
 
 function handleDashboardCategoryEdit(event) {
@@ -359,7 +382,9 @@ function startSession_(payload) {
       session.initialEstimatedDurationSeconds === null
         ? ''
         : session.initialEstimatedDurationSeconds,
-      session.details === null ? '' : session.details
+      session.details === null ? '' : session.details,
+      '',
+      ''
     ]);
     const row = sheet.getLastRow();
     sheet.getRange(row, 4).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
@@ -2133,6 +2158,7 @@ function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
   if (rowCount <= 0) {
     return;
   }
+  writeSessionStatusFormulas_(sheet, firstRow, rowCount);
   const formulas = [];
   for (let row = firstRow; row < firstRow + rowCount; row += 1) {
     const sessionEnd = 'IF($E' + row + '="",NOW(),$E' + row + ')';
@@ -2203,6 +2229,113 @@ function writeSessionCalculatedFormulas_(sheet, firstRow, rowCount) {
     groupStart = rowIndex;
     groupEnd = rowIndex;
   }
+}
+
+function writeSessionStatusFormulas_(sheet, firstRow, rowCount) {
+  if (rowCount <= 0) {
+    return;
+  }
+
+  const segmentIds = "'Session Segments'!$A$2:$A$5000";
+  const segmentStarts = "'Session Segments'!$C$2:$C$5000";
+  const segmentEnds = "'Session Segments'!$D$2:$D$5000";
+  const formulas = [];
+  for (let row = firstRow; row < firstRow + rowCount; row += 1) {
+    const hasNoSegments = 'COUNTIF(' + segmentIds + ',$A' + row + ')=0';
+    const latestSegmentIsOpen =
+      'COUNTIFS(' + segmentIds + ',$A' + row + ',' + segmentStarts +
+      ',MAXIFS(' + segmentStarts + ',' + segmentIds + ',$A' + row + '),' +
+      segmentEnds + ',"")>0';
+    formulas.push([
+      '=IF($A' + row + '="","",IF($E' + row + '<>"","Completed",IF(' +
+        hasNoSegments + ',IF($F' + row + '<>"","Paused","Active"),IF(' +
+        latestSegmentIsOpen + ',"Active","Paused"))))'
+    ]);
+  }
+
+  const statusColumn = SESSION_HEADERS.indexOf('Status') + 1;
+  const statusRange = sheet.getRange(firstRow, statusColumn, rowCount, 1);
+  const existingFormulas = statusRange.getFormulas();
+  const changed = formulas.some(function (formulaRow, index) {
+    return !existingFormulas[index] ||
+      existingFormulas[index][0] !== formulaRow[0];
+  });
+  if (changed) {
+    statusRange.setFormulas(formulas);
+  }
+}
+
+function ensureTaskSummarySheet_(spreadsheet) {
+  let sheet = spreadsheet.getSheetByName(TASK_SUMMARY_SHEET_NAME);
+  const created = !sheet;
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(TASK_SUMMARY_SHEET_NAME);
+  }
+
+  const headerRange = sheet.getRange(1, 1, 1, TASK_SUMMARY_HEADERS.length);
+  const existingHeaders = headerRange.getValues()[0];
+  if (existingHeaders.every(function (header) {
+    return header === '' || header === null;
+  })) {
+    if (sheet.getLastRow() > 1) {
+      throw new Error('The Task Summary sheet contains data but has no headers.');
+    }
+    headerRange.setValues([TASK_SUMMARY_HEADERS])
+      .setFontWeight('bold')
+      .setBackground('#edf1f4');
+    sheet.setColumnWidths(1, TASK_SUMMARY_HEADERS.length, 205);
+  } else if (!TASK_SUMMARY_HEADERS.every(function (header, index) {
+    return existingHeaders[index] === header;
+  })) {
+    throw new Error('The Task Summary sheet headers do not match the required schema.');
+  }
+
+  const taskIds = "'Sessions'!$P$2:$P$5000";
+  const criteria = '$A$2:$A$5000';
+  const estimatedSeconds = "'Sessions'!$J$2:$J$5000";
+  const actualWorkMinutes = "'Sessions'!$L$2:$L$5000";
+  const interruptionMinutes = "'Sessions'!$N$2:$N$5000";
+  const totalElapsedMinutes = "'Sessions'!$K$2:$K$5000";
+  const estimateDifferenceMinutes = "'Sessions'!$O$2:$O$5000";
+  const estimatedWorkTotal =
+    'SUMIF(' + taskIds + ',' + criteria + ',' + estimatedSeconds + ')';
+  const formulas = [
+    '=IFERROR(SORT(UNIQUE(FILTER(' + taskIds + ',' + taskIds + '<>""))),"")',
+    '=ARRAYFORMULA(IF(' + criteria + '="","",IF(' + estimatedWorkTotal +
+      '=0,"",' + estimatedWorkTotal + '/60)))',
+    '=ARRAYFORMULA(IF(' + criteria + '="","",SUMIF(' + taskIds + ',' +
+      criteria + ',' + actualWorkMinutes + ')))',
+    '=ARRAYFORMULA(IF(' + criteria + '="","",SUMIF(' + taskIds + ',' +
+      criteria + ',' + interruptionMinutes + ')))',
+    '=ARRAYFORMULA(IF(' + criteria + '="","",SUMIF(' + taskIds + ',' +
+      criteria + ',' + totalElapsedMinutes + ')))',
+    '=ARRAYFORMULA(IF(' + criteria + '="","",IF(' + estimatedWorkTotal +
+      '=0,"",SUMIF(' + taskIds + ',' + criteria + ',' +
+      estimateDifferenceMinutes + '))))'
+  ];
+  const formulaRange = sheet.getRange(2, 1, 1, TASK_SUMMARY_HEADERS.length);
+  const existingFormulas = formulaRange.getFormulas()[0];
+  const formulasMatch = formulas.every(function (formula, index) {
+    return existingFormulas[index] === formula;
+  });
+  if (!formulasMatch) {
+    const existingValues = formulaRange.getValues()[0];
+    const hasConflictingContent = existingFormulas.some(function (formula, index) {
+      return formula !== '' || (existingValues[index] !== '' && existingValues[index] !== null);
+    });
+    if (hasConflictingContent) {
+      throw new Error('The Task Summary formulas do not match the required schema.');
+    }
+    formulaRange.setFormulas([formulas]);
+  }
+
+  if (created) {
+    sheet.getRange(2, 2, 4999, TASK_SUMMARY_HEADERS.length - 1)
+      .setNumberFormat('0.00');
+    sheet.getRange(2, TASK_SUMMARY_HEADERS.length, 4999, 1)
+      .setNumberFormat('+0.00;-0.00;0.00');
+  }
+  return sheet;
 }
 
 function getOrCreateSleepSheet_(spreadsheet) {

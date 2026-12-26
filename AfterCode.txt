@@ -23,6 +23,29 @@ Current project setup
   Sideloadly as an installation option. Use the selected tool's current
   interface and confirm it preserves the Live Activity extension.
 
+Changing app text and installing the change with iPASide
+-------------------------------------------------------
+- iPASide does not edit source code or change text inside an IPA. Change
+  user-facing app text in the iOS source under ios/ (or its localization
+  resources), then build a new IPA. Do not edit the IPA package by hand.
+- Changes to Google Sheets columns, formulas, or Apps Script behavior are
+  separate backend changes. They are deployed through Apps Script, not through
+  an IPA or iPASide. An IPA only updates the iPhone app.
+- For an iOS change, review the source diff and tests, then push the intended
+  ios/ changes to main in the authorized GitHub repository. The iOS workflow
+  runs on pushes to main that change ios/** or the workflow file. A change
+  only to this text file does not start an IPA build.
+- Wait for that exact Actions run to succeed and download its artifact. Use
+  the IPA produced for that commit; do not reinstall an older IPA from
+  BuildArtifacts.
+- In iPASide, select the downloaded IPA, connect and unlock the intended
+  iPhone, and sign/install using the iPASide interface. Keep
+  TimeTrackerLiveActivity.appex enabled. Do not remove extensions or change
+  the bundle ID. Confirm iPASide reports installation success, then open the
+  app and check the changed text on the phone.
+- If the change is only in Apps Script or the spreadsheet, do not rebuild or
+  reinstall the IPA unless the iOS app itself also changed.
+
 1. Finish and validate the Swift change
 ---------------------------------------
 1. Make only the requested change and inspect the resulting diff.

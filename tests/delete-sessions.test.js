@@ -665,7 +665,8 @@ function createSessionSheet(headerRow) {
       'Estimate Changes for Task',
       'Initial Estimated Duration in Seconds',
       'Details',
-      'Interruption Override in Seconds'
+      'Interruption Override in Seconds',
+      'Status'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -690,7 +691,8 @@ function createSessionSheet(headerRow) {
     'Estimate Changes for Task',
     'Initial Estimated Duration in Seconds',
     'Details',
-    'Interruption Override in Seconds'
+    'Interruption Override in Seconds',
+    'Status'
   ]);
 }
 
@@ -732,7 +734,8 @@ function createSessionSheet(headerRow) {
       'Estimate Changes for Task',
       'Initial Estimated Duration in Seconds',
       'Details',
-      'Interruption Override in Seconds'
+      'Interruption Override in Seconds',
+      'Status'
     ]
   ]]);
   assert.deepEqual(deletedColumns, [8]);
@@ -750,7 +753,8 @@ function createSessionSheet(headerRow) {
     'Estimate Changes for Task',
     'Initial Estimated Duration in Seconds',
     'Details',
-    'Interruption Override in Seconds'
+    'Interruption Override in Seconds',
+    'Status'
   ]);
 }
 
@@ -940,6 +944,9 @@ function createIntervalDeletionHarness(initialSegments, status = 'Completed') {
           .slice(column - 1, column - 1 + columnCount)];
       }
       return [];
+    },
+    getFormulas() {
+      return Array.from({ length: rowCount }, () => Array(columnCount).fill(''));
     },
     setValue(value) {
       if (sheetType === 'segments') {

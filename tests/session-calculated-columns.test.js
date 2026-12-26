@@ -20,9 +20,14 @@ assert.deepEqual(
 );
 assert.equal(vm.runInContext('SESSION_HEADERS[15]', context), 'Task ID');
 assert.equal(vm.runInContext('SESSION_HEADERS[20]', context), 'Interruption Override in Seconds');
+assert.equal(vm.runInContext('SESSION_HEADERS[21]', context), 'Status');
 
 const writtenRanges = [];
 const formulasByRow = new Map();
+const statusFormulaCalls = [];
+context.writeSessionStatusFormulas_ = (sheet, firstRow, rowCount) => {
+  statusFormulaCalls.push({ sheet, firstRow, rowCount });
+};
 const sheet = {
   getRange(row, column, rowCount, columnCount) {
     return {
@@ -48,6 +53,11 @@ const sheet = {
 
 context.writeSessionCalculatedFormulas_(sheet, 4, 2);
 
+assert.deepEqual(
+  statusFormulaCalls[0],
+  { sheet, firstRow: 4, rowCount: 2 },
+  'status formulas are refreshed with the session metrics'
+);
 assert.equal(writtenRanges.length, 1);
 assert.equal(writtenRanges[0].row, 4);
 assert.equal(writtenRanges[0].column, 11);

@@ -587,6 +587,7 @@ function getTimerAppData_(sinceRevision, requestedSessionIDs, includeSleepRecord
   lock.waitLock(10000);
 
   try {
+    ensureTaskSummarySheet_(SpreadsheetApp.openById(SPREADSHEET_ID));
     const delta = getSyncDelta_(
       sinceRevision,
       requestedSessionIDs,
@@ -994,7 +995,8 @@ function importCompletedSession_(payload) {
       taskEstimateChangeCount,
       initialEstimatedDurationSeconds === null ? '' : initialEstimatedDurationSeconds,
       sessionInput.details === null ? '' : sessionInput.details,
-      interruptionOverrideSeconds === null ? '' : interruptionOverrideSeconds
+      interruptionOverrideSeconds === null ? '' : interruptionOverrideSeconds,
+      ''
     ]);
     const row = sessionsSheet.getLastRow();
     sessionsSheet.getRange(row, 4, 1, 2).setNumberFormat('yyyy-mm-dd h:mm:ss AM/PM');
