@@ -5,6 +5,44 @@ contains a Live Activity extension; signing that removes the extension breaks
 the timer's Dynamic Island and Lock Screen activity even if the app itself
 installs and runs.
 
+## Preferred free path: Appcircle Starter and SideStore
+
+Appcircle Starter is advertised as always free, with one concurrent build, 20
+builds per month, and a 30-minute maximum per build. Its account registration
+and GitHub authorization are user actions. Do not enter payment details; if
+registration requires a card, stop rather than continuing.
+
+1. Create or sign in to an Appcircle account. When installing Appcircle's
+   GitHub App, choose selective repository access and select only the private
+   `lastt12-cyber/personal-time-tracker-ios` repository. Do not connect the
+   public `vestu-cyber09/personal-time-tracker-ios` repository.
+2. Create an iOS/Swift build profile for the private repository and the
+   `appcircle-unsigned-ipa` branch. Select Xcode 26.2. If the configuration
+   requests a project and scheme, enter
+   `ios/PersonalTimeTracker.xcodeproj` and `PersonalTimeTracker`; the project
+   is generated from `ios/project.yml` during the build.
+3. Use a manual build trigger to avoid consuming free builds unintentionally.
+   After Git Clone, add a Bash **Custom Script** step with:
+
+   ```sh
+   bash "$AC_REPOSITORY_DIR/ios/scripts/build-unsigned-ipa-appcircle.sh"
+   ```
+
+   This script runs the focused Swift checks, generates the Xcode project,
+   builds the device app with code signing disabled, verifies the main app and
+   Live Activity extension, then writes the IPA to Appcircle's
+   `$AC_OUTPUT_DIR`. Do not add an Apple certificate or provisioning profile,
+   and disable the default archive/export signing steps; this script creates
+   the unsigned IPA itself.
+4. After a successful run, use **Download Artifacts** to download
+   `PersonalTimeTracker-unsigned.ipa`. The build script checks the archive and
+   both expected bundle identifiers before making it an artifact.
+5. Transfer the IPA to the iPhone, then import and install it using SideStore's
+   IPA-install flow. SideStore signs the IPA on the iPhone with the Apple
+   Account already configured there. The IPA is unsigned until then; the
+   cloud build does not change certificates or install anything on the phone.
+   Keep `TimeTrackerLiveActivity.appex` in the package.
+
 ## 1. Build and download from GitHub Actions
 
 1. Commit and push the iOS changes to `main`. The `ios-build.yml` workflow runs

@@ -99,14 +99,12 @@ device IPA on pushes to `main`. Pull requests also build the iOS Simulator app;
 manual runs can opt into that extra build. The Simulator build is validation
 only and is not required to install the IPA on an iPhone. Superseded runs on
 the same branch are cancelled. The workflow does not sign the app or access
-Apple credentials. Sideloadly can sign and install the unsigned IPA from a
-Windows PC over USB. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the GitHub Actions
-and Sideloadly procedure, including the required Live Activity extension
-checks.
-The workflow currently uses the `macos-15-intel` runner. A previous workflow in
-this repository successfully used Xcode 16.4 and the iOS 18.5 SDK. It prints
-the versions actually used. This CI build does not by itself certify
-compatibility with iOS 27.
+Apple credentials. The unsigned IPA can be imported into SideStore, which signs
+it on the iPhone. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the Appcircle
+Starter/SideStore path and the GitHub Actions fallback.
+The workflow currently uses the `macos-26-intel` runner and selects Xcode 26.2
+for AlarmKit. This CI build does not by itself certify compatibility with iOS
+27.
 
 The deployment minimum is iOS 16.2 because this starter uses Apple's
 `ActivityContent` API. The bundle IDs in `project.yml` use `com.skariyan2` as a unique project prefix.
@@ -118,7 +116,7 @@ removed, neither Stopwatch nor Timer can appear on the Lock Screen or Dynamic
 Island. Free Apple ID signing may impose limits on app extensions, so confirm
 the extension remains installed before relying on Live Activities.
 
-## Download the latest IPA for a commit
+## Download the GitHub Actions IPA for a commit
 
 Push iOS changes to `main` and GitHub Actions will build the unsigned device
 IPA automatically. From the repository root, run:
@@ -131,9 +129,33 @@ The script waits for the Actions run for the current `main` commit, stops with
 an error if that build fails or times out, and downloads the IPA into a unique
 `BuildArtifacts\ios-build-<commit>-run-<id>` folder. It requires GitHub CLI
 (`gh`) to be installed and authenticated once with `gh auth login`. Follow
-[DEPLOYMENT.md](./DEPLOYMENT.md) to install through Sideloadly over USB. Keep
+[DEPLOYMENT.md](./DEPLOYMENT.md) to install through SideStore. The script uses
+the configured `origin` remote; verify that it points to the intended private
+repository before downloading. Keep
 `TimeTrackerLiveActivity.appex` in the IPA for Lock Screen and Dynamic Island
 timers.
+
+## Build an unsigned IPA with Appcircle
+
+Appcircle Starter can run this project's XcodeGen-based build as a custom
+script. Connect only the private `lastt12-cyber/personal-time-tracker-ios`
+repository. Set the iOS build profile to Xcode 26.2 and, if requested, enter
+`ios/PersonalTimeTracker.xcodeproj` and the `PersonalTimeTracker` scheme
+manually; XcodeGen creates that project during the build.
+
+After Git Clone, add a Bash **Custom Script** step with:
+
+```sh
+bash "$AC_REPOSITORY_DIR/ios/scripts/build-unsigned-ipa-appcircle.sh"
+```
+
+The script runs the existing focused Swift checks, generates the Xcode project,
+builds the device app with signing disabled, verifies both bundle IDs and the
+Live Activity executable, and writes
+`PersonalTimeTracker-unsigned.ipa` to Appcircle's `$AC_OUTPUT_DIR` for download.
+It does not require an Apple certificate, provisioning profile, or paid Apple
+Developer membership. Appcircle Starter currently lists one concurrent build,
+20 builds per month, and a 30-minute maximum per build.
 
 Before using Google sync, configure the iOS OAuth client ID, the OAuth web
 client ID used to validate iPhone sign-in, and the Apps Script API URL in the
