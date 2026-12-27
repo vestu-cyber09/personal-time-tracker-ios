@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_dir="${AC_REPOSITORY_DIR:-}"
-if [[ -z "$repo_dir" ]]; then
-  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  repo_dir="$(cd "$script_dir/../.." && pwd)"
-fi
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd "$script_dir/../.." && pwd)"
 repo_dir="$(cd "$repo_dir" && pwd)"
-output_dir="${AC_OUTPUT_DIR:?Run this script after Appcircle's Git Clone step}"
+if [[ -n "${CM_BUILD_DIR:-}" ]]; then
+  output_dir="$CM_BUILD_DIR/BuildArtifacts"
+else
+  echo "CM_BUILD_DIR is not set; run this script in a Codemagic build." >&2
+  exit 1
+fi
 project_dir="$repo_dir/ios"
 
 for tool in xcodebuild swiftc zip unzip; do

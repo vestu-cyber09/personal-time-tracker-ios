@@ -100,8 +100,8 @@ manual runs can opt into that extra build. The Simulator build is validation
 only and is not required to install the IPA on an iPhone. Superseded runs on
 the same branch are cancelled. The workflow does not sign the app or access
 Apple credentials. The unsigned IPA can be imported into SideStore, which signs
-it on the iPhone. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the Appcircle
-Starter/SideStore path and the GitHub Actions fallback.
+it on the iPhone. See [DEPLOYMENT.md](./DEPLOYMENT.md) for the Codemagic
+Personal/SideStore path and the GitHub Actions fallback.
 The workflow currently uses the `macos-26-intel` runner and selects Xcode 26.2
 for AlarmKit. This CI build does not by itself certify compatibility with iOS
 27.
@@ -135,27 +135,20 @@ repository before downloading. Keep
 `TimeTrackerLiveActivity.appex` in the IPA for Lock Screen and Dynamic Island
 timers.
 
-## Build an unsigned IPA with Appcircle
+## Build an unsigned IPA with Codemagic
 
-Appcircle Starter can run this project's XcodeGen-based build as a custom
-script. Connect only the private `lastt12-cyber/personal-time-tracker-ios`
-repository. Set the iOS build profile to Xcode 26.2 and, if requested, enter
-`ios/PersonalTimeTracker.xcodeproj` and the `PersonalTimeTracker` scheme
-manually; XcodeGen creates that project during the build.
+The Codemagic Personal free plan provides 250 macOS M2 build minutes per month
+and does not require a company email. Use a Personal account, not a Team, and
+do not enable billing. Its `codemagic.yaml` workflow is manual-only and builds
+the private `lastt12-cyber/personal-time-tracker-ios` repository on the
+`codemagic-unsigned-ipa` branch with Xcode 26.2.
 
-After Git Clone, add a Bash **Custom Script** step with:
-
-```sh
-bash "$AC_REPOSITORY_DIR/ios/scripts/build-unsigned-ipa-appcircle.sh"
-```
-
-The script runs the existing focused Swift checks, generates the Xcode project,
-builds the device app with signing disabled, verifies both bundle IDs and the
-Live Activity executable, and writes
-`PersonalTimeTracker-unsigned.ipa` to Appcircle's `$AC_OUTPUT_DIR` for download.
-It does not require an Apple certificate, provisioning profile, or paid Apple
-Developer membership. Appcircle Starter currently lists one concurrent build,
-20 builds per month, and a 30-minute maximum per build.
+The workflow runs `ios/scripts/build-unsigned-ipa.sh`. It runs the focused
+Swift checks, generates the Xcode project, builds the device app with signing
+disabled, verifies both bundle IDs and the Live Activity executable, and
+packages the IPA under `BuildArtifacts` for download from the Codemagic build.
+No Apple certificate, provisioning profile, or paid Apple Developer membership
+is used.
 
 Before using Google sync, configure the iOS OAuth client ID, the OAuth web
 client ID used to validate iPhone sign-in, and the Apps Script API URL in the
