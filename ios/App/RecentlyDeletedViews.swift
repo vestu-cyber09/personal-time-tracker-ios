@@ -43,17 +43,17 @@ struct RecentlyDeletedView: View {
     @State private var isDeletedDayDetailPresented = false
     @State private var selectedSessionIDs = Set<String>()
     @State private var isSelecting = false
-    @State private var pendingDeletionIDs = Set<String>()
-    @State private var isDeleteConfirmationPresented = false
     @State private var isDeletedChartPresented = false
 
     private var deletedRecords: [DeletedSessionRecord] {
-        store.recentlyDeletedSessions.map { session in
-            DeletedSessionRecord(
-                session: session,
-                deletedAt: store.recentlyDeletedAtBySessionID[session.id]
-            )
-        }
+        store.recentlyDeletedSessions
+            .filter { !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id) }
+            .map { session in
+                DeletedSessionRecord(
+                    session: session,
+                    deletedAt: store.recentlyDeletedAtBySessionID[session.id]
+                )
+            }
     }
 
     private var dayCounts: [DeletedDayCount] {
@@ -146,6 +146,8 @@ struct RecentlyDeletedView: View {
 
             if let loadError = store.recentlyDeletedLoadError {
                 Section {
+                    TrackerSectionHeader(title: "Tasks")
+                        .listRowSeparator(.hidden)
                     VStack(alignment: .leading, spacing: 8) {
                         Label(loadError, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
@@ -155,26 +157,18 @@ struct RecentlyDeletedView: View {
                         }
                         .font(.subheadline.weight(.semibold))
                     }
-                } header: {
-                    TrackerSectionHeader(
-                        title: "Tasks",
-                        backgroundColor: TrackerTheme.surface
-                    )
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
             } else if taskDayGroups.isEmpty {
                 Section {
+                    TrackerSectionHeader(title: "Tasks")
+                        .listRowSeparator(.hidden)
                     if store.isLoadingRecentlyDeleted {
                         ProgressView("Loading deleted sessions…")
                     } else {
                         Text("No recently deleted sessions.")
                             .foregroundStyle(.secondary)
                     }
-                } header: {
-                    TrackerSectionHeader(
-                        title: "Tasks",
-                        backgroundColor: TrackerTheme.surface
-                    )
                 }
                 .trackerListSectionBackground(TrackerTheme.surface)
             } else {
@@ -233,6 +227,10 @@ struct RecentlyDeletedView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(TrackerTheme.surface)
+        .animation(
+            .easeInOut(duration: 0.25),
+            value: store.pendingRecentlyDeletedSessionDeletionIDs
+        )
         .navigationTitle("Recently Deleted")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -252,36 +250,25 @@ struct RecentlyDeletedView: View {
             Task { await store.loadRecentlyDeletedSessions() }
         }
         .safeAreaInset(edge: .bottom) {
-            if store.isRestoreStatusVisible {
-                RestoreStatusBar(store: store)
-            } else if isSelecting {
-                SessionSelectionBar(selectedCount: selectedSessionIDs.count) {
-                    pendingDeletionIDs = selectedSessionIDs
-                    isDeleteConfirmationPresented = true
-                }
-                .disabled(store.isLoadingRecentlyDeleted)
-            }
-        }
-        .alert("Permanently delete?", isPresented: $isDeleteConfirmationPresented) {
-            Button("Delete", role: .destructive) {
-                Task {
-                    await store.permanentlyDeleteRecentlyDeletedSessions(pendingDeletionIDs)
-                    pendingDeletionIDs.removeAll()
-                    selectedSessionIDs.removeAll()
-                    isSelecting = false
+            VStack(spacing: 0) {
+                SessionDeletionUndoBar(store: store)
+                if store.isRestoreStatusVisible {
+                    RestoreStatusBar(store: store)
+                } else if isSelecting {
+                    SessionSelectionBar(selectedCount: selectedSessionIDs.count) {
+                        if store.queueRecentlyDeletedSessionDeletion(selectedSessionIDs) {
+                            selectedSessionIDs.removeAll()
+                            isSelecting = false
+                        }
+                    }
+                    .disabled(store.isLoadingRecentlyDeleted)
                 }
             }
-            Button("Cancel", role: .cancel) {
-                pendingDeletionIDs.removeAll()
-            }
-        } message: {
-            Text("These sessions will be removed from the Deleted Backup sheet permanently.")
         }
         .navigationDestination(isPresented: $isDeletedChartPresented) {
             if let deletedChartRange {
                 RecentlyDeletedChartDetailView(
                     store: store,
-                    dayCounts: dayCounts,
                     fullRange: deletedChartRange,
                     dayGroups: taskDayGroups
                 )
@@ -306,12 +293,45 @@ struct RecentlyDeletedView: View {
 
     private struct RecentlyDeletedChartDetailView: View {
         @ObservedObject var store: TimerStore
-        let dayCounts: [DeletedDayCount]
         let fullRange: DateInterval
         let dayGroups: [DeletedDayGroup]
         @State private var zoom = ChartZoomState()
         @State private var selectedDayGroup: DeletedDayGroup?
         @State private var isDayDetailPresented = false
+
+        private var visibleDayGroups: [DeletedDayGroup] {
+            dayGroups.compactMap { dayGroup in
+                let tasks = dayGroup.tasks.compactMap { task -> DeletedTask? in
+                    let sessions = task.sessions.filter {
+                        !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id)
+                    }
+                    guard !sessions.isEmpty else { return nil }
+                    return DeletedTask(
+                        id: task.id,
+                        title: task.title,
+                        sessions: sessions,
+                        deletedAt: task.deletedAt
+                    )
+                }
+                guard !tasks.isEmpty else { return nil }
+                return DeletedDayGroup(
+                    id: dayGroup.id,
+                    date: dayGroup.date,
+                    tasks: tasks
+                )
+            }
+        }
+
+        private var visibleDayCounts: [DeletedDayCount] {
+            visibleDayGroups.compactMap { dayGroup in
+                guard let date = dayGroup.date else { return nil }
+                return DeletedDayCount(
+                    id: dayGroup.id,
+                    date: date,
+                    count: dayGroup.tasks.reduce(0) { $0 + $1.sessions.count }
+                )
+            }
+        }
 
         private var axisStride: Int {
             let visible = zoom.visibleDomain(
@@ -331,7 +351,7 @@ struct RecentlyDeletedView: View {
                         backgroundColor: TrackerTheme.surface
                     )
                     .listRowSeparator(.hidden)
-                    Chart(dayCounts) { item in
+                    Chart(visibleDayCounts) { item in
                         BarMark(
                             x: .value("Date", item.date, unit: .day),
                             y: .value("Deleted sessions", item.count)
@@ -365,7 +385,7 @@ struct RecentlyDeletedView: View {
                     )
                     .listRowSeparator(.hidden)
                     VStack(spacing: 0) {
-                        ForEach(Array(dayCounts.reversed())) { item in
+                        ForEach(Array(visibleDayCounts.reversed())) { item in
                             Button {
                                 openDayDetail(for: item)
                             } label: {
@@ -388,7 +408,7 @@ struct RecentlyDeletedView: View {
                                 .padding(.vertical, 12)
                             }
                             .buttonStyle(.plain)
-                            if item.id != dayCounts.first?.id {
+                            if item.id != visibleDayCounts.first?.id {
                                 Divider()
                             }
                         }
@@ -403,19 +423,36 @@ struct RecentlyDeletedView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(TrackerTheme.surface)
+            .animation(
+                .easeInOut(duration: 0.25),
+                value: store.pendingRecentlyDeletedSessionDeletionIDs
+            )
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    SessionDeletionUndoBar(store: store)
+                    if store.isRestoreStatusVisible {
+                        RestoreStatusBar(store: store)
+                    }
+                }
+            }
             .navigationDestination(isPresented: $isDayDetailPresented) {
                 if let selectedDayGroup {
-                    RecentlyDeletedDayDetailView(store: store, dayGroup: selectedDayGroup)
+                    RecentlyDeletedDayDetailView(
+                        store: store,
+                        dayGroup: visibleDayGroups.first(where: {
+                            $0.id == selectedDayGroup.id
+                        }) ?? selectedDayGroup
+                    )
                 }
             }
         }
 
         private func openDayDetail(at date: Date) {
-            guard let nearestDay = dayCounts.min(by: {
+            guard let nearestDay = visibleDayCounts.min(by: {
                 abs($0.date.timeIntervalSince(date)) <
                     abs($1.date.timeIntervalSince(date))
             }),
-            let dayGroup = dayGroups.first(where: { $0.id == nearestDay.id }) else {
+            let dayGroup = visibleDayGroups.first(where: { $0.id == nearestDay.id }) else {
                 return
             }
             selectedDayGroup = dayGroup
@@ -423,7 +460,7 @@ struct RecentlyDeletedView: View {
         }
 
         private func openDayDetail(for day: DeletedDayCount) {
-            guard let dayGroup = dayGroups.first(where: { $0.id == day.id }) else {
+            guard let dayGroup = visibleDayGroups.first(where: { $0.id == day.id }) else {
                 return
             }
             selectedDayGroup = dayGroup
@@ -436,8 +473,9 @@ struct RecentlyDeletedView: View {
         SwipeToDeleteRow(
             isEnabled: !isSelecting,
             onDelete: {
-                pendingDeletionIDs = Set(task.sessions.map(\.id))
-                isDeleteConfirmationPresented = true
+                _ = store.queueRecentlyDeletedSessionDeletion(
+                    Set(task.sessions.map(\.id))
+                )
             },
             onContinue: {
                 Task {
@@ -524,7 +562,24 @@ private struct RecentlyDeletedDayDetailView: View {
     @State private var isTaskDetailPresented = false
 
     private var sessions: [TrackedSession] {
-        dayGroup.tasks.flatMap { $0.sessions }
+        dayGroup.tasks.flatMap { $0.sessions }.filter {
+            !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id)
+        }
+    }
+
+    private var visibleTasks: [DeletedTask] {
+        dayGroup.tasks.compactMap { task in
+            let sessions = task.sessions.filter {
+                !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id)
+            }
+            guard !sessions.isEmpty else { return nil }
+            return DeletedTask(
+                id: task.id,
+                title: task.title,
+                sessions: sessions,
+                deletedAt: task.deletedAt
+            )
+        }
     }
 
     private var categoryCounts: [DeletedCategoryCount] {
@@ -544,7 +599,7 @@ private struct RecentlyDeletedDayDetailView: View {
     }
 
     private var totalDuration: TimeInterval {
-        dayGroup.tasks.reduce(0) { $0 + $1.totalDuration }
+        visibleTasks.reduce(0) { $0 + $1.totalDuration }
     }
 
     var body: some View {
@@ -599,7 +654,7 @@ private struct RecentlyDeletedDayDetailView: View {
             Section {
                 TrackerSectionHeader(title: "Deleted items")
                     .listRowSeparator(.hidden)
-                ForEach(dayGroup.tasks) { task in
+                ForEach(visibleTasks) { task in
                     Button {
                         selectedTask = task
                         isTaskDetailPresented = true
@@ -643,9 +698,16 @@ private struct RecentlyDeletedDayDetailView: View {
         .navigationTitle(dayGroup.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .animation(
+            .easeInOut(duration: 0.25),
+            value: store.pendingRecentlyDeletedSessionDeletionIDs
+        )
         .safeAreaInset(edge: .bottom) {
-            if store.isRestoreStatusVisible {
-                RestoreStatusBar(store: store)
+            VStack(spacing: 0) {
+                SessionDeletionUndoBar(store: store)
+                if store.isRestoreStatusVisible {
+                    RestoreStatusBar(store: store)
+                }
             }
         }
         .navigationDestination(isPresented: $isTaskDetailPresented) {
@@ -728,7 +790,6 @@ private struct RecentlyDeletedTaskDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: TimerStore
     let task: DeletedTask
-    @State private var isDeleteConfirmationPresented = false
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -794,7 +855,11 @@ private struct RecentlyDeletedTaskDetailView: View {
                     .disabled(store.isRestoringRecentlyDeleted)
 
                     Button(role: .destructive) {
-                        isDeleteConfirmationPresented = true
+                        if store.queueRecentlyDeletedSessionDeletion(
+                            Set(task.sessions.map(\.id))
+                        ) {
+                            dismiss()
+                        }
                     } label: {
                         Label {
                             Text("Delete")
@@ -816,22 +881,12 @@ private struct RecentlyDeletedTaskDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
-            if store.isRestoreStatusVisible {
-                RestoreStatusBar(store: store)
-            }
-        }
-        .alert("Permanently delete?", isPresented: $isDeleteConfirmationPresented) {
-            Button("Delete", role: .destructive) {
-                Task {
-                    await store.permanentlyDeleteRecentlyDeletedSessions(
-                        Set(task.sessions.map(\.id))
-                    )
-                    dismiss()
+            VStack(spacing: 0) {
+                SessionDeletionUndoBar(store: store)
+                if store.isRestoreStatusVisible {
+                    RestoreStatusBar(store: store)
                 }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This task's deleted sessions will be removed permanently.")
         }
     }
 

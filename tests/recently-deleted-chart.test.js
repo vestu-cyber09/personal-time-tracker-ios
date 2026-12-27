@@ -44,7 +44,7 @@ assert.doesNotMatch(
 );
 assert.match(
   mainView,
-  /title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.surface/
+  /TrackerSectionHeader\(title: dayGroup\.title\)/
 );
 assert.match(
   mainView,

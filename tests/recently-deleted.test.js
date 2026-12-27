@@ -7,6 +7,10 @@ const storeSource = fs.readFileSync(
   path.join(root, 'ios', 'App', 'TimerStore.swift'),
   'utf8'
 );
+const persistenceSource = fs.readFileSync(
+  path.join(root, 'ios', 'Shared', 'TimerSession.swift'),
+  'utf8'
+);
 const clientSource = fs.readFileSync(
   path.join(root, 'ios', 'App', 'GoogleAppsScriptClient.swift'),
   'utf8'
@@ -30,7 +34,34 @@ assert.match(storeSource, /isLoadingRecentlyDeleted/);
 assert.match(storeSource, /restoreRecentlyDeletedSessions/);
 assert.match(storeSource, /func restoreRecentlyDeletedSessions\(_ sessionIDs: Set<String>\) async -> Bool/);
 assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
-assert.match(storeSource, /permanentlyDeleteRecentlyDeletedSessions/);
+assert.match(storeSource, /func queueRecentlyDeletedSessionDeletion\(_ sessionIDs: Set<String>\) -> Bool/);
+assert.match(
+  storeSource,
+  /let executeAfter = now\.addingTimeInterval\(Self\.deletionUndoDuration\)/
+);
+assert.match(storeSource, /savePendingRecentlyDeletedDeletions\(updatedRequests\)/);
+assert.match(storeSource, /undoableRecentlyDeletedSessionDeletionIDs\.formUnion\(sessionIDs\)/);
+assert.match(
+  persistenceSource,
+  /struct PendingRecentlyDeletedDeletionRequest: Codable, Identifiable, Equatable/
+);
+assert.match(persistenceSource, /loadPendingRecentlyDeletedDeletions\(\)/);
+assert.match(
+  storeSource,
+  /let readyRequests = pendingRecentlyDeletedDeletionRequests\.filter \{\s*\$0\.executeAfter <= now\s*\}[\s\S]*?action: "permanentlyDeleteDeletedSessions"[\s\S]*?removeCompletedRecentlyDeletedDeletionRequest\(request\)/
+);
+assert.match(
+  storeSource,
+  /private func startSessionDeletionWorkerIfNeeded\(\)[\s\S]*?recentlyDeletedDeletionWorkerTask == nil/
+);
+assert.match(
+  storeSource,
+  /private func startRecentlyDeletedDeletionWorkerIfNeeded\(\)[\s\S]*?sessionDeletionWorkerTask == nil/
+);
+assert.match(
+  storeSource,
+  /func undoPendingSessionDeletion\(\)[\s\S]*?savePendingDeletionState\([\s\S]*?recentlyDeletedRequests: recentlyDeletedRequestsToKeep/
+);
 const loadMethodStart = storeSource.indexOf('    func loadRecentlyDeletedSessions() async {');
 const loadMethodEnd = storeSource.indexOf('    @discardableResult', loadMethodStart);
 assert.notEqual(loadMethodStart, -1);
@@ -55,7 +86,7 @@ assert.match(viewSource, /if let loadError = store\.recentlyDeletedLoadError/);
 assert.match(viewSource, /Loading deleted sessions/);
 assert.match(viewSource, /loadMoreRecentlyDeletedSessions\(\)/);
 assert.match(storeSource, /func loadMoreRecentlyDeletedSessions\(\) async/);
-assert.match(viewSource, /Chart\(dayCounts\)/);
+assert.match(viewSource, /Chart\(visibleDayCounts\)/);
 assert.match(viewSource, /\.zoomableDateChart\(\s*zoom: \$zoom/);
 assert.match(viewSource, /ChartZoomResetButton\(zoom: \$zoom\)/);
 assert.match(viewSource, /private func openDayDetail\(at date: Date\)/);
@@ -70,7 +101,7 @@ assert.match(viewSource, /TrackerCalendar\.formatDay\(session\.startedAt\)/);
 assert.match(viewSource, /session\.details\?\.trimmingCharacters/);
 assert.match(
   viewSource,
-  /TrackerSectionHeader\(\s*title: dayGroup\.title,\s*backgroundColor: TrackerTheme\.surface/
+  /TrackerSectionHeader\(title: dayGroup\.title\)/
 );
 assert.match(viewSource, /TrackerCalendar\.formatDuration\(task\.totalDuration\)/);
 assert.match(viewSource, /TrackerCalendar\.formatClock\(\$0\)/);
@@ -80,6 +111,21 @@ assert.match(viewSource, /continueLabel: "Restore"/);
 assert.match(viewSource, /continueSystemImage: "arrow\.uturn\.backward"/);
 assert.match(viewSource, /deleteTint: \.red/);
 assert.match(viewSource, /SessionSelectionBar/);
+assert.match(viewSource, /SessionDeletionUndoBar\(store: store\)/);
+assert.match(viewSource, /store\.queueRecentlyDeletedSessionDeletion\(/);
+assert.doesNotMatch(viewSource, /isDeleteConfirmationPresented/);
+assert.match(
+  viewSource,
+  /TrackerSectionHeader\(title: "Tasks"\)\s*\.listRowSeparator\(\.hidden\)/
+);
+assert.doesNotMatch(
+  viewSource,
+  /header:\s*\{\s*TrackerSectionHeader\(\s*title: "Tasks"/
+);
+assert.match(
+  viewSource,
+  /onDelete:\s*\{\s*_ = store\.queueRecentlyDeletedSessionDeletion/
+);
 assert.match(viewSource, /Restoring \\\(count\) \\?\(noun\)/);
 assert.match(viewSource, /\\\(count\) \\?\(noun\) restored/);
 assert.match(viewSource, /store\.dismissRestoreStatus\(\)/);
@@ -93,8 +139,18 @@ const taskDetailSource = viewSource.slice(
 assert.doesNotMatch(taskDetailSource, /title: "Sessions"/);
 assert.match(
   taskDetailSource,
-  /safeAreaInset\(edge: \.bottom\)[\s\S]*store\.isRestoreStatusVisible[\s\S]*RestoreStatusBar\(store: store\)/
+  /safeAreaInset\(edge: \.bottom\)[\s\S]*SessionDeletionUndoBar\(store: store\)[\s\S]*store\.isRestoreStatusVisible[\s\S]*RestoreStatusBar\(store: store\)/
 );
+assert.match(
+  taskDetailSource,
+  /queueRecentlyDeletedSessionDeletion\(\s*Set\(task\.sessions\.map\(\\\.id\)\)\s*\)/
+);
+assert.doesNotMatch(taskDetailSource, /\.alert\("Permanently delete\?"/);
+const dayDetailSource = viewSource.slice(
+  viewSource.indexOf('private struct RecentlyDeletedDayDetailView')
+);
+assert.match(dayDetailSource, /SessionDeletionUndoBar\(store: store\)/);
+assert.match(dayDetailSource, /pendingRecentlyDeletedSessionDeletionIDs\.contains\(\$0\.id\)/);
 assert.match(taskDetailSource, /\.disabled\(store\.isRestoringRecentlyDeleted\)/);
 const deleteButtonStart = taskDetailSource.indexOf('Button(role: .destructive)');
 const deleteButtonEnd = taskDetailSource.indexOf(
