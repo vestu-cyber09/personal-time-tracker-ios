@@ -51,6 +51,8 @@ final class TimerStore: ObservableObject {
     @Published private(set) var sleepHistoryNextOffset: Int?
     @Published private(set) var isRestoringRecentlyDeleted = false
     @Published private(set) var restoreStatusCount = 0
+    @Published private(set) var restoreUndoSessionIDs = Set<String>()
+    @Published private(set) var restoreUndoDeadline: Date?
     @Published private(set) var isRestoreStatusDismissed = false
     @Published private(set) var pendingSessionContinuationRequest: SessionContinuationRequest?
     @Published private(set) var productiveCategories = ["Business", "Studies"]
@@ -313,6 +315,8 @@ final class TimerStore: ObservableObject {
         guard !sessionIDs.isEmpty, !isRestoringRecentlyDeleted else { return false }
         isRestoringRecentlyDeleted = true
         restoreStatusCount = sessionIDs.count
+        restoreUndoSessionIDs = sessionIDs
+        restoreUndoDeadline = nil
         isRestoreStatusDismissed = false
         beginDeletionBackgroundTask()
         defer { endDeletionBackgroundTask() }
@@ -325,8 +329,55 @@ final class TimerStore: ObservableObject {
         isRestoringRecentlyDeleted = false
         if !didRestore {
             restoreStatusCount = 0
+            restoreUndoSessionIDs.removeAll()
+        } else {
+            restoreUndoDeadline = Date().addingTimeInterval(5)
+            let deadline = restoreUndoDeadline
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, self.restoreUndoDeadline == deadline else { return }
+                self.restoreUndoSessionIDs.removeAll()
+                self.restoreUndoDeadline = nil
+            }
         }
         return didRestore
+    }
+
+    @discardableResult
+    func undoRecentlyDeletedRestore() async -> Bool {
+        guard let deadline = restoreUndoDeadline,
+              deadline > Date(),
+              !restoreUndoSessionIDs.isEmpty,
+              !isRestoringRecentlyDeleted else { return false }
+        let sessionIDs = restoreUndoSessionIDs
+        restoreUndoDeadline = nil
+        restoreUndoSessionIDs.removeAll()
+        do {
+            let idToken = try await freshIDToken()
+            let result: DeletedSessionsResult = try await syncClient.request(
+                action: "deleteCompletedSessions",
+                parameters: [sessionIDs.sorted()],
+                idToken: idToken
+            )
+            guard result.deletedCount == sessionIDs.count else {
+                throw GoogleAppsScriptClientError.rejected(
+                    "Google Sheets returned an incomplete restore undo result."
+                )
+            }
+            sessions.removeAll { sessionIDs.contains($0.id) }
+            activeSession = activeSession.flatMap {
+                sessionIDs.contains($0.id) ? nil : $0
+            }
+            try TimerPersistence.save(sessions: sessions, activeSession: activeSession)
+            await reloadRecentlyDeletedSessions()
+            await synchronize()
+            restoreStatusCount = 0
+            return true
+        } catch {
+            restoreStatusCount = 0
+            errorMessage = "Restore undo failed: \(error.localizedDescription)"
+            return false
+        }
     }
 
     @discardableResult
@@ -363,7 +414,9 @@ final class TimerStore: ObservableObject {
 
     var isRestoreStatusVisible: Bool {
         !isRestoreStatusDismissed &&
-            (isRestoringRecentlyDeleted || restoreStatusCount > 0)
+            (isRestoringRecentlyDeleted ||
+                (restoreStatusCount > 0 &&
+                    (restoreUndoDeadline ?? .distantPast) > Date()))
     }
 
     func dismissRestoreStatus() {

@@ -734,6 +734,16 @@ private struct RestoreStatusBar: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if !store.isRestoringRecentlyDeleted,
+                   store.restoreUndoDeadline.map({ $0 > Date() }) == true {
+                    Button("Undo") {
+                        Task {
+                            await store.undoRecentlyDeletedRestore()
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(TrackerTheme.accent)
+                }
             }
             .padding(.horizontal, 14)
             .frame(height: 52)

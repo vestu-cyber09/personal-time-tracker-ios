@@ -35,6 +35,9 @@ assert.match(storeSource, /restoreRecentlyDeletedSessions/);
 assert.match(storeSource, /func restoreRecentlyDeletedSessions\(_ sessionIDs: Set<String>\) async -> Bool/);
 assert.match(storeSource, /recentlyRestoredSessionIDs\.formUnion\(sessionIDs\)/);
 assert.match(storeSource, /requestedSessionIDs\.formUnion\(recentlyRestoredSessionIDs\)/);
+assert.match(storeSource, /func undoRecentlyDeletedRestore\(\) async -> Bool/);
+assert.match(storeSource, /action: "deleteCompletedSessions"/);
+assert.match(storeSource, /restoreUndoDeadline = Date\(\)\.addingTimeInterval\(5\)/);
 assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
 assert.match(storeSource, /func queueRecentlyDeletedSessionDeletion\(_ sessionIDs: Set<String>\) -> Bool/);
 assert.match(
@@ -135,6 +138,8 @@ assert.match(viewSource, /store\.dismissRestoreStatus\(\)/);
 assert.match(viewSource, /if store\.isRestoreStatusVisible/);
 assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
 assert.match(viewSource, /\.transition\(\.move\(edge: \.bottom\)\.combined\(with: \.opacity\)\)/);
+assert.match(viewSource, /Button\("Undo"\)/);
+assert.match(viewSource, /await store\.undoRecentlyDeletedRestore\(\)/);
 assert.match(viewSource, /let didRestore = await store\.restoreRecentlyDeletedSessions/);
 assert.match(viewSource, /if didRestore \{\s*dismiss\(\)/);
 assert.match(viewSource, /if value\.translation\.height > 40 \{\s*store\.dismissRestoreStatus\(\)/);
