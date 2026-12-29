@@ -9,11 +9,11 @@ const timerView = fs.readFileSync(
 
 assert.match(
   timerView,
-  /componentProportions\(for width: CGFloat\)[\s\S]*width < 360 \? \[0\.35, 0\.26, 0\.35\] : \[0\.35, 0\.26, 0\.35\]/
+  /componentProportions\(for width: CGFloat\)[\s\S]*width < 360 \? \[0\.35, 0\.30, 0\.35\] : \[0\.35, 0\.30, 0\.35\]/
 );
 assert.match(
   timerView,
-  /unitPositionProportions\(for width: CGFloat\)[\s\S]*width < 360 \? \[0\.16, 0\.50, 0\.84\] : \[0\.18, 0\.51, 0\.84\]/
+  /unitPositions\(for width: CGFloat\)[\s\S]*numberWidths\[index\] \+ gap/
 );
 assert.match(timerView, /let units = \["hr", "min", "sec"\]/);
 

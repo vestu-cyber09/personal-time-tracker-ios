@@ -22,10 +22,11 @@ assert.match(source, /private func openDayDetail\(at date: Date\)/);
 assert.match(source, /navigationTitle\(dayGroup\.title\)/);
 assert.match(source, /title: "Deleted items"/);
 assert.match(source, /private struct RecentlyDeletedTaskDetailView: View/);
-assert.match(source, /Text\("Session details"\)/);
-assert.match(source, /SessionMetricCard\(title: "Actual work"/);
-assert.match(source, /SessionMetricCard\(title: "Interruption"/);
-assert.match(source, /SessionMetricCard\(title: "Total duration"/);
+assert.doesNotMatch(source, /Text\("Session details"\)/);
+assert.match(source, /"Deleted: \\\(formatter\.string\(from: deletedAt\)\) • \\\(timeRange\)"/);
+assert.match(source, /SessionMetricCard\(\s*title: "Actual work"/);
+assert.match(source, /SessionMetricCard\(\s*title: "Interruption"/);
+assert.match(source, /SessionMetricCard\(\s*title: "Total duration"/);
 assert.doesNotMatch(source, /Deletions by category/);
 assert.doesNotMatch(source, /summaryRecords|Tap or drag chart bars|RecentlyDeletedSweepOverlay/);
 

@@ -33,6 +33,8 @@ assert.match(storeSource, /loadRecentlyDeletedSessions/);
 assert.match(storeSource, /isLoadingRecentlyDeleted/);
 assert.match(storeSource, /restoreRecentlyDeletedSessions/);
 assert.match(storeSource, /func restoreRecentlyDeletedSessions\(_ sessionIDs: Set<String>\) async -> Bool/);
+assert.match(storeSource, /recentlyRestoredSessionIDs\.formUnion\(sessionIDs\)/);
+assert.match(storeSource, /requestedSessionIDs\.formUnion\(recentlyRestoredSessionIDs\)/);
 assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
 assert.match(storeSource, /func queueRecentlyDeletedSessionDeletion\(_ sessionIDs: Set<String>\) -> Bool/);
 assert.match(
@@ -96,9 +98,10 @@ assert.match(viewSource, /Text\("Tap a day to view its deleted sessions\."\)/);
 assert.match(viewSource, /private var sessions: \[TrackedSession\]/);
 assert.match(viewSource, /Text\("Total tracked time"\)/);
 assert.match(viewSource, /navigationTitle\(dayGroup\.title\)/);
-assert.match(viewSource, /Text\("Session details"\)/);
-assert.match(viewSource, /TrackerCalendar\.formatDay\(session\.startedAt\)/);
-assert.match(viewSource, /session\.details\?\.trimmingCharacters/);
+assert.doesNotMatch(viewSource, /Text\("Session details"\)/);
+assert.doesNotMatch(viewSource, /sessionDetailCard\(session\)/);
+assert.match(viewSource, /"Deleted: \\\(formatter\.string\(from: deletedAt\)\) • \\\(timeRange\)"/);
+assert.match(viewSource, /formatter\.dateFormat = "EEE, MMM d, yyyy"/);
 assert.match(
   viewSource,
   /TrackerSectionHeader\(title: dayGroup\.title\)/
@@ -126,13 +129,16 @@ assert.match(
   viewSource,
   /onDelete:\s*\{\s*_ = store\.queueRecentlyDeletedSessionDeletion/
 );
-assert.match(viewSource, /Restoring \\\(count\) \\?\(noun\)/);
-assert.match(viewSource, /\\\(count\) \\?\(noun\) restored/);
+assert.match(viewSource, /Restoring \\\(store\.restoreStatusCount\)/);
+assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
 assert.match(viewSource, /store\.dismissRestoreStatus\(\)/);
+assert.match(viewSource, /if store\.isRestoreStatusVisible/);
+assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
+assert.match(viewSource, /\.transition\(\.move\(edge: \.bottom\)\.combined\(with: \.opacity\)\)/);
 assert.match(viewSource, /let didRestore = await store\.restoreRecentlyDeletedSessions/);
 assert.match(viewSource, /if didRestore \{\s*dismiss\(\)/);
 assert.match(viewSource, /if value\.translation\.height > 40 \{\s*store\.dismissRestoreStatus\(\)/);
-assert.match(viewSource, /ProgressView\(\)/);
+assert.doesNotMatch(viewSource, /RestoreStatusBar[\s\S]*ProgressView\(\)/);
 const taskDetailSource = viewSource.slice(
   viewSource.indexOf('private struct RecentlyDeletedTaskDetailView')
 );

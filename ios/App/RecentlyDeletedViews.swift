@@ -723,55 +723,48 @@ private struct RestoreStatusBar: View {
     @State private var dragOffset: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 10) {
-            if store.isRestoringRecentlyDeleted {
-                ProgressView()
-                    .tint(TrackerTheme.accent)
-            } else {
+        if store.isRestoreStatusVisible {
+            HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TrackerTheme.accent)
+                    .accessibilityHidden(true)
+                Text(store.isRestoringRecentlyDeleted
+                     ? "Restoring \(store.restoreStatusCount)"
+                     : "\(store.restoreStatusCount) restored")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            Text(restoreStatusText)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-            Spacer(minLength: 4)
+            .padding(.horizontal, 14)
+            .frame(height: 52)
+            .background(.regularMaterial, in: Capsule())
+            .overlay {
+                Capsule()
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .offset(y: dragOffset)
+            .opacity(CGFloat(1) - min(CGFloat(1), dragOffset / CGFloat(80)))
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        if value.translation.height > 0 {
+                            dragOffset = value.translation.height
+                        }
+                    }
+                    .onEnded { value in
+                        if value.translation.height > 40 {
+                            store.dismissRestoreStatus()
+                        }
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            dragOffset = 0
+                        }
+                    }
+            )
         }
-        .padding(.horizontal, 14)
-        .frame(height: 52)
-        .background(.regularMaterial, in: Capsule())
-        .overlay {
-            Capsule()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .frame(maxWidth: .infinity)
-        .offset(y: dragOffset)
-        .opacity(CGFloat(1) - min(CGFloat(1), dragOffset / CGFloat(80)))
-        .gesture(
-            DragGesture()
-                .onChanged { value in
-                    if value.translation.height > 0 {
-                        dragOffset = value.translation.height
-                    }
-                }
-                .onEnded { value in
-                    if value.translation.height > 40 {
-                        store.dismissRestoreStatus()
-                    }
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        dragOffset = 0
-                    }
-                }
-        )
-    }
-
-    private var restoreStatusText: String {
-        let count = store.restoreStatusCount
-        let noun = count == 1 ? "session" : "sessions"
-        return store.isRestoringRecentlyDeleted
-            ? "Restoring \(count) \(noun)"
-            : "\(count) \(noun) restored"
     }
 }
 
@@ -802,10 +795,7 @@ private struct RecentlyDeletedTaskDetailView: View {
                 Text(task.title)
                     .font(.title2.weight(.bold))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(task.deletedAt.map {
-                    "Deleted \(TrackerCalendar.formatDay($0)) at " +
-                        TrackerCalendar.formatClock($0)
-                } ?? "Deletion time unavailable")
+                Text(deletedTaskLabel)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -828,13 +818,6 @@ private struct RecentlyDeletedTaskDetailView: View {
                         title: "Total duration",
                         value: duration(taskSessionsTotalDuration)
                     )
-                }
-
-                Text("Session details")
-                    .font(.headline)
-
-                ForEach(task.sessions) { session in
-                    sessionDetailCard(session)
                 }
 
                 HStack(spacing: 12) {
@@ -890,87 +873,25 @@ private struct RecentlyDeletedTaskDetailView: View {
         }
     }
 
-    private func sessionDetailCard(_ session: TrackedSession) -> some View {
-        let metricDate = session.endedAt ?? session.pausedAt ?? Date()
-        let actualWork = session.elapsed(at: metricDate)
-        let interruption = session.interruption(at: metricDate, excluding: task.sessions)
-        let totalDuration = session.totalElapsed(at: metricDate)
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(session.activityListTitle)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                Text(duration(session.duration))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Text(session.category)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(TrackerPalette.categoryColor(session.category))
-
-            if let details = session.details?.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            ),
-               !details.isEmpty {
-                Text(details)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if session.sessionEstimateChangeCount > 0 {
-                Text("Estimate changed \(session.sessionEstimateChangeCount) " +
-                    (session.sessionEstimateChangeCount == 1 ? "time" : "times"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text(
-                "Started \(TrackerCalendar.formatDay(session.startedAt)) at " +
-                    TrackerCalendar.formatClock(session.startedAt)
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            if let endedAt = session.endedAt {
-                Text("Ended \(TrackerCalendar.formatDay(endedAt)) at " +
-                    TrackerCalendar.formatClock(endedAt))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if let pausedAt = session.pausedAt {
-                Text("Paused \(TrackerCalendar.formatDay(pausedAt)) at " +
-                    TrackerCalendar.formatClock(pausedAt))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            LazyVGrid(columns: columns, spacing: 10) {
-                if let initialEstimate = session.initialEstimatedDurationSeconds,
-                   initialEstimate != session.estimatedDurationSeconds {
-                    SessionMetricCard(
-                        title: "Initial estimate",
-                        value: duration(TimeInterval(initialEstimate))
-                    )
-                }
-                if let estimate = session.estimatedDurationSeconds {
-                    SessionMetricCard(
-                        title: "Estimated work",
-                        value: duration(TimeInterval(estimate))
-                    )
-                }
-                SessionMetricCard(title: "Actual work", value: duration(actualWork))
-                SessionMetricCard(title: "Interruption", value: duration(interruption))
-                SessionMetricCard(title: "Total duration", value: duration(totalDuration))
-            }
+    private var deletedTaskLabel: String {
+        guard let deletedAt = task.deletedAt else {
+            return "Deletion time unavailable"
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            TrackerTheme.metricCardSurface,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
+        let formatter = DateFormatter()
+        formatter.calendar = TrackerCalendar.calendar
+        formatter.timeZone = TrackerCalendar.calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE, MMM d, yyyy"
+
+        let start = task.sessions.map(\.startedAt).min()
+        let end = task.sessions
+            .compactMap { $0.endedAt ?? $0.pausedAt }
+            .max()
+        let timeRange = [start, end].compactMap { $0 }.count == 2
+            ? "\(TrackerCalendar.formatClock(start!)) - \(TrackerCalendar.formatClock(end!))"
+            : "Time unavailable"
+
+        return "Deleted: \(formatter.string(from: deletedAt)) • \(timeRange)"
     }
 
     private func duration(_ seconds: TimeInterval) -> String {

@@ -21,13 +21,13 @@ assert.match(wheel, /case 2:[\s\S]*return 60/);
 assert.match(wheel, /default:\s*return 1/);
 assert.match(
   wheel,
-  /width < 360 \? \[0\.37, 0\.28, 0\.35\] : \[0\.37, 0\.27, 0\.36\]/
+  /width < 360 \? \[0\.35, 0\.30, 0\.35\] : \[0\.35, 0\.30, 0\.35\]/
 );
 assert.match(
   wheel,
   /width < 360 \? \[0\.17, 0\.13, 0\.13\] : \[0\.20, 0\.12, 0\.12\]/
 );
-assert.match(wheel, /private let unitLabels = \["hours", "min", "sec"\]/);
+assert.match(wheel, /private let unitLabels = \["hr", "min", "sec"\]/);
 assert.match(wheel, /label\.isUserInteractionEnabled = false/);
 assert.match(wheel, /addSubview\(pickerView\)\s*unitLabels\.forEach\s*\{\s*addSubview\(\$0\)\s*\}/);
 assert.match(wheel, /numberLabel\.accessibilityLabel = .+unit/);
@@ -42,7 +42,8 @@ assert.match(didSelectRow, /pickerView\.reloadComponent\(2\)/);
 assert.doesNotMatch(didSelectRow, /pickerView\.reloadAllComponents\(\)/);
 assert.match(wheel, /viewForRow row: Int/);
 assert.match(wheel, /private final class WheelRowView: UIView/);
-assert.match(wheel, /private static func unitPositionProportions/);
+assert.match(wheel, /private static func unitPositions/);
+assert.match(wheel, /numberLabel\.textAlignment = \.center/);
 assert.doesNotMatch(wheel, /if row == 24/);
 assert.match(
   source,

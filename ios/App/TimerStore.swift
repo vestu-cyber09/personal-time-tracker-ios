@@ -77,6 +77,7 @@ final class TimerStore: ObservableObject {
     private var alarmNotificationGeneration = UUID()
     private var liveActivityStopwatchRefreshTask: Task<Void, Never>?
     private var liveActivityStopwatchRefreshGeneration = UUID()
+    private var recentlyRestoredSessionIDs = Set<String>()
     private var sessionDeletionTask: Task<Void, Never>?
     private var sessionDeletionWorkerTask: Task<Void, Never>?
     private var recentlyDeletedDeletionTask: Task<Void, Never>?
@@ -315,10 +316,12 @@ final class TimerStore: ObservableObject {
         isRestoreStatusDismissed = false
         beginDeletionBackgroundTask()
         defer { endDeletionBackgroundTask() }
+        recentlyRestoredSessionIDs.formUnion(sessionIDs)
         let didRestore = await mutateRecentlyDeletedSessions(
             sessionIDs,
             action: "restoreDeletedSessions"
         )
+        recentlyRestoredSessionIDs.subtract(sessionIDs)
         isRestoringRecentlyDeleted = false
         if !didRestore {
             restoreStatusCount = 0
@@ -1558,6 +1561,7 @@ final class TimerStore: ObservableObject {
             var requestedSessionIDs = Set(
                 try TimerPersistence.loadPendingActions().map(\.sessionID)
             )
+            requestedSessionIDs.formUnion(recentlyRestoredSessionIDs)
             if let activeSession {
                 requestedSessionIDs.insert(activeSession.id)
             }
