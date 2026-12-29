@@ -338,6 +338,7 @@ final class TimerStore: ObservableObject {
                 guard let self, self.restoreUndoDeadline == deadline else { return }
                 self.restoreUndoSessionIDs.removeAll()
                 self.restoreUndoDeadline = nil
+                self.restoreStatusCount = 0
             }
         }
         return didRestore

@@ -48,6 +48,7 @@ struct RecentlyDeletedView: View {
     private var deletedRecords: [DeletedSessionRecord] {
         store.recentlyDeletedSessions
             .filter { !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id) }
+            .filter { !store.restoreUndoSessionIDs.contains($0.id) }
             .map { session in
                 DeletedSessionRecord(
                     session: session,
@@ -428,12 +429,7 @@ struct RecentlyDeletedView: View {
                 value: store.pendingRecentlyDeletedSessionDeletionIDs
             )
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 0) {
-                    SessionDeletionUndoBar(store: store)
-                    if store.isRestoreStatusVisible {
-                        RestoreStatusBar(store: store)
-                    }
-                }
+                SessionDeletionUndoBar(store: store)
             }
             .navigationDestination(isPresented: $isDayDetailPresented) {
                 if let selectedDayGroup {
@@ -703,12 +699,7 @@ private struct RecentlyDeletedDayDetailView: View {
             value: store.pendingRecentlyDeletedSessionDeletionIDs
         )
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                SessionDeletionUndoBar(store: store)
-                if store.isRestoreStatusVisible {
-                    RestoreStatusBar(store: store)
-                }
-            }
+            SessionDeletionUndoBar(store: store)
         }
         .navigationDestination(isPresented: $isTaskDetailPresented) {
             if let selectedTask {
@@ -874,12 +865,7 @@ private struct RecentlyDeletedTaskDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                SessionDeletionUndoBar(store: store)
-                if store.isRestoreStatusVisible {
-                    RestoreStatusBar(store: store)
-                }
-            }
+            SessionDeletionUndoBar(store: store)
         }
     }
 

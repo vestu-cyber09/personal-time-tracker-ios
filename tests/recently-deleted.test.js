@@ -38,6 +38,8 @@ assert.match(storeSource, /requestedSessionIDs\.formUnion\(recentlyRestoredSessi
 assert.match(storeSource, /func undoRecentlyDeletedRestore\(\) async -> Bool/);
 assert.match(storeSource, /action: "deleteCompletedSessions"/);
 assert.match(storeSource, /restoreUndoDeadline = Date\(\)\.addingTimeInterval\(5\)/);
+assert.match(storeSource, /restoreUndoSessionIDs\.removeAll\(\)/);
+assert.match(storeSource, /restoreStatusCount = 0/);
 assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
 assert.match(storeSource, /func queueRecentlyDeletedSessionDeletion\(_ sessionIDs: Set<String>\) -> Bool/);
 assert.match(
@@ -137,6 +139,7 @@ assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
 assert.match(viewSource, /store\.dismissRestoreStatus\(\)/);
 assert.match(viewSource, /if store\.isRestoreStatusVisible/);
 assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
+assert.match(viewSource, /!store\.restoreUndoSessionIDs\.contains\(\$0\.id\)/);
 assert.match(viewSource, /\.transition\(\.move\(edge: \.bottom\)\.combined\(with: \.opacity\)\)/);
 assert.match(viewSource, /Button\("Undo"\)/);
 assert.match(viewSource, /await store\.undoRecentlyDeletedRestore\(\)/);
@@ -150,8 +153,9 @@ const taskDetailSource = viewSource.slice(
 assert.doesNotMatch(taskDetailSource, /title: "Sessions"/);
 assert.match(
   taskDetailSource,
-  /safeAreaInset\(edge: \.bottom\)[\s\S]*SessionDeletionUndoBar\(store: store\)[\s\S]*store\.isRestoreStatusVisible[\s\S]*RestoreStatusBar\(store: store\)/
+  /safeAreaInset\(edge: \.bottom\)[\s\S]*SessionDeletionUndoBar\(store: store\)/
 );
+assert.doesNotMatch(taskDetailSource, /RestoreStatusBar\(store: store\)/);
 assert.match(
   taskDetailSource,
   /queueRecentlyDeletedSessionDeletion\(\s*Set\(task\.sessions\.map\(\\\.id\)\)\s*\)/
