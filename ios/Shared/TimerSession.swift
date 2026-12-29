@@ -667,12 +667,37 @@ struct PendingRecentlyDeletedDeletionRequest: Codable, Identifiable, Equatable {
     }
 }
 
+struct PendingRecentlyDeletedRestoreRequest: Codable, Identifiable, Equatable {
+    let id: String
+    let sessionIDs: Set<String>
+    let optimisticallyAddedSessionIDs: Set<String>
+    let undoDeadline: Date
+    var executeAfter: Date
+    var attemptCount: Int
+
+    static func sessions(
+        _ sessionIDs: Set<String>,
+        optimisticallyAddedSessionIDs: Set<String>,
+        undoDeadline: Date
+    ) -> PendingRecentlyDeletedRestoreRequest {
+        PendingRecentlyDeletedRestoreRequest(
+            id: UUID().uuidString,
+            sessionIDs: sessionIDs,
+            optimisticallyAddedSessionIDs: optimisticallyAddedSessionIDs,
+            undoDeadline: undoDeadline,
+            executeAfter: undoDeadline,
+            attemptCount: 0
+        )
+    }
+}
+
 enum TimerPersistenceError: LocalizedError {
     case invalidSessions(String)
     case invalidActiveSession(String)
     case invalidPendingActions(String)
     case invalidPendingDeletions(String)
     case invalidPendingRecentlyDeletedDeletions(String)
+    case invalidPendingRecentlyDeletedRestores(String)
     case activeSessionNotFound
 
     var errorDescription: String? {
@@ -687,6 +712,8 @@ enum TimerPersistenceError: LocalizedError {
             return "Pending deletions could not be read: \(reason)"
         case .invalidPendingRecentlyDeletedDeletions(let reason):
             return "Pending Recently Deleted changes could not be read: \(reason)"
+        case .invalidPendingRecentlyDeletedRestores(let reason):
+            return "Pending Recently Deleted restores could not be read: \(reason)"
         case .activeSessionNotFound:
             return "The running timer could not be found. Open the app and check its timer."
         }
@@ -699,6 +726,7 @@ enum TimerPersistence {
     static let pendingActionsKey = "pendingTimerActions"
     static let pendingDeletionsKey = "pendingSessionDeletions"
     static let pendingRecentlyDeletedDeletionsKey = "pendingRecentlyDeletedDeletions"
+    static let pendingRecentlyDeletedRestoresKey = "pendingRecentlyDeletedRestores"
     static let syncRevisionKey = "timerSyncRevision"
     static let sessionHistoryOffsetKey = "timerSessionHistoryOffset"
 
@@ -827,6 +855,32 @@ enum TimerPersistence {
         UserDefaults.standard.set(
             try JSONEncoder().encode(requests),
             forKey: pendingRecentlyDeletedDeletionsKey
+        )
+    }
+
+    static func loadPendingRecentlyDeletedRestores() throws
+        -> [PendingRecentlyDeletedRestoreRequest] {
+        guard let data = UserDefaults.standard.data(
+            forKey: pendingRecentlyDeletedRestoresKey
+        ) else { return [] }
+        do {
+            return try JSONDecoder().decode(
+                [PendingRecentlyDeletedRestoreRequest].self,
+                from: data
+            )
+        } catch {
+            throw TimerPersistenceError.invalidPendingRecentlyDeletedRestores(
+                error.localizedDescription
+            )
+        }
+    }
+
+    static func savePendingRecentlyDeletedRestores(
+        _ requests: [PendingRecentlyDeletedRestoreRequest]
+    ) throws {
+        UserDefaults.standard.set(
+            try JSONEncoder().encode(requests),
+            forKey: pendingRecentlyDeletedRestoresKey
         )
     }
 

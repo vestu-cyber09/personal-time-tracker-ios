@@ -36,11 +36,50 @@ assert.match(storeSource, /func restoreRecentlyDeletedSessions\(_ sessionIDs: Se
 assert.match(storeSource, /recentlyRestoredSessionIDs\.formUnion\(sessionIDs\)/);
 assert.match(storeSource, /requestedSessionIDs\.formUnion\(recentlyRestoredSessionIDs\)/);
 assert.match(storeSource, /func undoRecentlyDeletedRestore\(\) async -> Bool/);
-assert.match(storeSource, /action: "deleteCompletedSessions"/);
-assert.match(storeSource, /restoreUndoDeadline = Date\(\)\.addingTimeInterval\(5\)/);
+assert.match(storeSource, /PendingRecentlyDeletedRestoreRequest\.sessions/);
+assert.match(storeSource, /restoreUndoDeadline = undoDeadline/);
+assert.match(storeSource, /startRecentlyDeletedRestoreWorkerIfNeeded/);
+assert.match(storeSource, /savePendingRecentlyDeletedRestores/);
 assert.match(storeSource, /restoreUndoSessionIDs\.removeAll\(\)/);
 assert.match(storeSource, /restoreStatusCount = 0/);
 assert.match(storeSource, /synchronizeAfterCurrentSync\(\)/);
+const restoreMethodStart = storeSource.indexOf(
+  '    func restoreRecentlyDeletedSessions(_ sessionIDs: Set<String>) async -> Bool {'
+);
+const restoreMethodEnd = storeSource.indexOf(
+  'func undoRecentlyDeletedRestore()',
+  restoreMethodStart
+);
+assert.ok(restoreMethodStart >= 0);
+assert.ok(restoreMethodEnd > restoreMethodStart);
+const restoreMethod = storeSource.slice(restoreMethodStart, restoreMethodEnd);
+assert.match(restoreMethod, /restoreUndoDeadline = undoDeadline/);
+assert.match(restoreMethod, /sessions = updatedSessions/);
+assert.doesNotMatch(restoreMethod, /await mutateRecentlyDeletedSessions/);
+const restoreUndoMethodStart = storeSource.indexOf(
+  '    func undoRecentlyDeletedRestore() async -> Bool {'
+);
+const restoreUndoMethodEnd = storeSource.indexOf(
+  'func queueRecentlyDeletedSessionDeletion',
+  restoreUndoMethodStart
+);
+assert.ok(restoreUndoMethodStart >= 0);
+assert.ok(restoreUndoMethodEnd > restoreUndoMethodStart);
+const restoreUndoMethod = storeSource.slice(
+  restoreUndoMethodStart,
+  restoreUndoMethodEnd
+);
+assert.match(restoreUndoMethod, /savePendingRecentlyDeletedRestores\(requestsToKeep\)/);
+assert.doesNotMatch(restoreUndoMethod, /syncClient\.request/);
+assert.match(storeSource, /where !recentlyRestoredSessionIDs\.contains\(sessionID\)/);
+assert.match(
+  storeSource,
+  /pendingRestoredSessions = sessions\.filter[\s\S]*?recentlyRestoredSessionIDs\.contains/
+);
+assert.match(
+  storeSource,
+  /!recentlyRestoredSessionIDs\.contains\(session\.id\)/
+);
 assert.match(storeSource, /func queueRecentlyDeletedSessionDeletion\(_ sessionIDs: Set<String>\) -> Bool/);
 assert.match(
   storeSource,
@@ -52,7 +91,12 @@ assert.match(
   persistenceSource,
   /struct PendingRecentlyDeletedDeletionRequest: Codable, Identifiable, Equatable/
 );
+assert.match(
+  persistenceSource,
+  /struct PendingRecentlyDeletedRestoreRequest: Codable, Identifiable, Equatable/
+);
 assert.match(persistenceSource, /loadPendingRecentlyDeletedDeletions\(\)/);
+assert.match(persistenceSource, /loadPendingRecentlyDeletedRestores\(\)/);
 assert.match(
   storeSource,
   /let readyRequests = pendingRecentlyDeletedDeletionRequests\.filter \{\s*\$0\.executeAfter <= now\s*\}[\s\S]*?action: "permanentlyDeleteDeletedSessions"[\s\S]*?removeCompletedRecentlyDeletedDeletionRequest\(request\)/
@@ -144,6 +188,7 @@ assert.match(
   /var isRestoreStatusVisible: Bool \{\s*!isRestoreStatusDismissed &&\s*restoreStatusCount > 0 &&\s*\(restoreUndoDeadline \?\? \.distantPast\) > Date\(\)\s*\}/
 );
 assert.match(viewSource, /!store\.restoreUndoSessionIDs\.contains\(\$0\.id\)/);
+assert.match(viewSource, /!store\.recentlyRestoredSessionIDs\.contains\(\$0\.id\)/);
 assert.match(viewSource, /\.transition\(\.move\(edge: \.bottom\)\.combined\(with: \.opacity\)\)/);
 assert.match(viewSource, /Button\("Undo"\)/);
 assert.match(viewSource, /await store\.undoRecentlyDeletedRestore\(\)/);

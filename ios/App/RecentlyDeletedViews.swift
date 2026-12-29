@@ -49,6 +49,7 @@ struct RecentlyDeletedView: View {
         store.recentlyDeletedSessions
             .filter { !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id) }
             .filter { !store.restoreUndoSessionIDs.contains($0.id) }
+            .filter { !store.recentlyRestoredSessionIDs.contains($0.id) }
             .map { session in
                 DeletedSessionRecord(
                     session: session,
