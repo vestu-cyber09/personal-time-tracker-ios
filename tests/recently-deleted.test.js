@@ -134,11 +134,15 @@ assert.match(
   viewSource,
   /onDelete:\s*\{\s*_ = store\.queueRecentlyDeletedSessionDeletion/
 );
-assert.match(viewSource, /Restoring \\\(store\.restoreStatusCount\)/);
+assert.doesNotMatch(viewSource, /Restoring \\\(store\.restoreStatusCount\)/);
 assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
 assert.match(viewSource, /store\.dismissRestoreStatus\(\)/);
 assert.match(viewSource, /if store\.isRestoreStatusVisible/);
 assert.match(viewSource, /\\\(store\.restoreStatusCount\) restored/);
+assert.match(
+  storeSource,
+  /var isRestoreStatusVisible: Bool \{\s*!isRestoreStatusDismissed &&\s*restoreStatusCount > 0 &&\s*\(restoreUndoDeadline \?\? \.distantPast\) > Date\(\)\s*\}/
+);
 assert.match(viewSource, /!store\.restoreUndoSessionIDs\.contains\(\$0\.id\)/);
 assert.match(viewSource, /\.transition\(\.move\(edge: \.bottom\)\.combined\(with: \.opacity\)\)/);
 assert.match(viewSource, /Button\("Undo"\)/);

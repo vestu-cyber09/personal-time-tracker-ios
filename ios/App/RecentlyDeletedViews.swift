@@ -719,14 +719,11 @@ private struct RestoreStatusBar: View {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(TrackerTheme.accent)
                     .accessibilityHidden(true)
-                Text(store.isRestoringRecentlyDeleted
-                     ? "Restoring \(store.restoreStatusCount)"
-                     : "\(store.restoreStatusCount) restored")
+                Text("\(store.restoreStatusCount) restored")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if !store.isRestoringRecentlyDeleted,
-                   store.restoreUndoDeadline.map({ $0 > Date() }) == true {
+                if store.restoreUndoDeadline.map({ $0 > Date() }) == true {
                     Button("Undo") {
                         Task {
                             await store.undoRecentlyDeletedRestore()

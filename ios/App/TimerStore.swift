@@ -415,9 +415,8 @@ final class TimerStore: ObservableObject {
 
     var isRestoreStatusVisible: Bool {
         !isRestoreStatusDismissed &&
-            (isRestoringRecentlyDeleted ||
-                (restoreStatusCount > 0 &&
-                    (restoreUndoDeadline ?? .distantPast) > Date()))
+            restoreStatusCount > 0 &&
+            (restoreUndoDeadline ?? .distantPast) > Date()
     }
 
     func dismissRestoreStatus() {
