@@ -2,6 +2,30 @@ import GoogleSignIn
 import SwiftUI
 import UIKit
 
+private struct ActiveSessionCategoryBadge: View {
+    let category: String
+
+    @ScaledMetric(relativeTo: .headline) private var fontSize: CGFloat = 17
+
+    private let scale: CGFloat = 0.64
+
+    private var color: Color {
+        TrackerPalette.categoryColor(category)
+    }
+
+    var body: some View {
+        Text(category.uppercased())
+            .font(.system(size: fontSize * scale, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7 * scale)
+            .overlay {
+                Capsule()
+                    .stroke(color, lineWidth: scale)
+            }
+            .fixedSize()
+    }
+}
+
 private struct StopwatchDisplay: View {
     let elapsed: TimeInterval
 
@@ -664,11 +688,7 @@ struct TimerView: View {
                                     .lineLimit(3)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
-                                CategoryOutlineBadge(
-                                    category: activeSession.category,
-                                    font: .system(size: 12, weight: .semibold),
-                                    scale: 1
-                                )
+                                ActiveSessionCategoryBadge(category: activeSession.category)
                             }
                             if let sessionDetails = activeSession.details?
                                 .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -836,9 +856,12 @@ struct TimerView: View {
                                     .accessibilityHint("Show or hide optional session details.")
                                 }
                                 TextField("What are you doing?", text: $activity, axis: .vertical)
+                                    .font(.body)
+                                    .textFieldStyle(.plain)
                                     .textInputAutocapitalization(.sentences)
                                     .submitLabel(.done)
-                                    .lineLimit(1...3)
+                                    .lineLimit(1...5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .focused($isActivityFieldFocused)
                                     .onChange(of: activity) { value in
                                         if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -856,10 +879,13 @@ struct TimerView: View {
                         }
                         if isDetailsEditorPresented && category != ActivityCategory.sleep.rawValue {
                             TextField("Add details", text: $details, axis: .vertical)
+                                .font(.body)
+                                .textFieldStyle(.plain)
                                 .textInputAutocapitalization(.sentences)
                                 .lineLimit(2...5)
-                                .focused($isDetailsFieldFocused)
                                 .padding(.leading, 32)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .focused($isDetailsFieldFocused)
                                 .mask(alignment: .leading) {
                                     continuationRevealMask(
                                         progress: continuationDetailsRevealProgress
