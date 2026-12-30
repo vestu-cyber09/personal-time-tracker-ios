@@ -1893,7 +1893,7 @@ struct TimerView: View {
                 frame = CGRect(x: 0, y: 0, width: width, height: height)
                 numberLabel.text = "\(row)"
                 numberLabel.accessibilityLabel = "\(row) \(unit)"
-                numberLabel.textColor = selected ? .label : .secondaryLabel
+                numberLabel.textColor = .label
                 numberLabel.font = UIFont.monospacedDigitSystemFont(
                     ofSize: fontSize,
                     weight: .regular

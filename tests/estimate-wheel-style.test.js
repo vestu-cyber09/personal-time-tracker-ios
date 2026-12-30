@@ -39,7 +39,7 @@ assert.match(wheel, /fontSize: selected \? \(isCompact \? 21 : 22\)/);
 assert.match(wheel, /numberLabel\.minimumScaleFactor = 0\.8/);
 assert.match(wheel, /numberLabel\.textAlignment = \.center/);
 assert.match(wheel, /UIFont\.monospacedDigitSystemFont/);
-assert.match(wheel, /numberLabel\.textColor = selected \? \.label : \.secondaryLabel/);
+assert.match(wheel, /numberLabel\.textColor = \.label/);
 assert.match(wheel, /let unit = DurationWheel\.units\[component\]/);
 assert.match(wheel, /numberX: DurationWheel\.numberPositions\(for: width\)\[component\]/);
 assert.match(wheel, /x: numberX/);
