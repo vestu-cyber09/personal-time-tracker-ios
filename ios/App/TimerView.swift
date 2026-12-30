@@ -2,30 +2,6 @@ import GoogleSignIn
 import SwiftUI
 import UIKit
 
-private struct ActiveSessionCategoryBadge: View {
-    let category: String
-
-    @ScaledMetric(relativeTo: .headline) private var fontSize: CGFloat = 17
-
-    private let scale: CGFloat = 0.64
-
-    private var color: Color {
-        TrackerPalette.categoryColor(category)
-    }
-
-    var body: some View {
-        Text(category.uppercased())
-            .font(.system(size: fontSize * scale, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7 * scale)
-            .overlay {
-                Capsule()
-                    .stroke(color, lineWidth: scale)
-            }
-            .fixedSize()
-    }
-}
-
 private struct StopwatchDisplay: View {
     let elapsed: TimeInterval
 
@@ -688,7 +664,10 @@ struct TimerView: View {
                                     .lineLimit(3)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
-                                ActiveSessionCategoryBadge(category: activeSession.category)
+                                CategoryOutlineBadge(
+                                    category: activeSession.category,
+                                    font: .subheadline.weight(.semibold)
+                                )
                             }
                             if let sessionDetails = activeSession.details?
                                 .trimmingCharacters(in: .whitespacesAndNewlines),

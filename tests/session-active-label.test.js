@@ -17,11 +17,11 @@ assert.match(
 );
 assert.match(
   timerView,
-  /HStack\(alignment: \.lastTextBaseline, spacing: 8\)\s*\{\s*Text\(activeSession\.activity\)[\s\S]*ActiveSessionCategoryBadge\(category: activeSession\.category\)/
+  /HStack\(alignment: \.lastTextBaseline, spacing: 8\)\s*\{\s*Text\(activeSession\.activity\)[\s\S]*CategoryOutlineBadge\(\s*category: activeSession\.category,\s*font: \.subheadline\.weight\(\.semibold\)\s*\)/
 );
 assert.match(
-  timerView,
-  /private struct ActiveSessionCategoryBadge: View[\s\S]*@ScaledMetric\(relativeTo: \.headline\) private var fontSize: CGFloat = 17[\s\S]*private let scale: CGFloat = 0\.64[\s\S]*\.font\(\.system\(size: fontSize \* scale, weight: \.semibold\)\)[\s\S]*\.padding\(\.horizontal, 7 \* scale\)[\s\S]*\.stroke\(color, lineWidth: scale\)/
+  dashboardViews,
+  /CategoryOutlineBadge\(\s*category: session\.category,\s*font: \.subheadline\.weight\(\.semibold\)\s*\)/
 );
 assert.match(
   timerView,
