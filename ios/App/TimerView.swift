@@ -1694,32 +1694,50 @@ struct TimerView: View {
         @Binding var seconds: Int
         var maximumDurationSeconds: Int? = nil
 
+        private static let units = ["hr", "min", "sec"]
+
         private static func componentProportions(for width: CGFloat) -> [CGFloat] {
-            width < 360 ? [0.35, 0.30, 0.35] : [0.35, 0.30, 0.35]
+            [1.0 / 3, 1.0 / 3, 1.0 / 3]
         }
 
         private static func numberProportions(for width: CGFloat) -> [CGFloat] {
-            width < 360 ? [0.17, 0.13, 0.13] : [0.20, 0.12, 0.12]
+            let numberWidth = min(36, width / 3 * 0.34)
+            let proportion = numberWidth / max(width, 1)
+            return Array(repeating: proportion, count: 3)
         }
 
         private static func unitPositions(for width: CGFloat) -> [CGFloat] {
+            guard width > 0 else { return [0, 0, 0] }
             let componentWidths = componentProportions(for: width).map { width * $0 }
             let numberWidths = numberProportions(for: width).map { width * $0 }
             let unitWidths = unitWidthProportions(for: width).map { width * $0 }
             let gap: CGFloat = 4
+            let numberPositions = numberPositions(for: width)
             var componentStart: CGFloat = 0
             return componentWidths.indices.map { index in
-                let groupWidth = numberWidths[index] + gap + unitWidths[index]
-                let position = componentStart +
-                    (componentWidths[index] - groupWidth) / 2 +
+                let position = componentStart + numberPositions[index] +
                     numberWidths[index] + gap
                 componentStart += componentWidths[index]
                 return position
             }
         }
 
+        private static func numberPositions(for width: CGFloat) -> [CGFloat] {
+            guard width > 0 else { return [0, 0, 0] }
+            let componentWidths = componentProportions(for: width).map { width * $0 }
+            let numberWidths = numberProportions(for: width).map { width * $0 }
+            let unitWidths = unitWidthProportions(for: width).map { width * $0 }
+            let gap: CGFloat = 4
+            return componentWidths.indices.map { index in
+                let groupWidth = numberWidths[index] + gap + unitWidths[index]
+                return (componentWidths[index] - groupWidth) / 2
+            }
+        }
+
         private static func unitWidthProportions(for width: CGFloat) -> [CGFloat] {
-            width < 360 ? [0.16, 0.11, 0.18] : [0.12, 0.10, 0.19]
+            let unitWidth = min(46, width / 3 * 0.42)
+            let proportion = unitWidth / max(width, 1)
+            return Array(repeating: proportion, count: 3)
         }
 
         func makeCoordinator() -> Coordinator {
@@ -1728,7 +1746,6 @@ struct TimerView: View {
 
         func makeUIView(context: Context) -> WheelContainer {
             let container = WheelContainer()
-            context.coordinator.container = container
             let picker = container.pickerView
             picker.dataSource = context.coordinator
             picker.delegate = context.coordinator
@@ -1756,7 +1773,6 @@ struct TimerView: View {
                     picker.reloadComponent(component)
                 }
             }
-            container.updateUnitLabels()
         }
 
         func sizeThatFits(
@@ -1795,7 +1811,7 @@ struct TimerView: View {
 
         final class WheelContainer: UIView {
             let pickerView = UIPickerView()
-            private let unitLabels = ["hr", "min", "sec"].map { title in
+            private let unitLabels = DurationWheel.units.map { title in
                 let label = UILabel()
                 label.text = title
                 label.textColor = .label
@@ -1828,37 +1844,30 @@ struct TimerView: View {
                 let widths = DurationWheel.unitWidthProportions(for: bounds.width)
                 let compact = bounds.width < 360
                 let rowHeight = pickerView.rowSize(forComponent: 0).height
-                updateUnitLabels()
                 for (index, label) in unitLabels.enumerated() {
                     label.font = UIFont.systemFont(
                         ofSize: compact ? 17 : 18,
                         weight: .regular
                     )
                     label.frame = CGRect(
-                        x: bounds.width * positions[index],
+                        x: positions[index],
                         y: (bounds.height - rowHeight) / 2 + 2,
                         width: bounds.width * widths[index],
                         height: rowHeight
                     )
                 }
             }
-
-            func updateUnitLabels() {
-                unitLabels[0].text = pickerView.selectedRow(inComponent: 0) == 1
-                    ? "hour"
-                    : "hours"
-            }
         }
 
         private final class WheelRowView: UIView {
             let numberLabel = UILabel()
             private var numberWidth: CGFloat = 0
+            private var numberX: CGFloat = 0
 
             override init(frame: CGRect) {
                 super.init(frame: frame)
                 backgroundColor = .clear
-                numberLabel.textAlignment = .right
-                numberLabel.textColor = .label
+                numberLabel.textAlignment = .center
                 numberLabel.adjustsFontSizeToFitWidth = true
                 numberLabel.minimumScaleFactor = 0.8
                 numberLabel.numberOfLines = 1
@@ -1873,18 +1882,21 @@ struct TimerView: View {
                 row: Int,
                 unit: String,
                 width: CGFloat,
+                numberX: CGFloat,
                 numberWidth: CGFloat,
                 height: CGFloat,
                 fontSize: CGFloat,
                 selected: Bool
             ) {
                 self.numberWidth = numberWidth
+                self.numberX = numberX
                 frame = CGRect(x: 0, y: 0, width: width, height: height)
                 numberLabel.text = "\(row)"
                 numberLabel.accessibilityLabel = "\(row) \(unit)"
-                numberLabel.font = UIFont.systemFont(
+                numberLabel.textColor = selected ? .label : .secondaryLabel
+                numberLabel.font = UIFont.monospacedDigitSystemFont(
                     ofSize: fontSize,
-                    weight: selected ? .semibold : .regular
+                    weight: .regular
                 )
                 setNeedsLayout()
             }
@@ -1892,7 +1904,7 @@ struct TimerView: View {
             override func layoutSubviews() {
                 super.layoutSubviews()
                 numberLabel.frame = CGRect(
-                    x: 0,
+                    x: numberX,
                     y: 0,
                     width: min(numberWidth, bounds.width),
                     height: bounds.height
@@ -1905,7 +1917,6 @@ struct TimerView: View {
             UIPickerViewDelegate {
             var parent: DurationWheel
             var lastKnownWidth: CGFloat = 0
-            weak var container: WheelContainer?
 
             init(_ parent: DurationWheel) {
                 self.parent = parent
@@ -1951,15 +1962,14 @@ struct TimerView: View {
             ) -> UIView {
                 let rowView = (view as? WheelRowView) ?? WheelRowView()
                 let isCompact = pickerView.bounds.width < 360
-                let unit = component == 0
-                    ? (row == 1 ? "hour" : "hours")
-                    : (component == 1 ? "min" : "sec")
+                let unit = DurationWheel.units[component]
                 let selected = pickerView.selectedRow(inComponent: component) == row
                 let width = pickerView.bounds.width
                 rowView.configure(
                     row: row,
                     unit: unit,
                     width: width * DurationWheel.componentProportions(for: width)[component],
+                    numberX: DurationWheel.numberPositions(for: width)[component],
                     numberWidth: width * DurationWheel.numberProportions(for: width)[component],
                     height: pickerView.rowSize(forComponent: component).height,
                     fontSize: selected ? (isCompact ? 21 : 22) : (isCompact ? 19 : 20),
@@ -1984,7 +1994,6 @@ struct TimerView: View {
                 switch component {
                 case 0:
                     parent.hours = row
-                    container?.updateUnitLabels()
                     if let maximum = parent.maximumDurationSeconds {
                         if parent.hours == maximum / 3_600 {
                             parent.minutes = min(parent.minutes, (maximum % 3_600) / 60)

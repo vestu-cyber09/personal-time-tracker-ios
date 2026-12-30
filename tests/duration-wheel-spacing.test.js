@@ -9,12 +9,18 @@ const timerView = fs.readFileSync(
 
 assert.match(
   timerView,
-  /componentProportions\(for width: CGFloat\)[\s\S]*width < 360 \? \[0\.35, 0\.30, 0\.35\] : \[0\.35, 0\.30, 0\.35\]/
+  /componentProportions\(for width: CGFloat\)[\s\S]*\[1\.0 \/ 3, 1\.0 \/ 3, 1\.0 \/ 3\]/
 );
 assert.match(
   timerView,
-  /unitPositions\(for width: CGFloat\)[\s\S]*numberWidths\[index\] \+ gap/
+  /numberPositions\(for width: CGFloat\)[\s\S]*groupWidth[\s\S]*\(componentWidths\[index\] - groupWidth\) \/ 2/
 );
-assert.match(timerView, /let units = \["hr", "min", "sec"\]/);
+assert.match(
+  timerView,
+  /unitPositions\(for width: CGFloat\)[\s\S]*numberPositions\[index\][\s\S]*numberWidths\[index\] \+ gap[\s\S]*x: positions\[index\]/
+);
+assert.match(timerView, /x: numberX/);
+assert.match(timerView, /private static let units = \["hr", "min", "sec"\]/);
+assert.doesNotMatch(timerView, /bounds\.width \* positions\[index\]/);
 
 console.log('Duration wheel spacing tests passed.');
