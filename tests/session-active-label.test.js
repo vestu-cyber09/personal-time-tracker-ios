@@ -13,11 +13,15 @@ const dashboardViews = fs.readFileSync(
 
 assert.match(
   timerView,
-  /Text\(activeSession\.activity\)\s*\.font\(\.system\(size: 20\.4, weight: \.semibold\)\)\s*\.foregroundStyle\(\.primary\)/
+  /Text\(activeSession\.activity\)\s*\.font\(\.system\(size: 20\.4, weight: \.semibold\)\)\s*\.foregroundStyle\(\.primary\)\s*\.lineLimit\(3\)\s*\.fixedSize\(horizontal: false, vertical: true\)\s*\.textSelection\(\.enabled\)/
 );
 assert.match(
   timerView,
-  /CategoryOutlineBadge\([\s\S]*category: activeSession\.category,[\s\S]*font: \.headline,[\s\S]*scale: 0\.64/
+  /HStack\(alignment: \.lastTextBaseline, spacing: 8\)\s*\{\s*Text\(activeSession\.activity\)[\s\S]*CategoryOutlineBadge\([\s\S]*category: activeSession\.category,[\s\S]*font: \.system\(size: 12, weight: \.semibold\),[\s\S]*scale: 1/
+);
+assert.match(
+  timerView,
+  /TextField\("What are you doing\?", text: \$activity, axis: \.vertical\)[\s\S]*\.lineLimit\(1\.\.\.3\)/
 );
 assert.match(dashboardViews, /var scale: CGFloat = 0\.8/);
 assert.match(dashboardViews, /\.scaleEffect\(scale, anchor: \.leading\)/);
