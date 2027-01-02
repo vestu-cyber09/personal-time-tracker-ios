@@ -23,8 +23,9 @@ assert.doesNotMatch(appSource, /UIVisualEffectView\.appearance\([\s\S]*?\[UITabl
 assert.doesNotMatch(appSource, /visualEffectView\.(?:effect\s*=\s*nil|backgroundColor\s*=\s*surfaceColor)/);
 assert.doesNotMatch(activityField, /\.textSelection\(\.enabled\)/);
 assert.match(activityField, /\.focused\(\$isActivityFieldFocused\)/);
-assert.match(manualSheet, /TrackerSectionHeader\(title: "Activity"\)/);
-assert.match(manualSheet, /TrackerSectionHeader\(title: "When"\)/);
+assert.match(manualSheet, /Section\("Activity"\) \{/);
+assert.match(manualSheet, /Section\("When"\) \{/);
+assert.doesNotMatch(manualSheet, /TrackerSectionHeader\(title: "(?:Activity|When)"\)/);
 assert.match(manualSheet, /Text\("Duration"\)[\s\S]*?\.padding\(\.leading, 16\)/);
 assert.match(manualSheet, /endedAt <= Date\(\)/);
 assert.doesNotMatch(manualSheet, /The end time must be now or earlier/);

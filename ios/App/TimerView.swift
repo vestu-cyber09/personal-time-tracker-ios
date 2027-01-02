@@ -2122,7 +2122,7 @@ private struct ManualSessionEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                Section("Activity") {
                     Picker("Category", selection: $category) {
                         ForEach(store.categories, id: \.self) { name in
                             Text(name).tag(name)
@@ -2135,11 +2135,9 @@ private struct ManualSessionEntrySheet: View {
                     }
                     TextField("Details (optional)", text: $details, axis: .vertical)
                         .lineLimit(2...4)
-                } header: {
-                    TrackerSectionHeader(title: "Activity")
                 }
 
-                Section {
+                Section("When") {
                     DatePicker(
                         "Start date",
                         selection: $startedAt,
@@ -2175,8 +2173,6 @@ private struct ManualSessionEntrySheet: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
-                } header: {
-                    TrackerSectionHeader(title: "When")
                 }
             }
             .navigationTitle("Add past session")
