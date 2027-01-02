@@ -762,6 +762,7 @@ final class TimerStore: ObservableObject {
             errorMessage = "Session duration must be between one second and 24 hours."
             return nil
         }
+        let normalizedDetails = details?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let endedAt = startedAt.addingTimeInterval(TimeInterval(durationSeconds))
         guard endedAt <= Date() else {
@@ -774,9 +775,7 @@ final class TimerStore: ObservableObject {
             id: sessionID.uuidString,
             taskID: sessionID.uuidString,
             activity: normalizedActivity,
-            details: details?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .nilIfEmpty,
+            details: normalizedDetails?.isEmpty == false ? normalizedDetails : nil,
             category: normalizedCategory,
             startedAt: startedAt,
             timerMode: .stopwatch,
@@ -972,6 +971,7 @@ final class TimerStore: ObservableObject {
             errorMessage = "Activity duration must be between one second and 24 hours."
             return nil
         }
+        let normalizedDetails = details?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let existingActivitySeconds = sessions
             .filter { $0.interruptionParentSessionID == parent.id }
@@ -1001,9 +1001,7 @@ final class TimerStore: ObservableObject {
             id: sessionID,
             taskID: sessionID,
             activity: normalizedActivity,
-            details: details?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .nilIfEmpty,
+            details: normalizedDetails?.isEmpty == false ? normalizedDetails : nil,
             category: normalizedCategory,
             startedAt: firstSegment.startedAt,
             timerMode: .stopwatch,
