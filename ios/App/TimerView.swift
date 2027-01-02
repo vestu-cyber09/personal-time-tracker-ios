@@ -1902,7 +1902,7 @@ struct TimerView: View {
             override init(frame: CGRect) {
                 super.init(frame: frame)
                 backgroundColor = .clear
-                numberLabel.textAlignment = .right
+                numberLabel.textAlignment = .center
                 numberLabel.adjustsFontSizeToFitWidth = true
                 numberLabel.minimumScaleFactor = 0.8
                 numberLabel.numberOfLines = 1
