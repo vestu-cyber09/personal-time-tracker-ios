@@ -839,7 +839,6 @@ struct TimerView: View {
                                 TextField("What are you doing?", text: $activity, axis: .vertical)
                                     .font(.body)
                                     .textFieldStyle(.plain)
-                                    .textSelection(.enabled)
                                     .textInputAutocapitalization(.sentences)
                                     .submitLabel(.done)
                                     .lineLimit(1...5)
@@ -2123,7 +2122,7 @@ private struct ManualSessionEntrySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Activity") {
+                Section {
                     Picker("Category", selection: $category) {
                         ForEach(store.categories, id: \.self) { name in
                             Text(name).tag(name)
@@ -2136,9 +2135,11 @@ private struct ManualSessionEntrySheet: View {
                     }
                     TextField("Details (optional)", text: $details, axis: .vertical)
                         .lineLimit(2...4)
+                } header: {
+                    TrackerSectionHeader(title: "Activity")
                 }
 
-                Section("When") {
+                Section {
                     DatePicker(
                         "Start date",
                         selection: $startedAt,
@@ -2153,6 +2154,7 @@ private struct ManualSessionEntrySheet: View {
                         Text("Duration")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .padding(.leading, 16)
                         TimerView.DurationWheel(
                             hours: $durationHours,
                             minutes: $durationMinutes,
@@ -2172,11 +2174,9 @@ private struct ManualSessionEntrySheet: View {
                         Text("Choose a duration greater than zero.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
-                    } else if endedAt > Date() {
-                        Text("The end time must be now or earlier.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
+                } header: {
+                    TrackerSectionHeader(title: "When")
                 }
             }
             .navigationTitle("Add past session")

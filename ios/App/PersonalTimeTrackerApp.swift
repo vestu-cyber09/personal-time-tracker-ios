@@ -50,9 +50,6 @@ struct PersonalTimeTrackerApp: App {
         UIVisualEffectView.appearance(
             whenContainedInInstancesOf: [UIDatePicker.self, UICollectionView.self]
         ).backgroundColor = .clear
-        UIVisualEffectView.appearance(
-            whenContainedInInstancesOf: [UITableView.self]
-        ).backgroundColor = .black
     }
 
     var body: some Scene {
@@ -114,12 +111,6 @@ struct PersonalTimeTrackerApp: App {
                     header.contentView.backgroundColor = surfaceColor
                 } else if view is UICollectionReusableView {
                     view.backgroundColor = surfaceColor
-                }
-                if let visualEffectView = view as? UIVisualEffectView {
-                    if !isInsideDatePicker {
-                        visualEffectView.effect = nil
-                    }
-                    visualEffectView.backgroundColor = surfaceColor
                 }
             }
             view.subviews.forEach {
