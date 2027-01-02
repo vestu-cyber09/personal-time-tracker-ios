@@ -239,6 +239,7 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
     var segments: [TrackedSegment]
     var interruptionOverrideSeconds: Int?
     var actualWorkOverrideSeconds: TimeInterval?
+    var interruptionParentSessionID: String?
 
     var isPaused: Bool { pausedAt != nil }
     var taskIdentifier: String { taskID }
@@ -271,7 +272,8 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
         pausedAt: Date? = nil,
         segments: [TrackedSegment] = [],
         interruptionOverrideSeconds: Int? = nil,
-        actualWorkOverrideSeconds: TimeInterval? = nil
+        actualWorkOverrideSeconds: TimeInterval? = nil,
+        interruptionParentSessionID: String? = nil
     ) {
         self.id = id
         self.taskID = taskID ?? id
@@ -297,6 +299,7 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
         self.segments = segments
         self.interruptionOverrideSeconds = interruptionOverrideSeconds
         self.actualWorkOverrideSeconds = actualWorkOverrideSeconds
+        self.interruptionParentSessionID = interruptionParentSessionID
     }
 
     func elapsed(at date: Date) -> TimeInterval {
@@ -344,15 +347,12 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
         ))
     }
 
-    func otherActivityDuringPauses(
-        at date: Date,
-        excluding sessions: [TrackedSession]
-    ) -> TimeInterval {
-        guard !segments.isEmpty else { return 0 }
+    func pausedIntervals(at date: Date) -> [DateInterval] {
+        guard !segments.isEmpty else { return [] }
 
         let sessionEnd = min(endedAt ?? date, date)
         var cursor = startedAt
-        var pausedIntervals: [DateInterval] = []
+        var intervals: [DateInterval] = []
         let workIntervals = segments.compactMap { segment -> DateInterval? in
             let end = min(segment.endedAt ?? (isPaused ? segment.startedAt : date), sessionEnd)
             guard end > segment.startedAt else { return nil }
@@ -364,16 +364,28 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
             let start = max(startedAt, interval.start)
             let end = min(sessionEnd, interval.end)
             if start > cursor {
-                pausedIntervals.append(DateInterval(start: cursor, end: start))
+                intervals.append(DateInterval(start: cursor, end: start))
             }
             cursor = max(cursor, end)
         }
         if cursor < sessionEnd {
-            pausedIntervals.append(DateInterval(start: cursor, end: sessionEnd))
+            intervals.append(DateInterval(start: cursor, end: sessionEnd))
         }
+        return intervals
+    }
+
+    func otherActivityDuringPauses(
+        at date: Date,
+        excluding sessions: [TrackedSession]
+    ) -> TimeInterval {
+        let pausedIntervals = pausedIntervals(at: date)
+        guard !pausedIntervals.isEmpty else { return 0 }
 
         let otherWorkIntervals = sessions
-            .filter { $0.id != id }
+            .filter {
+                $0.id != id &&
+                    $0.interruptionParentSessionID != id
+            }
             .flatMap { session -> [DateInterval] in
                 let sessionIntervals: [DateInterval]
                 if session.segments.isEmpty {
@@ -440,6 +452,7 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
         case segments
         case interruptionOverrideSeconds
         case actualWorkOverrideSeconds
+        case interruptionParentSessionID
     }
 
     init(from decoder: Decoder) throws {
@@ -481,6 +494,10 @@ struct TrackedSession: Codable, Identifiable, Equatable, Sendable {
         actualWorkOverrideSeconds = try values.decodeIfPresent(
             TimeInterval.self,
             forKey: .actualWorkOverrideSeconds
+        )
+        interruptionParentSessionID = try values.decodeIfPresent(
+            String.self,
+            forKey: .interruptionParentSessionID
         )
     }
 }

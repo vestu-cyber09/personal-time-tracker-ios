@@ -319,16 +319,36 @@ final class TimerStore: ObservableObject {
     @discardableResult
     func restoreRecentlyDeletedSessions(_ sessionIDs: Set<String>) async -> Bool {
         guard !sessionIDs.isEmpty, !isRestoringRecentlyDeleted else { return false }
+        var sessionIDsToRestore = sessionIDs
+        var didExpandInterruptionActivities = true
+        while didExpandInterruptionActivities {
+            didExpandInterruptionActivities = false
+            for deletedSession in recentlyDeletedSessions {
+                guard let parentID = deletedSession.interruptionParentSessionID else {
+                    continue
+                }
+                if sessionIDsToRestore.contains(deletedSession.id) ||
+                    sessionIDsToRestore.contains(parentID) {
+                    if sessionIDsToRestore.insert(deletedSession.id).inserted {
+                        didExpandInterruptionActivities = true
+                    }
+                    if sessionIDsToRestore.insert(parentID).inserted {
+                        didExpandInterruptionActivities = true
+                    }
+                }
+            }
+        }
+        sessionIDsToRestore.subtract(sessions.map(\.id))
         let availableSessionIDs = Set(recentlyDeletedSessions.map(\.id))
             .subtracting(pendingRecentlyDeletedSessionDeletionIDs)
             .subtracting(recentlyRestoredSessionIDs)
-        guard sessionIDs.isSubset(of: availableSessionIDs) else {
+        guard sessionIDsToRestore.isSubset(of: availableSessionIDs) else {
             errorMessage = "Some deleted sessions are no longer available. Refresh the list and try again."
             return false
         }
 
         let restoredSessions = recentlyDeletedSessions.filter {
-            sessionIDs.contains($0.id)
+            sessionIDsToRestore.contains($0.id)
         }
         let existingSessionIDs = Set(sessions.map(\.id))
         let newlyAddedSessions = restoredSessions.filter {
@@ -339,7 +359,7 @@ final class TimerStore: ObservableObject {
         }
         let undoDeadline = Date().addingTimeInterval(Self.restoreUndoDuration)
         let request = PendingRecentlyDeletedRestoreRequest.sessions(
-            sessionIDs,
+            sessionIDsToRestore,
             optimisticallyAddedSessionIDs: Set(newlyAddedSessions.map(\.id)),
             undoDeadline: undoDeadline
         )
@@ -368,9 +388,9 @@ final class TimerStore: ObservableObject {
 
         sessions = updatedSessions
         pendingRecentlyDeletedRestoreRequests = updatedRequests
-        recentlyRestoredSessionIDs.formUnion(sessionIDs)
-        restoreStatusCount = sessionIDs.count
-        restoreUndoSessionIDs = sessionIDs
+        recentlyRestoredSessionIDs.formUnion(sessionIDsToRestore)
+        restoreStatusCount = sessionIDsToRestore.count
+        restoreUndoSessionIDs = sessionIDsToRestore
         restoreUndoDeadline = undoDeadline
         isRestoreStatusDismissed = false
         startRecentlyDeletedRestoreWorkerIfNeeded()
@@ -446,7 +466,11 @@ final class TimerStore: ObservableObject {
             sessionIDs,
             executeAfter: executeAfter
         )
-        let updatedRequests = pendingRecentlyDeletedDeletionRequests + [request]
+        let updatedRequests = resetRecentlyDeletedDeletionUndoWindow(
+            in: pendingRecentlyDeletedDeletionRequests,
+            until: executeAfter,
+            after: now
+        ) + [request]
         do {
             try TimerPersistence.savePendingRecentlyDeletedDeletions(updatedRequests)
         } catch {
@@ -455,6 +479,7 @@ final class TimerStore: ObservableObject {
         }
 
         pendingRecentlyDeletedDeletionRequests = updatedRequests
+        refreshRecentlyDeletedDeletionUndoAvailability(at: now)
         pendingRecentlyDeletedSessionDeletionIDs.formUnion(sessionIDs)
         undoableRecentlyDeletedSessionDeletionIDs.formUnion(sessionIDs)
         isDeletionStatusDismissed = false
@@ -580,6 +605,10 @@ final class TimerStore: ObservableObject {
         }
         if becameForeground {
             lastForegroundSyncAt = Date()
+            if let activeSession,
+               !sessionIDsMatch(activeLiveActivity?.attributes.sessionID, activeSession.id) {
+                startLiveActivity(for: activeSession)
+            }
             refreshTimerLiveActivityOnForeground()
         }
         if let activeSession {
@@ -707,6 +736,91 @@ final class TimerStore: ObservableObject {
         Task { await synchronize() }
     }
 
+    @discardableResult
+    func addManualCompletedSession(
+        activity: String,
+        details: String?,
+        category: String,
+        startedAt: Date,
+        durationSeconds: Int
+    ) -> TrackedSession? {
+        let normalizedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedCategory.isEmpty else {
+            errorMessage = "Choose a category before adding the session."
+            return nil
+        }
+        let normalizedActivity = normalizedCategory.caseInsensitiveCompare(
+            ActivityCategory.sleep.rawValue
+        ) == .orderedSame
+            ? ActivityCategory.sleepActivityTitle
+            : activity.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedActivity.isEmpty else {
+            errorMessage = "Enter an activity before adding the session."
+            return nil
+        }
+        guard (1...(24 * 60 * 60)).contains(durationSeconds) else {
+            errorMessage = "Session duration must be between one second and 24 hours."
+            return nil
+        }
+
+        let endedAt = startedAt.addingTimeInterval(TimeInterval(durationSeconds))
+        guard endedAt <= Date() else {
+            errorMessage = "The manually added session must end in the past."
+            return nil
+        }
+
+        let sessionID = UUID()
+        let session = TrackedSession(
+            id: sessionID.uuidString,
+            taskID: sessionID.uuidString,
+            activity: normalizedActivity,
+            details: details?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .nilIfEmpty,
+            category: normalizedCategory,
+            startedAt: startedAt,
+            timerMode: .stopwatch,
+            endedAt: endedAt,
+            segments: [TrackedSegment(startedAt: startedAt, endedAt: endedAt)]
+        )
+        let updatedSessions = (sessions + [session]).sorted {
+            $0.startedAt == $1.startedAt
+                ? $0.id < $1.id
+                : $0.startedAt > $1.startedAt
+        }
+        let syncAction = TimerSyncAction(
+            id: UUID().uuidString,
+            type: .start,
+            sessionID: session.id,
+            timestamp: startedAt
+        )
+
+        do {
+            try TimerPersistence.enqueue(syncAction)
+        } catch {
+            errorMessage = "The manually added session could not be queued for syncing: \(error.localizedDescription)"
+            return nil
+        }
+        do {
+            try TimerPersistence.save(sessions: updatedSessions, activeSession: activeSession)
+        } catch {
+            let saveError = error
+            do {
+                try TimerPersistence.removePendingAction(id: syncAction.id)
+            } catch {
+                errorMessage =
+                    "The manually added session could not be saved (\(saveError.localizedDescription)), and its sync request could not be cleared (\(error.localizedDescription))."
+                return nil
+            }
+            errorMessage = "The manually added session could not be saved: \(saveError.localizedDescription)"
+            return nil
+        }
+
+        sessions = updatedSessions
+        Task { await synchronize() }
+        return session
+    }
+
     func updateActiveSessionEstimate(_ estimatedDurationSeconds: Int) {
         guard let session = activeSession,
               session.isPaused,
@@ -785,6 +899,14 @@ final class TimerStore: ObservableObject {
             errorMessage = "The session could not be found. Refresh the session history and try again."
             return false
         }
+        let allocatedInterruptionSeconds = sessions
+            .filter { $0.interruptionParentSessionID == session.id }
+            .reduce(0) { $0 + Int($1.duration.rounded(.up)) }
+        guard allocatedInterruptionSeconds <= seconds else {
+            errorMessage =
+                "Reduce or remove the categorized interruption activities before lowering this duration."
+            return false
+        }
         guard sessions[index].interruptionOverrideSeconds != seconds else { return true }
 
         guard enqueueInterruptionUpdate(
@@ -813,6 +935,193 @@ final class TimerStore: ObservableObject {
         saveState()
         Task { await synchronize() }
         return true
+    }
+
+    @discardableResult
+    func addInterruptionActivity(
+        to parentSessionID: String,
+        activity: String,
+        details: String?,
+        category: String,
+        durationSeconds: Int
+    ) -> TrackedSession? {
+        guard let parent = sessions.first(where: {
+            $0.id == parentSessionID &&
+                $0.endedAt != nil &&
+                $0.interruptionParentSessionID == nil
+        }), let endedAt = parent.endedAt else {
+            errorMessage = "The completed session could not be found. Refresh the session history and try again."
+            return nil
+        }
+
+        let normalizedCategory = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedCategory.isEmpty else {
+            errorMessage = "Choose a category before adding the activity."
+            return nil
+        }
+        let normalizedActivity = normalizedCategory.caseInsensitiveCompare(
+            ActivityCategory.sleep.rawValue
+        ) == .orderedSame
+            ? ActivityCategory.sleepActivityTitle
+            : activity.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedActivity.isEmpty else {
+            errorMessage = "Enter an activity before adding it."
+            return nil
+        }
+        guard (1...(24 * 60 * 60)).contains(durationSeconds) else {
+            errorMessage = "Activity duration must be between one second and 24 hours."
+            return nil
+        }
+
+        let existingActivitySeconds = sessions
+            .filter { $0.interruptionParentSessionID == parent.id }
+            .reduce(0) { $0 + Int($1.duration.rounded(.up)) }
+        let interruptionSeconds = Int(
+            parent.interruption(at: endedAt, excluding: sessions).rounded(.down)
+        )
+        guard existingActivitySeconds + durationSeconds <= interruptionSeconds else {
+            errorMessage =
+                "The categorized activities cannot exceed the session's interruption time."
+            return nil
+        }
+        guard let segments = interruptionActivitySegments(
+            for: parent,
+            durationSeconds: durationSeconds,
+            excluding: sessions
+        ), let firstSegment = segments.first,
+           let lastSegment = segments.last,
+           let activityEnd = lastSegment.endedAt else {
+            errorMessage =
+                "There is not enough untracked paused time to fit this activity. Reduce its duration or remove another overlapping session."
+            return nil
+        }
+
+        let sessionID = UUID().uuidString
+        let activitySession = TrackedSession(
+            id: sessionID,
+            taskID: sessionID,
+            activity: normalizedActivity,
+            details: details?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .nilIfEmpty,
+            category: normalizedCategory,
+            startedAt: firstSegment.startedAt,
+            timerMode: .stopwatch,
+            endedAt: activityEnd,
+            elapsedBeforePause: TimeInterval(durationSeconds),
+            segments: segments,
+            interruptionParentSessionID: parent.id
+        )
+        let updatedSessions = (sessions + [activitySession]).sorted {
+            $0.startedAt == $1.startedAt
+                ? $0.id < $1.id
+                : $0.startedAt > $1.startedAt
+        }
+        let syncAction = TimerSyncAction(
+            id: UUID().uuidString,
+            type: .start,
+            sessionID: activitySession.id,
+            timestamp: activitySession.startedAt
+        )
+        do {
+            try TimerPersistence.enqueue(syncAction)
+        } catch {
+            errorMessage = "The interruption activity could not be queued for syncing: \(error.localizedDescription)"
+            return nil
+        }
+        do {
+            try TimerPersistence.save(sessions: updatedSessions, activeSession: activeSession)
+        } catch {
+            let saveError = error
+            do {
+                try TimerPersistence.removePendingAction(id: syncAction.id)
+            } catch {
+                errorMessage =
+                    "The interruption activity could not be saved (\(saveError.localizedDescription)), and its sync request could not be cleared (\(error.localizedDescription))."
+                return nil
+            }
+            errorMessage = "The interruption activity could not be saved: \(saveError.localizedDescription)"
+            return nil
+        }
+
+        sessions = updatedSessions
+        Task { await synchronize() }
+        return activitySession
+    }
+
+    private func interruptionActivitySegments(
+        for parent: TrackedSession,
+        durationSeconds: Int,
+        excluding visibleSessions: [TrackedSession]
+    ) -> [TrackedSegment]? {
+        guard let parentEnd = parent.endedAt else { return nil }
+        let pauses = parent.pausedIntervals(at: parentEnd)
+        let occupiedIntervals = visibleSessions
+            .filter { $0.id != parent.id }
+            .flatMap { trackedWorkIntervals(for: $0, at: parentEnd) }
+        var remainingSeconds = durationSeconds
+        var allocatedSegments: [TrackedSegment] = []
+
+        for pause in pauses {
+            let blockedIntervals = occupiedIntervals
+                .compactMap { interval -> DateInterval? in
+                    let start = max(pause.start, interval.start)
+                    let end = min(pause.end, interval.end)
+                    return end > start ? DateInterval(start: start, end: end) : nil
+                }
+                .sorted { $0.start < $1.start }
+            var cursor = pause.start
+            var openIntervals: [DateInterval] = []
+            for blocked in blockedIntervals {
+                if blocked.start > cursor {
+                    openIntervals.append(
+                        DateInterval(start: cursor, end: blocked.start)
+                    )
+                }
+                cursor = max(cursor, blocked.end)
+            }
+            if cursor < pause.end {
+                openIntervals.append(DateInterval(start: cursor, end: pause.end))
+            }
+
+            for interval in openIntervals where remainingSeconds > 0 {
+                let availableSeconds = max(0, Int(interval.duration.rounded(.down)))
+                let segmentSeconds = min(remainingSeconds, availableSeconds)
+                guard segmentSeconds > 0 else { continue }
+                let segmentStart = interval.start
+                let segmentEnd = segmentStart.addingTimeInterval(
+                    TimeInterval(segmentSeconds)
+                )
+                allocatedSegments.append(
+                    TrackedSegment(startedAt: segmentStart, endedAt: segmentEnd)
+                )
+                remainingSeconds -= segmentSeconds
+            }
+        }
+
+        return remainingSeconds == 0 ? allocatedSegments : nil
+    }
+
+    private func trackedWorkIntervals(
+        for session: TrackedSession,
+        at date: Date
+    ) -> [DateInterval] {
+        if session.segments.isEmpty {
+            guard !session.isPaused else { return [] }
+            let end = min(session.endedAt ?? date, date)
+            return end > session.startedAt
+                ? [DateInterval(start: session.startedAt, end: end)]
+                : []
+        }
+
+        return session.segments.compactMap { segment in
+            let end = min(
+                segment.endedAt ?? (session.isPaused ? segment.startedAt : date),
+                date
+            )
+            guard end > segment.startedAt else { return nil }
+            return DateInterval(start: segment.startedAt, end: end)
+        }
     }
 
     func continueCompletedSession(
@@ -898,7 +1207,14 @@ final class TimerStore: ObservableObject {
 
     func queueSessionDeletion(_ sessionIDs: Set<String>) {
         guard !sessionIDs.isEmpty else { return }
-        let newSessionIDs = sessionIDs.subtracting(pendingSessionDeletionIDs)
+        let childSessionIDs = Set(sessions
+            .filter {
+                guard let parentID = $0.interruptionParentSessionID else { return false }
+                return sessionIDs.contains(parentID)
+            }
+            .map(\.id))
+        let sessionIDsToDelete = sessionIDs.union(childSessionIDs)
+        let newSessionIDs = sessionIDsToDelete.subtracting(pendingSessionDeletionIDs)
         guard !newSessionIDs.isEmpty else { return }
         let completedSessionIDs = Set(sessions.filter { $0.endedAt != nil }.map(\.id))
         guard newSessionIDs.isSubset(of: completedSessionIDs) else {
@@ -1078,6 +1394,24 @@ final class TimerStore: ObservableObject {
             .filter { $0.executeAfter > date }
             .reduce(into: Set<String>()) { $0.formUnion($1.sessionIDs) }
         undoableRecentlyDeletedSessionDeletionIDs.formIntersection(unexpiredSessionIDs)
+    }
+
+    private func resetRecentlyDeletedDeletionUndoWindow(
+        in requests: [PendingRecentlyDeletedDeletionRequest],
+        until deadline: Date,
+        after now: Date
+    ) -> [PendingRecentlyDeletedDeletionRequest] {
+        requests.map { request in
+            guard request.executeAfter > now,
+                  !request.sessionIDs.isDisjoint(
+                    with: undoableRecentlyDeletedSessionDeletionIDs
+                  ) else {
+                return request
+            }
+            var updatedRequest = request
+            updatedRequest.executeAfter = deadline
+            return updatedRequest
+        }
     }
 
     func dismissDeletionStatus() {
@@ -2510,6 +2844,9 @@ final class TimerStore: ObservableObject {
             "sessionEstimateChangeCount": session.sessionEstimateChangeCount,
             "startTime": iso8601(session.startedAt),
             "endTime": iso8601(endedAt),
+            "interruptionParentSessionID": session.interruptionParentSessionID.map {
+                $0 as Any
+            } ?? NSNull(),
             "durationMinutes": session.duration / 60,
             "segmentsDurationMinutes": session.segments.isEmpty
                 ? session.duration / 60
@@ -2630,7 +2967,8 @@ final class TimerStore: ObservableObject {
             interruptionOverrideSeconds: cloud.interruptionOverrideSeconds,
             actualWorkOverrideSeconds: cloud.interruptionOverrideSeconds == nil
                 ? nil
-                : cloud.durationMinutes.map { $0 * 60 }
+                : cloud.durationMinutes.map { $0 * 60 },
+            interruptionParentSessionID: cloud.interruptionParentSessionID
         )
     }
 
@@ -2681,7 +3019,8 @@ final class TimerStore: ObservableObject {
             interruptionOverrideSeconds: cloud.interruptionOverrideSeconds,
             actualWorkOverrideSeconds: cloud.interruptionOverrideSeconds == nil
                 ? nil
-                : cloud.durationMinutes.map { $0 * 60 }
+                : cloud.durationMinutes.map { $0 * 60 },
+            interruptionParentSessionID: cloud.interruptionParentSessionID
         )
     }
 
@@ -2751,6 +3090,8 @@ final class TimerStore: ObservableObject {
     }
 
     private func startLiveActivity(for session: TrackedSession) {
+        guard isAppForeground else { return }
+
         guard let sessionUUID = UUID(uuidString: session.id) else {
             errorMessage = "The timer started, but its Live Activity could not start because the session ID is invalid."
             return
@@ -2818,6 +3159,7 @@ final class TimerStore: ObservableObject {
             )
             synchronizeLiveActivityStopwatchRefresh()
         } catch {
+            guard isAppForeground else { return }
             errorMessage = "The session synced, but its Live Activity could not start: \(error.localizedDescription)"
         }
     }

@@ -434,6 +434,7 @@ struct TimerView: View {
     @AppStorage(TimerAlarmNotifications.alarmStyleKey)
     private var alarmStyleRawValue = TimerAlarmStyle.vibration.rawValue
     @State private var visibleRecentSessionCount = 10
+    @State private var isManualSessionSheetPresented = false
     @State private var shouldShowScrollToTop = false
     @State private var shouldScrollToSessionTop = false
     @State private var isSelectingRecentSessions = false
@@ -676,6 +677,7 @@ struct TimerView: View {
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
                             }
                             let completedTaskWork = store.completedTaskWork(
                                 for: activeSession,
@@ -837,6 +839,7 @@ struct TimerView: View {
                                 TextField("What are you doing?", text: $activity, axis: .vertical)
                                     .font(.body)
                                     .textFieldStyle(.plain)
+                                    .textSelection(.enabled)
                                     .textInputAutocapitalization(.sentences)
                                     .submitLabel(.done)
                                     .lineLimit(1...5)
@@ -860,6 +863,7 @@ struct TimerView: View {
                             TextField("Add details", text: $details, axis: .vertical)
                                 .font(.body)
                                 .textFieldStyle(.plain)
+                                .textSelection(.enabled)
                                 .textInputAutocapitalization(.sentences)
                                 .lineLimit(2...5)
                                 .padding(.leading, 32)
@@ -1047,6 +1051,10 @@ struct TimerView: View {
                             }
                             .contentShape(Rectangle())
                             .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
+                            .onTapGesture {
+                                selectedRecentSession = session
+                            }
                             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                                 Button {
                                     Task { await store.resumePausedSession(id: session.id) }
@@ -1058,8 +1066,8 @@ struct TimerView: View {
                             }
                             .accessibilityHint(
                                 store.activeSession == nil
-                                    ? "Swipe right to resume this paused session."
-                                    : "Stop or pause the current activity before resuming."
+                                    ? "Tap to view details. Swipe right to resume this paused session."
+                                    : "Tap to view details. Stop or pause the current activity before resuming."
                             )
                             .progressiveRowAppearance(index: row.index)
                         }
@@ -1071,6 +1079,33 @@ struct TimerView: View {
                 Section {
                     TrackerSectionHeader(title: "Recent sessions")
                         .listRowSeparator(.hidden)
+                        .overlay(alignment: .trailing) {
+                            Button {
+                                isManualSessionSheetPresented = true
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .frame(width: 36, height: 36)
+                                    .background(
+                                        TrackerTheme.accent.opacity(0.16),
+                                        in: Circle()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add past session")
+                            .sheet(isPresented: $isManualSessionSheetPresented) {
+                                ManualSessionEntrySheet(store: store) { session in
+                                    if let index = recentSessions.firstIndex(where: {
+                                        $0.id == session.id
+                                    }) {
+                                        visibleRecentSessionCount = max(
+                                            visibleRecentSessionCount,
+                                            index + 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     if recentSessions.isEmpty {
                         Text("Completed sessions will appear here.")
                             .foregroundStyle(.secondary)
@@ -1332,7 +1367,7 @@ struct TimerView: View {
                 sessionsPendingDeletion.removeAll()
             }
         } message: {
-            Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
+            Text("You can undo for 5 seconds before the deletion is synced to your Google Sheet.")
         }
     }
 
@@ -1867,7 +1902,7 @@ struct TimerView: View {
             override init(frame: CGRect) {
                 super.init(frame: frame)
                 backgroundColor = .clear
-                numberLabel.textAlignment = .center
+                numberLabel.textAlignment = .right
                 numberLabel.adjustsFontSizeToFitWidth = true
                 numberLabel.minimumScaleFactor = 0.8
                 numberLabel.numberOfLines = 1
@@ -2053,6 +2088,125 @@ struct TimerView: View {
         )
     }
 
+}
+
+private struct ManualSessionEntrySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: TimerStore
+    let onAdded: (TrackedSession) -> Void
+    @State private var activity = ""
+    @State private var details = ""
+    @State private var category = ActivityCategory.business.rawValue
+    @State private var startedAt = Date().addingTimeInterval(-30 * 60)
+    @State private var durationHours = 0
+    @State private var durationMinutes = 30
+    @State private var durationSeconds = 0
+
+    private var duration: Int {
+        durationHours * 3_600 + durationMinutes * 60 + durationSeconds
+    }
+
+    private var endedAt: Date {
+        startedAt.addingTimeInterval(TimeInterval(duration))
+    }
+
+    private var isSleepCategory: Bool {
+        category.caseInsensitiveCompare(ActivityCategory.sleep.rawValue) == .orderedSame
+    }
+
+    private var canAdd: Bool {
+        (isSleepCategory || !activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
+            (1...(24 * 60 * 60)).contains(duration) &&
+            endedAt <= Date()
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Activity") {
+                    Picker("Category", selection: $category) {
+                        ForEach(store.categories, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    if isSleepCategory {
+                        LabeledContent("Activity", value: ActivityCategory.sleepActivityTitle)
+                    } else {
+                        TextField("Task title", text: $activity)
+                    }
+                    TextField("Details (optional)", text: $details, axis: .vertical)
+                        .lineLimit(2...4)
+                }
+
+                Section("When") {
+                    DatePicker(
+                        "Start date",
+                        selection: $startedAt,
+                        displayedComponents: .date
+                    )
+                    DatePicker(
+                        "Start time",
+                        selection: $startedAt,
+                        displayedComponents: .hourAndMinute
+                    )
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Duration")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        TimerView.DurationWheel(
+                            hours: $durationHours,
+                            minutes: $durationMinutes,
+                            seconds: $durationSeconds,
+                            maximumDurationSeconds: 24 * 60 * 60
+                        )
+                        .frame(height: 150)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    HStack {
+                        Text("End time")
+                        Spacer()
+                        Text(endedAt.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(.secondary)
+                    }
+                    if duration == 0 {
+                        Text("Choose a duration greater than zero.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else if endedAt > Date() {
+                        Text("The end time must be now or earlier.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Add past session")
+            .navigationBarTitleDisplayMode(.inline)
+            .presentationDetents([.large])
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        guard let session = store.addManualCompletedSession(
+                            activity: isSleepCategory
+                                ? ActivityCategory.sleepActivityTitle
+                                : activity,
+                            details: details,
+                            category: category,
+                            startedAt: startedAt,
+                            durationSeconds: duration
+                        ) else {
+                            return
+                        }
+                        onAdded(session)
+                        dismiss()
+                    }
+                    .disabled(!canAdd)
+                }
+            }
+        }
+    }
 }
 
 private struct AlarmSoundSelectionView: View {

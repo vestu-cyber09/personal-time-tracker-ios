@@ -44,6 +44,7 @@ struct RecentlyDeletedView: View {
     @State private var selectedSessionIDs = Set<String>()
     @State private var isSelecting = false
     @State private var isDeletedChartPresented = false
+    @State private var pendingTaskAction: PendingDeletedTaskAction?
 
     private var deletedRecords: [DeletedSessionRecord] {
         store.recentlyDeletedSessions
@@ -165,9 +166,11 @@ struct RecentlyDeletedView: View {
                 Section {
                     TrackerSectionHeader(title: "Tasks")
                         .listRowSeparator(.hidden)
-                    if store.isLoadingRecentlyDeleted {
+                    if store.isLoadingRecentlyDeleted &&
+                        store.pendingRecentlyDeletedSessionDeletionIDs.isEmpty &&
+                        store.restoreUndoSessionIDs.isEmpty {
                         ProgressView("Loading deleted sessions…")
-                    } else {
+                    } else if !store.isLoadingRecentlyDeleted {
                         Text("No recently deleted sessions.")
                             .foregroundStyle(.secondary)
                     }
@@ -205,7 +208,6 @@ struct RecentlyDeletedView: View {
                         ForEach(ProgressiveRowItem.indexed(dayGroup.tasks)) { indexedTask in
                             let task = indexedTask.item
                             taskRow(task)
-                                .disabled(store.isLoadingRecentlyDeleted)
                                 .progressiveRowAppearance(index: taskOffset + indexedTask.index)
                         }
                     }
@@ -220,6 +222,7 @@ struct RecentlyDeletedView: View {
                         title: "Loading deleted sessions…",
                         isLoading: store.isLoadingRecentlyDeleted,
                         error: store.recentlyDeletedLoadError,
+                        showsLoadingIndicator: false,
                         loadMore: { await store.loadMoreRecentlyDeletedSessions() }
                     )
                 }
@@ -241,8 +244,34 @@ struct RecentlyDeletedView: View {
                         selectedSessionIDs.removeAll()
                         isSelecting = false
                     }
-                    .disabled(store.isLoadingRecentlyDeleted)
                 }
+            }
+        }
+        .confirmationDialog(
+            pendingTaskAction.map {
+                "\($0.action.title) deleted sessions"
+            } ?? "Deleted sessions",
+            isPresented: Binding(
+                get: { pendingTaskAction != nil },
+                set: { if !$0 { pendingTaskAction = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let request = pendingTaskAction {
+                ForEach(request.task.sessions.sorted {
+                    $0.startedAt < $1.startedAt
+                }) { session in
+                    Button(
+                        taskActionLabel(session, in: request.task, action: request.action),
+                        role: request.action == .delete ? .destructive : nil
+                    ) {
+                        pendingTaskAction = nil
+                        performTaskAction(request.action, sessionIDs: [session.id])
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingTaskAction = nil
             }
         }
         .onAppear {
@@ -263,7 +292,6 @@ struct RecentlyDeletedView: View {
                             isSelecting = false
                         }
                     }
-                    .disabled(store.isLoadingRecentlyDeleted)
                 }
             }
         }
@@ -291,6 +319,34 @@ struct RecentlyDeletedView: View {
     private func openDayDetail(_ dayGroup: DeletedDayGroup) {
         selectedDayGroup = dayGroup
         isDeletedDayDetailPresented = true
+    }
+
+    private func requestTaskAction(_ action: DeletedTaskAction, for task: DeletedTask) {
+        guard task.sessions.count > 1 else {
+            performTaskAction(action, sessionIDs: Set(task.sessions.map(\.id)))
+            return
+        }
+        pendingTaskAction = PendingDeletedTaskAction(task: task, action: action)
+    }
+
+    private func performTaskAction(_ action: DeletedTaskAction, sessionIDs: Set<String>) {
+        switch action {
+        case .restore:
+            Task {
+                await store.restoreRecentlyDeletedSessions(sessionIDs)
+            }
+        case .delete:
+            _ = store.queueRecentlyDeletedSessionDeletion(sessionIDs)
+        }
+    }
+
+    private func taskActionLabel(
+        _ session: TrackedSession,
+        in task: DeletedTask,
+        action: DeletedTaskAction
+    ) -> String {
+        let number = SessionDisplayOrder.chronologicalNumbers(in: task.sessions)[session.id] ?? 1
+        return "\(action.title) #\(number) · \(TrackerCalendar.formatClock(session.startedAt))"
     }
 
     private struct RecentlyDeletedChartDetailView: View {
@@ -470,16 +526,10 @@ struct RecentlyDeletedView: View {
         SwipeToDeleteRow(
             isEnabled: !isSelecting,
             onDelete: {
-                _ = store.queueRecentlyDeletedSessionDeletion(
-                    Set(task.sessions.map(\.id))
-                )
+                requestTaskAction(.delete, for: task)
             },
             onContinue: {
-                Task {
-                    await store.restoreRecentlyDeletedSessions(
-                        Set(task.sessions.map(\.id))
-                    )
-                }
+                requestTaskAction(.restore, for: task)
             },
             continueLabel: "Restore",
             continueSystemImage: "arrow.uturn.backward",
@@ -778,6 +828,23 @@ private struct DeletedTask: Identifiable {
     }
 }
 
+private enum DeletedTaskAction: Equatable {
+    case restore
+    case delete
+
+    var title: String {
+        switch self {
+        case .restore: return "Restore"
+        case .delete: return "Delete"
+        }
+    }
+}
+
+private struct PendingDeletedTaskAction {
+    let task: DeletedTask
+    let action: DeletedTaskAction
+}
+
 private struct RecentlyDeletedTaskDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: TimerStore
@@ -787,6 +854,21 @@ private struct RecentlyDeletedTaskDetailView: View {
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
+
+    private var visibleSessions: [TrackedSession] {
+        let availableSessionIDs = Set(store.recentlyDeletedSessions.map(\.id))
+        return task.sessions
+            .filter {
+                availableSessionIDs.contains($0.id) &&
+                    !store.pendingRecentlyDeletedSessionDeletionIDs.contains($0.id) &&
+                    !store.recentlyRestoredSessionIDs.contains($0.id)
+            }
+            .sorted { $0.startedAt < $1.startedAt }
+    }
+
+    private var sessionNumbers: [String: Int] {
+        SessionDisplayOrder.chronologicalNumbers(in: task.sessions)
+    }
 
     var body: some View {
         ScrollView {
@@ -798,61 +880,34 @@ private struct RecentlyDeletedTaskDetailView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-                LazyVGrid(columns: columns, spacing: 10) {
-                    if let estimate = TimerTaskEstimate.latest(from: task.sessions) {
+                if task.sessions.count > 1 {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        if let estimate = TimerTaskEstimate.latest(from: visibleSessions) {
+                            SessionMetricCard(
+                                title: "Total Estimated Work",
+                                value: duration(estimate)
+                            )
+                        }
                         SessionMetricCard(
-                            title: "Total Estimated Work",
-                            value: duration(estimate)
+                            title: "Actual work",
+                            value: duration(taskSessionsActualWork)
+                        )
+                        SessionMetricCard(
+                            title: "Interruption",
+                            value: duration(taskSessionsInterruption)
+                        )
+                        SessionMetricCard(
+                            title: "Total duration",
+                            value: duration(taskSessionsTotalDuration)
                         )
                     }
-                    SessionMetricCard(
-                        title: "Actual work",
-                        value: duration(taskSessionsActualWork)
-                    )
-                    SessionMetricCard(
-                        title: "Interruption",
-                        value: duration(taskSessionsInterruption)
-                    )
-                    SessionMetricCard(
-                        title: "Total duration",
-                        value: duration(taskSessionsTotalDuration)
-                    )
+                    Text("Sessions")
+                        .font(.headline)
+                        .padding(.top, 4)
                 }
 
-                HStack(spacing: 12) {
-                    Button {
-                        Task {
-                            let didRestore = await store.restoreRecentlyDeletedSessions(
-                                Set(task.sessions.map(\.id))
-                            )
-                            if didRestore {
-                                dismiss()
-                            }
-                        }
-                    } label: {
-                        Label("Restore", systemImage: "arrow.uturn.backward")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(store.isRestoringRecentlyDeleted)
-
-                    Button(role: .destructive) {
-                        if store.queueRecentlyDeletedSessionDeletion(
-                            Set(task.sessions.map(\.id))
-                        ) {
-                            dismiss()
-                        }
-                    } label: {
-                        Label {
-                            Text("Delete")
-                        } icon: {
-                            Image("Trash")
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .disabled(store.isRestoringRecentlyDeleted)
+                ForEach(visibleSessions) { session in
+                    deletedSessionCard(session)
                 }
             }
             .padding()
@@ -865,6 +920,94 @@ private struct RecentlyDeletedTaskDetailView: View {
         .safeAreaInset(edge: .bottom) {
             SessionDeletionUndoBar(store: store)
         }
+        .onChange(of: visibleSessions.map(\.id)) { sessionIDs in
+            if sessionIDs.isEmpty {
+                dismiss()
+            }
+        }
+    }
+
+    private func deletedSessionCard(_ session: TrackedSession) -> some View {
+        let metricDate = session.endedAt ?? (session.isPaused ? session.pausedAt ?? Date() : Date())
+        let sessionNumber = task.sessions.count > 1 ? sessionNumbers[session.id] : nil
+        let actualWork = session.elapsed(at: metricDate)
+        let interruption = session.interruption(at: metricDate, excluding: [])
+        let totalDuration = session.totalElapsed(at: metricDate)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(sessionNumber.map { "\($0)) \(session.activityListTitle)" }
+                    ?? session.activityListTitle)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                CategoryOutlineBadge(
+                    category: session.category,
+                    font: .caption.weight(.semibold)
+                )
+                Spacer(minLength: 0)
+            }
+            if let details = session.details?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !details.isEmpty {
+                Text(details)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(
+                TrackerCalendar.formatDateTimeRange(
+                    on: session.startedAt,
+                    start: session.startedAt,
+                    end: session.endedAt ?? (session.isPaused ? session.pausedAt : nil)
+                )
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: columns, spacing: 10) {
+                if let estimate = session.estimatedDurationSeconds {
+                    SessionMetricCard(
+                        title: "Estimated work",
+                        value: duration(TimeInterval(estimate))
+                    )
+                }
+                SessionMetricCard(title: "Actual work", value: duration(actualWork))
+                SessionMetricCard(title: "Interruption", value: duration(interruption))
+                SessionMetricCard(title: "Total duration", value: duration(totalDuration))
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    Task {
+                        await store.restoreRecentlyDeletedSessions([session.id])
+                    }
+                } label: {
+                    Label("Restore", systemImage: "arrow.uturn.backward")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.isRestoringRecentlyDeleted)
+
+                Button(role: .destructive) {
+                    _ = store.queueRecentlyDeletedSessionDeletion([session.id])
+                } label: {
+                    Label {
+                        Text("Delete")
+                    } icon: {
+                        Image("Trash")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+                .disabled(store.isRestoringRecentlyDeleted)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            TrackerTheme.cardSurface,
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
     }
 
     private var deletedTaskLabel: String {
@@ -877,13 +1020,16 @@ private struct RecentlyDeletedTaskDetailView: View {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "EEE, MMM d, yyyy"
 
-        let start = task.sessions.map(\.startedAt).min()
-        let end = task.sessions
+        let start = visibleSessions.map(\.startedAt).min()
+        let end = visibleSessions
             .compactMap { $0.endedAt ?? $0.pausedAt }
             .max()
-        let timeRange = [start, end].compactMap { $0 }.count == 2
-            ? "\(TrackerCalendar.formatClock(start!)) - \(TrackerCalendar.formatClock(end!))"
-            : "Time unavailable"
+        let timeRange: String
+        if let start, let end {
+            timeRange = "\(TrackerCalendar.formatClock(start)) - \(TrackerCalendar.formatClock(end))"
+        } else {
+            timeRange = "Time unavailable"
+        }
 
         return "Deleted: \(formatter.string(from: deletedAt)) • \(timeRange)"
     }
@@ -893,13 +1039,13 @@ private struct RecentlyDeletedTaskDetailView: View {
     }
 
     private var taskSessionsActualWork: TimeInterval {
-        task.sessions.reduce(0.0) { total, session in
+        visibleSessions.reduce(0.0) { total, session in
             total + session.elapsed(at: session.endedAt ?? Date())
         }
     }
 
     private var taskSessionsInterruption: TimeInterval {
-        task.sessions.reduce(0.0) { total, session in
+        visibleSessions.reduce(0.0) { total, session in
             total + session.interruption(
                 at: session.endedAt ?? Date(),
                 excluding: []
@@ -908,7 +1054,7 @@ private struct RecentlyDeletedTaskDetailView: View {
     }
 
     private var taskSessionsTotalDuration: TimeInterval {
-        task.sessions.reduce(0.0) { total, session in
+        visibleSessions.reduce(0.0) { total, session in
             total + session.totalElapsed(at: session.endedAt ?? Date())
         }
     }

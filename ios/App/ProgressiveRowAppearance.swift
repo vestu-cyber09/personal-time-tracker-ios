@@ -162,13 +162,14 @@ struct HistoryPageLoadingFooter: View {
     let title: String
     let isLoading: Bool
     let error: String?
+    var showsLoadingIndicator = true
     let loadMore: () async -> Void
 
     @State private var requestedPageKey: Int?
 
     var body: some View {
         VStack(spacing: 8) {
-            if isLoading {
+            if isLoading && showsLoadingIndicator {
                 ProgressView(title)
             } else if let error {
                 Text(error)

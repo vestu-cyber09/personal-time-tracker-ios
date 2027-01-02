@@ -1331,7 +1331,7 @@ struct SessionSummarySheet: View {
             ) { seconds in
                 interruptionOverrides[editingSession.id] = seconds
             }
-            .presentationDetents([.height(310)])
+            .presentationDetents([.large])
             .presentationDragIndicator(.visible)
         }
     }
@@ -1359,6 +1359,9 @@ struct SessionSummarySheet: View {
         sessionNumber: Int?
     ) -> some View {
         let sessionMetrics = metrics(for: [session], at: date)
+        let interruptionActivities = store.sessionsForDisplay
+            .filter { $0.interruptionParentSessionID == session.id }
+            .sorted { $0.startedAt < $1.startedAt }
         let estimateSeconds = session.estimatedDurationSeconds.map { TimeInterval($0) }
         let difference = estimateSeconds.map { sessionMetrics.actualWork - $0 }
 
@@ -1367,6 +1370,7 @@ struct SessionSummarySheet: View {
                 Text(sessionNumber.map { "\($0)) \(session.activity)" } ?? session.activity)
                     .font(.system(size: sessionTitleFontSize, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                 CategoryOutlineBadge(
                     category: session.category,
                     font: .subheadline.weight(.semibold)
@@ -1379,10 +1383,17 @@ struct SessionSummarySheet: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             Text(sessionDateTime(session))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            if let parentID = session.interruptionParentSessionID,
+               let parent = store.sessions.first(where: { $0.id == parentID }) {
+                Text("During interruption of \(parent.activityListTitle)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             LazyVGrid(columns: columns, spacing: 10) {
                 if let estimateSeconds {
                     SessionMetricCard(
@@ -1396,7 +1407,7 @@ struct SessionSummarySheet: View {
                     value: summaryDuration(sessionMetrics.actualWork),
                     backgroundColor: metricCardBackground
                 )
-                if session.endedAt != nil {
+                if session.endedAt != nil && session.interruptionParentSessionID == nil {
                     Button {
                         interruptionSession = session
                     } label: {
@@ -1419,6 +1430,48 @@ struct SessionSummarySheet: View {
                     title: "Total duration",
                     value: summaryDuration(sessionMetrics.totalDuration),
                     backgroundColor: metricCardBackground
+                )
+            }
+            if session.endedAt != nil && session.interruptionParentSessionID == nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Activities during interruption")
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Button {
+                            interruptionSession = session
+                        } label: {
+                            Label("Add", systemImage: "plus")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if interruptionActivities.isEmpty {
+                        Text("Add the activities that made up this interruption.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(interruptionActivities) { activity in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(activity.activityListTitle)
+                                        .font(.subheadline)
+                                    Text(activity.category)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(TrackerCalendar.formatDuration(activity.duration))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .background(
+                    TrackerTheme.metricCardSurface,
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
             }
             if let difference {
@@ -1446,6 +1499,12 @@ struct SessionSummarySheet: View {
         @State private var hours = 0
         @State private var minutes = 0
         @State private var seconds = 0
+        @State private var activity = ""
+        @State private var details = ""
+        @State private var category = ActivityCategory.business.rawValue
+        @State private var activityHours = 0
+        @State private var activityMinutes = 0
+        @State private var activitySeconds = 0
 
         private var maximumDurationSeconds: Int {
             max(0, Int(session.totalElapsed(at: session.endedAt ?? Date()).rounded(.down)))
@@ -1455,22 +1514,123 @@ struct SessionSummarySheet: View {
             hours * 3_600 + minutes * 60 + seconds
         }
 
+        private var interruptionActivities: [TrackedSession] {
+            store.sessionsForDisplay
+                .filter { $0.interruptionParentSessionID == session.id }
+                .sorted { $0.startedAt < $1.startedAt }
+        }
+
+        private var allocatedDurationSeconds: Int {
+            store.sessions
+                .filter { $0.interruptionParentSessionID == session.id }
+                .reduce(0) {
+                    $0 + Int($1.duration.rounded(.up))
+                }
+        }
+
+        private var hasPendingActivityDeletion: Bool {
+            store.sessions.contains {
+                $0.interruptionParentSessionID == session.id &&
+                    store.pendingSessionDeletionIDs.contains($0.id)
+            }
+        }
+
+        private var selectedActivityDurationSeconds: Int {
+            activityHours * 3_600 + activityMinutes * 60 + activitySeconds
+        }
+
+        private var isSleepCategory: Bool {
+            category.caseInsensitiveCompare(ActivityCategory.sleep.rawValue) == .orderedSame
+        }
+
+        private var canAddActivity: Bool {
+            (isSleepCategory ||
+                !activity.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
+                !session.pausedIntervals(at: session.endedAt ?? Date()).isEmpty &&
+                selectedActivityDurationSeconds > 0 &&
+                allocatedDurationSeconds + selectedActivityDurationSeconds <=
+                    selectedDurationSeconds
+        }
+
         var body: some View {
             NavigationStack {
-                VStack(spacing: 8) {
-                    TimerView.DurationWheel(
-                        hours: $hours,
-                        minutes: $minutes,
-                        seconds: $seconds,
-                        maximumDurationSeconds: maximumDurationSeconds
-                    )
-                }
-                .padding(.horizontal, 12)
-                .navigationTitle("Interruption")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") {
+                Form {
+                    Section("Total interruption") {
+                        TimerView.DurationWheel(
+                            hours: $hours,
+                            minutes: $minutes,
+                            seconds: $seconds,
+                            maximumDurationSeconds: maximumDurationSeconds
+                        )
+                        .frame(height: 150)
+                        .listRowInsets(EdgeInsets())
+                        if allocatedDurationSeconds > selectedDurationSeconds {
+                            Text("Remove or shorten activities before reducing the interruption.")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    }
+
+                    Section("Activities during interruption") {
+                        if hasPendingActivityDeletion {
+                            Text("A removed activity is still syncing. Wait for it to finish before using that time again.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if session.pausedIntervals(at: session.endedAt ?? Date()).isEmpty {
+                            Text("This session has no recorded pause intervals, so activities cannot be placed within its interruption.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        if interruptionActivities.isEmpty {
+                            Text("No activities added yet.")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(interruptionActivities) { item in
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.activityListTitle)
+                                            .font(.headline)
+                                        Text(item.category)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(TrackerCalendar.formatDuration(item.duration))
+                                        .font(.caption.monospacedDigit())
+                                    Button(role: .destructive) {
+                                        store.queueSessionDeletion([item.id])
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .accessibilityLabel("Remove \(item.activityListTitle)")
+                                }
+                            }
+                        }
+                    }
+
+                    Section("Add activity") {
+                        Picker("Category", selection: $category) {
+                            ForEach(store.categories, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                        if isSleepCategory {
+                            LabeledContent("Activity", value: ActivityCategory.sleepActivityTitle)
+                        } else {
+                            TextField("What did you do?", text: $activity)
+                        }
+                        TextField("Details (optional)", text: $details, axis: .vertical)
+                            .lineLimit(2...4)
+                        TimerView.DurationWheel(
+                            hours: $activityHours,
+                            minutes: $activityMinutes,
+                            seconds: $activitySeconds,
+                            maximumDurationSeconds: maximumDurationSeconds
+                        )
+                        .frame(height: 150)
+                        .listRowInsets(EdgeInsets())
+                        Button("Add activity") {
                             guard store.updateSessionInterruption(
                                 session,
                                 seconds: selectedDurationSeconds
@@ -1478,9 +1638,43 @@ struct SessionSummarySheet: View {
                                 return
                             }
                             onSave(selectedDurationSeconds)
+                            guard store.addInterruptionActivity(
+                                to: session.id,
+                                activity: isSleepCategory
+                                    ? ActivityCategory.sleepActivityTitle
+                                    : activity,
+                                details: details,
+                                category: category,
+                                durationSeconds: selectedActivityDurationSeconds
+                            ) != nil else {
+                                return
+                            }
+                            activity = ""
+                            details = ""
+                            activityHours = 0
+                            activityMinutes = 0
+                            activitySeconds = 0
+                        }
+                        .disabled(!canAddActivity)
+                    }
+                }
+                .navigationTitle("Interruption")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") {
+                            guard allocatedDurationSeconds <= selectedDurationSeconds,
+                                  store.updateSessionInterruption(
+                                    session,
+                                    seconds: selectedDurationSeconds
+                                  ) else {
+                                return
+                            }
+                            onSave(selectedDurationSeconds)
                             dismiss()
                         }
                         .fontWeight(.semibold)
+                        .disabled(allocatedDurationSeconds > selectedDurationSeconds)
                     }
                 }
             }
@@ -1994,7 +2188,7 @@ private struct DailyTimeDetailView: View {
                 pendingIntervalDeletionItemIDs.removeAll()
             }
         } message: {
-            Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
+            Text("You can undo for 5 seconds before the deletion is synced to your Google Sheet.")
         }
         .onChange(of: visibleSessions.map(\.id)) { sessionIDs in
             for key in Array(selectedDeletionIntervals.keys)
@@ -2574,7 +2768,7 @@ private struct DailyActivitySheet: View {
                     pendingIntervalDeletionItemIDs.removeAll()
                 }
             } message: {
-                Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
+                Text("You can undo for 5 seconds before the deletion is synced to your Google Sheet.")
             }
             .onChange(of: categoryChartItems.map(\.id)) { categoryIDs in
                 categoryChartZoom.reset()
@@ -3512,7 +3706,7 @@ struct TrackerDashboardView: View {
                     timelineItemsPendingDeletion.removeAll()
                 }
             } message: {
-                Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
+                Text("You can undo for 5 seconds before the deletion is synced to your Google Sheet.")
             }
             .onChange(of: period) { _ in
                 selectedCategoryID = nil
@@ -4944,7 +5138,7 @@ private struct ProductivityDetailView: View {
                 pendingDeletionIDs.removeAll()
             }
         } message: {
-            Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
+            Text("You can undo for 5 seconds before the deletion is synced to your Google Sheet.")
         }
         .onChange(of: sessionRecords.map(\.id)) { sessionIDs in
             selectedSessionIDs.formIntersection(Set(sessionIDs))
@@ -5374,7 +5568,7 @@ struct SleepTrackerView: View {
                     pendingSleepDeletionIDs.removeAll()
                 }
             } message: {
-                Text("You can undo for 3 seconds before the deletion is synced to your Google Sheet.")
+                Text("You can undo for 5 seconds before the deletion is synced to your Google Sheet.")
             }
             .onChange(of: selectedPage) { page in
                 cancelSleepSessionSelection()

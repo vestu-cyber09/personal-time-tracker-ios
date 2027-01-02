@@ -15,6 +15,7 @@ struct CloudSession: Decodable {
     let sessionEstimateChangeCount: Int?
     let taskEstimateChangeCount: Int?
     let interruptionOverrideSeconds: Int?
+    let interruptionParentSessionID: String?
     let timerMode: String?
     let interruptionMinutes: Double?
     let status: String
@@ -35,6 +36,7 @@ struct DeletedCloudSession: Codable, Identifiable {
     let sessionEstimateChangeCount: Int?
     let taskEstimateChangeCount: Int?
     let interruptionOverrideSeconds: Int?
+    let interruptionParentSessionID: String?
     let timerMode: String?
     let segments: [CloudSessionSegment]
     let backedUpAt: String?
@@ -53,6 +55,7 @@ struct DeletedCloudSession: Codable, Identifiable {
         case sessionEstimateChangeCount
         case taskEstimateChangeCount
         case interruptionOverrideSeconds
+        case interruptionParentSessionID
         case timerMode
         case segments
         case backedUpAt
@@ -78,6 +81,10 @@ struct DeletedCloudSession: Codable, Identifiable {
         )
         interruptionOverrideSeconds = try values.decodeOptionalInteger(
             forKey: .interruptionOverrideSeconds
+        )
+        interruptionParentSessionID = try values.decodeIfPresent(
+            String.self,
+            forKey: .interruptionParentSessionID
         )
         timerMode = try values.decodeIfPresent(String.self, forKey: .timerMode)
         segments = try values.decodeIfPresent([CloudSessionSegment].self, forKey: .segments) ?? []
